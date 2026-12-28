@@ -735,6 +735,37 @@ message UndeliveredReportsRequest (id=128, version=1)
 end
 
 # ------------------------------------------------------------
+#  115 -- MemberBatchEnd
+#  Sent by the leading sequencer to a gateway after each batch of
+#  execution reports it reads from its WAL for one member, whether
+#  they are the reports the member missed or the answer to its
+#  resend request. The next batch is not sent until the gateway
+#  answers with MemberBatchTaken, so that a member that reads
+#  slowly is sent its reports only as fast as it reads them, and
+#  they wait in the WAL and not in the gateway
+#  (docs/availability/pacing_each_members_reports.md, section 4).
+#  The last batch of an answer has none.
+# ------------------------------------------------------------
+message MemberBatchEnd (id=115, version=1)
+    i64    answer_id                       # the sequencer's number for the answer the batch belongs to
+    i32    epoch                           # the epoch the sequencer leads in, which numbers its answers afresh
+    i32    gateway_session_connection_id   # the member's connection
+end
+
+# ------------------------------------------------------------
+#  116 -- MemberBatchTaken
+#  Sent by a gateway to the sequencers once everything waiting
+#  for the member's connection has been written, in answer to
+#  MemberBatchEnd. The gateway sends it to both sequencers, as it
+#  does every message about a session; one that does not lead in
+#  the epoch named ignores it.
+# ------------------------------------------------------------
+message MemberBatchTaken (id=116, version=1)
+    i64    answer_id               # as on MemberBatchEnd
+    i32    epoch                   # as on MemberBatchEnd
+end
+
+# ------------------------------------------------------------
 #  127 -- OrderAcceptance
 #  Sent by the leading sequencer to every gateway it holds a
 #  connection to, saying whether the venue can currently process

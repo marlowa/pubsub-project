@@ -76,6 +76,8 @@ gateway's numbering and resend.
 | 123 | `SessionReplayRequest` | gateway → sequencer | give me this session's reports, so I can answer a resend |
 | 124 | `SessionReplayRecord` | sequencer → gateway | one report from that replay |
 | 125 | `SessionReplayComplete` | sequencer → gateway | that is all of them |
+| 115 | `MemberBatchEnd` | sequencer → gateway | that is one batch of a member's reports from the WAL; say when its connection has taken them |
+| 116 | `MemberBatchTaken` | gateway → sequencer | the member's connection has taken that batch; send the next |
 | 128 | `UndeliveredReportsRequest` | gateway → sequencer | the session is established again; send me the reports produced for it while it had no connection |
 | 129 | `SessionsAnnounced` | gateway → sequencer | I have now told you of every session I hold, on this link |
 

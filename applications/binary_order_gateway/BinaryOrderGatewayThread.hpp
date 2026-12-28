@@ -253,6 +253,9 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // A connection to a sequencer has written everything waiting on it: the next batch of commands being sent again
     // goes (pubsub_itc_fw::UnansweredCommands).
     void on_connection_writable(pubsub_itc_fw::ConnectionID id) override;
+    // The leading sequencer has sent a batch of a member's reports from its WAL: it is told once the member's connection has
+    // taken them, and sends the next (docs/availability/pacing_each_members_reports.md, section 4).
+    void handle_member_batch_end(const pubsub_itc_fw::EventMessage& message);
 
     // How the library's store of unanswered commands sends a kept command again: decoded, marked as sent again, and
     // sent on the sequencer connection it names.

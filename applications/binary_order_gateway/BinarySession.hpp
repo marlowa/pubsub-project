@@ -13,6 +13,8 @@
 
 #include "SessionThrottles.hpp"
 
+#include <leader_follower.hpp>
+
 namespace binary_order_gateway {
 
 /**
@@ -79,6 +81,10 @@ struct BinarySession {
     /// The value of last_report_delivered last sent to the sequencers in a SessionSequenceUpdate, so that an update is
     /// sent only when it has moved.
     int64_t last_report_delivered_reported{0};
+
+    /// The batches of reports the leading sequencer has sent for this member from its WAL (MemberBatchEnd) that it has yet to
+    /// be told the member's connection has taken. It is told when everything waiting for the connection has been written.
+    std::vector<pubsub_itc_fw_app::MemberBatchTaken> batches_to_confirm;
 
     /** @brief True between sending the AuthenticationRequest and the result arriving. */
     bool auth_pending{false};

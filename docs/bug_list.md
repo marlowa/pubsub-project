@@ -2477,11 +2477,18 @@ them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. 
 again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
 every one of its own.
 
-**The first of the design's five steps is built, 28 December 2026.** The WAL reading thread works on the requests of
+**The first two of the design's five steps are built, 28 December 2026.** The WAL reading thread works on the requests of
 different members in turn, a batch of each, and reads an answer forwards from the WAL as it sends it instead of holding it in
 memory. Two answers for one member are still sent one after the other. The framework's tests cover both, and were seen to fail
-with faults put in the code on purpose. Scenarios 22, 23, 40, 69, 70, 131, 132 and 134 pass. Reports are not yet paced by how fast
-the member reads, so the fault can still happen.
+with faults put in the code on purpose. After each batch the sequencer waits until the gateway says that the member's
+connection has taken it (`MemberBatchEnd`, `MemberBatchTaken`). `ha_test.py` scenario 168 shows it: a FIX member that missed 100,000
+reports logs on again and reads nothing, a binary member is sent all 2,000 of its own meanwhile, and the FIX member is sent
+all 100,000 on the same connection once it reads. With the waiting taken out on purpose, the FIX member was sent 17,782 of
+them and its connection closed, which is this bug. Scenarios 22, 23, 40, 69, 70, 131, 132, 134 and 166 pass.
+
+**What remains.** A member that falls behind while trading is still disconnected (step 4), and a member that has stopped
+reading altogether is not yet disconnected by the time it has taken nothing (step 5). Step 3 is
+[BUG-0393](#bug_0393) and [BUG-0394](#bug_0394).
 
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 

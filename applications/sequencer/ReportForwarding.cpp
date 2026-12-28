@@ -257,6 +257,19 @@ size_t ReportForwarding::undelivered_reports_sent(const fix_common::SessionIdent
     return to_send.size();
 }
 
+size_t ReportForwarding::undelivered_reports_stopped(const fix_common::SessionIdentity& identity) {
+    if (!sending_undelivered_reports(identity)) {
+        return 0;
+    }
+    sessions_sent_undelivered_.erase(std::remove(sessions_sent_undelivered_.begin(), sessions_sent_undelivered_.end(), identity),
+                                     sessions_sent_undelivered_.end());
+    const size_t discarded = held_reports_.release(identity, [](const uint8_t* /*bytes*/, size_t /*size*/) {});
+    if (discarded > 0) {
+        held_reports_left_the_room();
+    }
+    return discarded;
+}
+
 void ReportForwarding::wait_for_commit(int64_t gate, Pending&& pending) {
     if (waiting_count_ < waiting_capacity && waiting_overflow_.empty()) {
         WaitingReport& place = waiting_[(waiting_head_ + waiting_count_) % waiting_capacity];

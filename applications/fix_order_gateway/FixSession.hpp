@@ -25,6 +25,8 @@
 #include <SessionLayerOwnerInterface.hpp>
 #include <SessionLayerSettings.hpp>
 
+#include <leader_follower.hpp>
+
 namespace fix_order_gateway {
 
 using fix_session::FixParser;
@@ -182,6 +184,10 @@ struct FixSession {
     /// same request on any other connection are ignored, so two answers can never be mixed on the
     /// member's numbers (BUG-0148). Not valid until an answer has begun.
     pubsub_itc_fw::ConnectionID replay_answer_from{};
+
+    /// The batches of reports the leading sequencer has sent for this member from its WAL (MemberBatchEnd) that it has yet to
+    /// be told the member's connection has taken. It is told when everything waiting for the connection has been written.
+    std::vector<pubsub_itc_fw_app::MemberBatchTaken> batches_to_confirm;
 
     /**
      * @brief Which of this session's outbound numbers held an execution report.

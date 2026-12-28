@@ -107,6 +107,19 @@ void WalReadingThread::on_itc_message(const EventMessage& message) {
             }
             return;
         }
+        case WalReadingCommand::Kind::BatchTaken: {
+            const auto found = answers_.find(command->answer_id);
+            // An answer not found was stopped meanwhile. One not waiting has been told twice of the same batch.
+            if (found != answers_.end() && found->second->stage == Answer::Stage::BatchSent) {
+                found->second->stage = Answer::Stage::Sending;
+                carry_on(*found->second);
+            }
+            return;
+        }
+        case WalReadingCommand::Kind::StopAnswers: {
+            stop_answers(command->recipient);
+            return;
+        }
     }
 }
 
@@ -462,6 +475,8 @@ void WalReadingThread::take_turns(ConnectionID connection) {
         if (result == BatchResult::Finished) {
             close_answer(*answer->second);
             sent = true;
+        } else if (result == BatchResult::MoreToSend && answer->second->answerer->encode_batch_end) {
+            end_batch(*answer->second);
         } else if (result == BatchResult::MoreToSend) {
             more_to_send.push_back(answer_id);
         } else {
@@ -515,6 +530,27 @@ WalReadingThread::BatchResult WalReadingThread::send_answer_batch(Answer& answer
         --answer.still_to_send;
     }
     return sent_in_batch > 0 ? BatchResult::MoreToSend : BatchResult::MoreToRead;
+}
+
+void WalReadingThread::end_batch(Answer& answer) {
+    encoded_.clear();
+    const int16_t pdu_id = answer.answerer->encode_batch_end(answer.id, encoded_);
+    send_pdu_payload(answer.connection, pdu_id, 0, encoded_.data(), encoded_.size());
+    answer.stage = Answer::Stage::BatchSent;
+}
+
+void WalReadingThread::stop_answers(const std::string& recipient) {
+    const auto found = answers_for_recipient_.find(recipient);
+    if (found == answers_for_recipient_.end()) {
+        return;
+    }
+    // Taken out whole, so that stopping the first does not start the next.
+    const std::deque<uint64_t> stopped = std::move(found->second);
+    answers_for_recipient_.erase(found);
+    for (const uint64_t answer_id : stopped) {
+        answers_.erase(answer_id);
+    }
+    PUBSUB_LOG(get_logger(), FwLogLevel::Info, "WalReadingThread: stopped {} request(s) for '{}', which has gone", stopped.size(), recipient);
 }
 
 void WalReadingThread::close_answer(Answer& answer) {

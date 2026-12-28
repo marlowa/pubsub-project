@@ -1507,6 +1507,11 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         release_pdu_payload(message);
         return;
     }
+    if (message.pdu_id() == pubsub_itc_fw_app::MemberBatchEnd::message_pdu_id) {
+        handle_member_batch_end(message);
+        release_pdu_payload(message);
+        return;
+    }
     if (message.pdu_id() != pubsub_itc_fw_app::WalRecord::message_pdu_id) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: unexpected PDU id {} from the sequencer -- dropping",
                    message.pdu_id());
@@ -1845,7 +1850,36 @@ void BinaryOrderGatewayThread::set_member_reading(MemberReading reading) {
     }
 }
 
+void BinaryOrderGatewayThread::handle_member_batch_end(const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t bytes_consumed = 0;
+    size_t arena_bytes_needed = 0;
+    pubsub_itc_fw_app::MemberBatchEndView view{};
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode MemberBatchEnd -- dropping");
+        return;
+    }
+    const auto found = sessions_.find(view.gateway_session_connection_id);
+    BinarySession* session = found == sessions_.end() ? nullptr : &found->second;
+    if (session == nullptr) {
+        // The member has disconnected. The sequencer is told so by SessionUnbound, and stops sending.
+        return;
+    }
+    session->batches_to_confirm.push_back(pubsub_itc_fw_app::MemberBatchTaken{view.answer_id, view.epoch});
+    request_writable_notification(session->connection_id);
+}
+
 void BinaryOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionID id) {
+    const auto member = sessions_.find(id.get_value());
+    if (member != sessions_.end()) {
+        for (const pubsub_itc_fw_app::MemberBatchTaken& taken : member->second.batches_to_confirm) {
+            forward_pdu_to_sequencers(pubsub_itc_fw_app::MemberBatchTaken::message_pdu_id, taken);
+        }
+        member->second.batches_to_confirm.clear();
+        return;
+    }
     if (unanswered_commands_.has_value()) {
         static_cast<void>(unanswered_commands_->on_connection_writable(id));
     }

@@ -245,6 +245,10 @@ class ReportForwarding {
     /// first. @return How many.
     size_t undelivered_reports_sent(const fix_common::SessionIdentity& identity);
 
+    /// The session @p identity ended, or bound afresh, before it had been sent all its undelivered reports. Its live reports
+    /// held meanwhile are discarded: they are in the WAL, and it is sent them from there when it next binds. @return How many.
+    size_t undelivered_reports_stopped(const fix_common::SessionIdentity& identity);
+
     /// Whether @p identity is being sent its undelivered reports.
     [[nodiscard]] bool sending_undelivered_reports(const fix_common::SessionIdentity& identity) const;
 

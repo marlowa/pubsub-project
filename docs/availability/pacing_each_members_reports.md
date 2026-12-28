@@ -1,8 +1,8 @@
 # Sending each member its missed reports only as fast as it reads them {#pacing_each_members_reports}
 
-**Status: a design agreed by Andrew on 28 December 2026. Step 1 of section 10 is built; steps 2 to 5 are not.** It answers
+**Status: a design agreed by Andrew on 28 December 2026. Steps 1 and 2 of section 10 are built; steps 3 to 5 are not.** It answers
 [BUG-0379](../bug_list.md#bug_0379), and also [BUG-0393](../bug_list.md#bug_0393) and
-[BUG-0394](../bug_list.md#bug_0394). Section 5 is in the code. Sections 4, 6, 7 and 8 are not.
+[BUG-0394](../bug_list.md#bug_0394). Sections 4 and 5 are in the code. Sections 6, 7 and 8 are not.
 
 A member that logs on again is sent the execution reports it missed. A member that asks for a resend is sent earlier
 messages again. This document says how the venue sends each member those messages only as fast as that member reads
@@ -22,13 +22,11 @@ On 28 December 2026:
 
 ## 2. What happens now
 
-The WAL reading thread, in the leading sequencer, reads a member's missed reports from the WAL and sends them to the
-member's gateway, 256 at a time. It waits after each batch until its connection **to the gateway** has taken the
-batch. The gateway reads quickly, so the reading thread never waits for the member. Every report goes to the gateway as
-fast as the gateway can take it, and waits there in the queue of the member's connection. Three things go wrong.
+The WAL reading thread, in the leading sequencer, reads a member's missed reports from the WAL and sends them as fast as
+the member's connection takes them, as sections 4 and 5 describe. Three things still go wrong.
 
-- **A slow member is disconnected.** When 65,536 messages are waiting for one connection, the framework closes it
-  (BUG-0379).
+- **A member that falls behind while trading is disconnected.** Its reports arrive live, and when 65,536 messages are
+  waiting for one connection, the framework closes it (BUG-0379).
 - **New reports can be dropped.** While a member is sent its missed reports, the sequencer holds the member's new
   reports, so that a newer report never arrives before an older one. It holds them in a room of 32,768 reports, shared
   by every member. When the room is full, the oldest report in it is dropped, whoever it belongs to, and the member is
@@ -37,8 +35,8 @@ fast as the gateway can take it, and waits there in the queue of the member's co
   sequencer dies part way through sending them, the member is still connected, so nothing asks the new leader for the
   remainder (BUG-0393).
 
-The last two mean that pacing alone is not enough. Making each member's answer last longer would make both of them more
-likely.
+The last two mean that pacing alone is not enough. It makes a slow member's answer last longer, which makes both of them
+more likely.
 
 ## 3. The idea
 
@@ -56,12 +54,17 @@ the venue one connection and a place in the WAL.
 
 ## 4. How a member is paced
 
-1. The reading thread sends a batch of at most 256 reports, then a small message, `MemberBatchEnd`, naming the request.
+1. The reading thread sends a batch of at most 256 reports, then a small message, `MemberBatchEnd`, naming the request and
+   the epoch the sequencer leads in, so that an answer meant for an earlier leader is not taken for one to this one.
 2. The gateway passes the reports to the member's connection. On `MemberBatchEnd` it asks the framework to tell it when
    everything waiting for that connection has been written (`request_writable_notification`, which exists already).
 3. When it is told, it sends `MemberBatchTaken` to the sequencer, whose thread passes it to the reading thread as a
    command.
 4. The reading thread sends the next batch.
+
+The last batch of an answer has no `MemberBatchEnd`, because nothing waits for it. When the member disconnects, or logs on
+afresh, or the connection its reports are sent on is lost, the sequencer stops what was being sent, so that the member's
+next request does not wait behind one that nobody will confirm.
 
 So at most one batch waits in the gateway for a member being sent its reports from the WAL. A member that reads quickly
 is not slowed much: each batch costs one exchange of messages between the gateway and the sequencer, so 100,000 reports

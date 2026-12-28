@@ -264,6 +264,23 @@ TEST_F(ReportForwardingTest, ReportsHeldForASessionGoBehindAReportStillWaitingFo
     EXPECT_EQ(links_.sent[1].payload, "r11");
 }
 
+// A member that disconnects before it has been sent all its undelivered reports is sent the held ones from the WAL when it
+// logs on again, so they are discarded, and nothing is held for it any longer.
+TEST_F(ReportForwardingTest, ReportsHeldForASessionThatEndsBeforeItsUndeliveredReportsAreSentAreDiscarded) {
+    member_connected();
+    const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
+    forwarding_->hold_while_undelivered_reports_sent(member);
+    forwarding_->deliver(pending("MEMBER", 5, "r5"));
+    forwarding_->deliver(pending("MEMBER", 6, "r6"));
+    EXPECT_EQ(forwarding_->undelivered_reports_stopped(member), 2U);
+    EXPECT_FALSE(forwarding_->sending_undelivered_reports(member));
+    EXPECT_TRUE(links_.sent.empty());
+    EXPECT_EQ(forwarding_->undelivered_reports_stopped(member), 0U) << "nothing is left to stop";
+    forwarding_->deliver(pending("MEMBER", 7, "r7"));
+    ASSERT_EQ(links_.sent.size(), 1U) << "later reports are no longer held";
+    EXPECT_EQ(links_.sent[0].payload, "r7");
+}
+
 // Ceasing to lead ends the holding: the new leader is asked for the undelivered reports again.
 TEST_F(ReportForwardingTest, StoppingLeadingEndsTheHoldingForASessionBeingSentItsUndeliveredReports) {
     const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);

@@ -188,6 +188,10 @@ struct WalAnswerer {
     std::function<int16_t(const WalAnswerRecord& record, std::vector<uint8_t>& out)> encode_record;
     /// Encodes the message that closes the answer into @p out and returns its message type, or returns 0 for none.
     std::function<int16_t(const WalAnswerSummary& summary, std::vector<uint8_t>& out)> encode_close;
+    /// Encodes the message that ends a batch of the answer @p answer_id into @p out and returns its message type. When it is
+    /// supplied, the next batch is sent only once the owning thread says that this one has been taken
+    /// (WalReadingCommand::Kind::BatchTaken). When it is empty, the next is sent as soon as the connection can take it.
+    std::function<int16_t(uint64_t answer_id, std::vector<uint8_t>& out)> encode_batch_end;
 };
 
 /// The start of the answer to a follower's request, which the reading thread sends before the first record.
@@ -220,6 +224,11 @@ struct WalReadingCommand {
         Answer,
         /// From the reading thread to itself: carry on with the answer answer_id, which gave way to other work.
         CarryOnAnswering,
+        /// The recipient of the answer answer_id has taken its last batch: send the next. Ignored when the answer is not
+        /// waiting to be told so.
+        BatchTaken,
+        /// Stop every answer for recipient, which has gone. They are neither closed nor reported.
+        StopAnswers,
     };
 
     uint32_t identity{marker};
@@ -242,11 +251,11 @@ struct WalReadingCommand {
     int64_t keep_newest{0};
     /// Answer: how many of the newest records kept are then left out.
     int64_t skip_newest{0};
-    /// Answer and CarryOnAnswering: the application's number for the answer, echoed on its Answered report.
+    /// Answer, CarryOnAnswering and BatchTaken: the application's number for the answer, echoed on its Answered report.
     uint64_t answer_id{0};
     /// Answer: how to choose, send and close it.
     std::shared_ptr<const WalAnswerer> answerer;
-    /// Answer: whom the answer is for, in the application's own terms, such as a member's session. Answers for the same
+    /// Answer and StopAnswers: whom the answer is for, in the application's own terms, such as a member's session. Answers for the same
     /// recipient are sent whole, one after another, in the order asked; answers for different ones are worked on in turn.
     std::string recipient;
 };

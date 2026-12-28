@@ -647,6 +647,7 @@ void SequencerThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, 
         return;
     }
     report_connections_.erase(std::remove(report_connections_.begin(), report_connections_.end(), id), report_connections_.end());
+    stop_answering_on(id);
     if (const std::optional<int64_t> instance = presence_.connection_lost(id); instance.has_value()) {
         // The engine that said it leads has gone, or at least the connection it said so on has: it is no longer taken to
         // lead when a void is asked for, and is sent no orders until it is caught up to lead or says so again, so that a
@@ -822,6 +823,11 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
     }
     if (message.pdu_id() == pubsub_itc_fw_app::UndeliveredReportsRequest::message_pdu_id) {
         handle_undelivered_reports_request(message);
+        release_pdu_payload(message);
+        return;
+    }
+    if (message.pdu_id() == pubsub_itc_fw_app::MemberBatchTaken::message_pdu_id) {
+        handle_member_batch_taken(message);
         release_pdu_payload(message);
         return;
     }
@@ -1628,6 +1634,7 @@ void SequencerThread::on_role_changed(pubsub_itc_fw_app::Role new_role, int32_t 
     // instance leads next.
     if (stops_leading) {
         serving_.stopped_leading();
+        stop_answering_everyone();
     }
     // Reports held for sessions not yet announced are the new leader's to send: it forwards what it kept while following.
     if (stops_leading) {
@@ -3607,6 +3614,8 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
         reports_.send_held_for_session(identity);
         return;
     }
+    // An answer still being sent goes to the member's earlier connection.
+    stop_answering(identity);
     // Reports held for this session until it was announced. A member that logs on, through either order gateway, is
     // asked for by its gateway for every report produced since the last it was delivered (UndeliveredReportsRequest):
     // the FIX gateway asks once the session's numbering is settled, the binary gateway once the logon is accepted. Those
@@ -3699,6 +3708,7 @@ void SequencerThread::handle_session_unbound(const pubsub_itc_fw::EventMessage& 
     reported.has_last_report_delivered = view.has_last_report_delivered;
     reported.last_report_delivered = view.last_report_delivered;
     if (sessions_.unbind(identity, view.gateway_instance_id, view.gateway_session_connection_id, reported)) {
+        stop_answering(identity);
         session_ended(identity, LoggedOutFlag{view.logged_out ? LoggedOutFlag::LoggedOut : LoggedOutFlag::ConnectionLost});
     }
 }
@@ -4008,10 +4018,31 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     ask_reading_thread_to_answer(connection_id, request, static_cast<int64_t>(max_records) + skip_most_recent, skip_most_recent, std::move(answerer));
 }
 
+namespace {
+
+/// How the reading thread is told which member an answer is for.
+std::string answer_recipient(const fix_common::SessionIdentity& identity) {
+    return fmt::format("{}/{}", identity.protocol, identity.comp_id_view());
+}
+
+} // un-named namespace
+
 void SequencerThread::ask_reading_thread_to_answer(const pubsub_itc_fw::ConnectionID& connection, const RequestBeingAnswered& request, int64_t keep_newest,
                                                    int64_t skip_newest, std::shared_ptr<pubsub_itc_fw::WalAnswerer> answerer) {
     const uint64_t answer_id = next_answer_id_++;
-    requests_being_answered_[answer_id] = request;
+    RequestBeingAnswered& kept = requests_being_answered_[answer_id];
+    kept = request;
+    kept.connection = connection;
+    // Each batch waits for the member's connection to take the one before (docs/availability/pacing_each_members_reports.md,
+    // section 4). A session bound nowhere has no connection to wait for.
+    if (const fix_common::SessionDestination* member = sessions_.destination(request.identity); member != nullptr) {
+        const int32_t member_connection = member->connection_id;
+        const int32_t epoch = current_epoch();
+        answerer->encode_batch_end = [member_connection, epoch](uint64_t batch_of, std::vector<uint8_t>& out) {
+            encode_for_answer(pubsub_itc_fw_app::MemberBatchEnd{static_cast<int64_t>(batch_of), epoch, member_connection}, out);
+            return static_cast<int16_t>(pubsub_itc_fw_app::MemberBatchEnd::message_pdu_id);
+        };
+    }
     auto command = std::make_unique<pubsub_itc_fw::WalReadingCommand>();
     command->kind = pubsub_itc_fw::WalReadingCommand::Kind::Answer;
     command->connection = connection;
@@ -4021,13 +4052,78 @@ void SequencerThread::ask_reading_thread_to_answer(const pubsub_itc_fw::Connecti
     command->skip_newest = skip_newest;
     command->answer_id = answer_id;
     // Two answers for one member are never mixed: its gateway numbers the member's messages in the order they arrive.
-    command->recipient = fmt::format("{}/{}", request.identity.protocol, request.identity.comp_id_view());
+    command->recipient = answer_recipient(request.identity);
     command->answerer = std::move(answerer);
     // Every record written, as this thread read when it answered these requests itself
     // (docs/availability/member_reports_read_off_the_order_thread.md, section 2): a resend asking for a member's newest
     // report is answered with the newest there is.
     command->limit = pubsub_itc_fw::FollowerLimit::LastWritten;
     post_message(wal_reading_thread_id, pubsub_itc_fw::carry(get_thread_id(), std::move(command)));
+}
+
+void SequencerThread::handle_member_batch_taken(const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t arena_bytes_needed = 0;
+    size_t bytes_consumed = 0;
+    pubsub_itc_fw_app::MemberBatchTakenView view{};
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode MemberBatchTaken -- dropping");
+        return;
+    }
+    // Meant for the instance that sent the batch, in the epoch it led in: a gateway tells both.
+    if (role_ != pubsub_itc_fw_app::Role::leader || view.epoch != current_epoch()) {
+        return;
+    }
+    auto command = std::make_unique<pubsub_itc_fw::WalReadingCommand>();
+    command->kind = pubsub_itc_fw::WalReadingCommand::Kind::BatchTaken;
+    command->answer_id = static_cast<uint64_t>(view.answer_id);
+    post_message(wal_reading_thread_id, pubsub_itc_fw::carry(get_thread_id(), std::move(command)));
+}
+
+void SequencerThread::stop_answering(const fix_common::SessionIdentity& identity) {
+    size_t stopped = 0;
+    for (auto it = requests_being_answered_.begin(); it != requests_being_answered_.end();) {
+        if (it->second.identity == identity) {
+            it = requests_being_answered_.erase(it);
+            ++stopped;
+        } else {
+            ++it;
+        }
+    }
+    if (stopped == 0) {
+        return;
+    }
+    auto command = std::make_unique<pubsub_itc_fw::WalReadingCommand>();
+    command->kind = pubsub_itc_fw::WalReadingCommand::Kind::StopAnswers;
+    command->recipient = answer_recipient(identity);
+    post_message(wal_reading_thread_id, pubsub_itc_fw::carry(get_thread_id(), std::move(command)));
+    const size_t discarded = reports_.undelivered_reports_stopped(identity);
+    PUBSUB_LOG(
+        get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+        "SequencerThread: session comp_id='{}' protocol={} is gone or bound afresh while it was being sent reports from the WAL -- {} request(s) stopped, "
+        "and {} report(s) held meanwhile left to be sent from the WAL when it asks again",
+        identity.comp_id_view(), identity.protocol, stopped, discarded);
+}
+
+void SequencerThread::stop_answering_on(const pubsub_itc_fw::ConnectionID& connection) {
+    std::vector<fix_common::SessionIdentity> members;
+    for (const auto& [answer_id, request] : requests_being_answered_) {
+        if (request.connection == connection) {
+            members.push_back(request.identity);
+        }
+    }
+    for (const fix_common::SessionIdentity& identity : members) {
+        stop_answering(identity);
+    }
+}
+
+void SequencerThread::stop_answering_everyone() {
+    while (!requests_being_answered_.empty()) {
+        const fix_common::SessionIdentity identity = requests_being_answered_.begin()->second.identity;
+        stop_answering(identity);
+    }
 }
 
 void SequencerThread::ServingLinks::request_answered(const pubsub_itc_fw::ConnectionID& /*connection*/, uint64_t answer_id, int64_t records_sent,

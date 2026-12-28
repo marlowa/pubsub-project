@@ -150,7 +150,8 @@ class WalReadingThread : public ApplicationThread {
         enum class Stage : int8_t {
             Waiting,      ///< Behind an earlier answer for the same recipient, or just asked for.
             FindingStart, ///< Looking back through the segments for where to start.
-            Sending       ///< Reading forwards and sending.
+            Sending,      ///< Reading forwards and sending.
+            BatchSent     ///< Has sent a batch, and waits to be told that the recipient has taken it.
         };
         uint64_t id{0};
         ConnectionID connection;
@@ -219,6 +220,10 @@ class WalReadingThread : public ApplicationThread {
     [[nodiscard]] BatchResult send_answer_batch(Answer& answer);
     // Sends the closing message, reports the answer, and starts the next for the same recipient.
     void close_answer(Answer& answer);
+    // Sends the message that ends the batch just sent, after which the answer waits to be told that it has been taken.
+    void end_batch(Answer& answer);
+    // Stops every answer for @p recipient.
+    void stop_answers(const std::string& recipient);
     // Forgets the answer, and starts the next for the same recipient if this one was being answered.
     void remove_answer(uint64_t answer_id);
     // Has this thread carry on with the answer after whatever else is waiting for it.

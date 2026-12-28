@@ -425,6 +425,8 @@ _UNDELIVERED_ORDERS = 2000
 # 7.4 ms against a 408 ms read, 2%. The longest single wait does not tell the two apart: a few orders wait about 100 ms
 # either way, while the same processes forward the 100,000 reports (docs/bug_list.md, BUG-0291).
 _LONG_READ_ORDERS = 100_000
+# Scenario 168: the orders of the member that reads at once, enough for several batches of reports from the WAL.
+_QUICK_MEMBER_ORDERS = 2_000
 # Scenario 133: the orders a member has cancelled by logging out, enough that their cancel reports are still arriving
 # when it logs on again at once.
 _STILL_ARRIVING_ORDERS = 20_000
@@ -1882,6 +1884,13 @@ class Scenario(NamedTuple):
     # (docs/availability/member_reports_read_off_the_order_thread.md, section 5). Decided from test events and the load
     # client's own measurement.
     assert_long_read_holds_up_no_orders: bool = False
+    # When True, a FIX member that is to be sent _LONG_READ_ORDERS missed reports logs on again and reads nothing, and a
+    # binary member that is to be sent _QUICK_MEMBER_ORDERS logs on again meanwhile. The binary member must be sent all of
+    # its reports while the FIX member takes none, the sequencer must not have finished sending the FIX member's, and once the FIX
+    # member reads it must be sent every one of them on the same connection
+    # (docs/availability/pacing_each_members_reports.md, sections 4 and 5). Decided from both members' own messages and
+    # test events.
+    assert_slow_member_is_paced: bool = False
     # When True, a FIX member places _RESEND_UNDER_LOAD_ORDERS orders, logs out so that they are cancelled, logs on again
     # and is sent the cancel reports, then asks for every message of its session to be sent again, from number 1, while a
     # second FIX member trades on the same gateway. The most recent _RESEND_REMEMBERED_REPORTS reports must be sent again,
@@ -6718,6 +6727,28 @@ _SCENARIOS: list[Scenario] = [
         orders_during_override=0,
         orders_after_override=0,
         assert_reports_kept_through_a_restart=True,
+        steps=[],
+    ),
+
+    # 168 -- a member that reads slowly is sent its missed reports as fast as it reads them, and delays no other member.
+    #
+    # docs/availability/pacing_each_members_reports.md, sections 4 and 5; docs/bug_list.md, BUG-0379. A FIX member missed
+    # 100,000 reports, more than a gateway lets wait for one connection, and logs on again without reading. A binary
+    # member missed 2,000, logs on again meanwhile, and must be sent all of them. Then the FIX member reads, and must be
+    # sent all of its own on the same connection.
+    Scenario(
+        number=168,
+        short_name="slow_member_is_paced",
+        description="A member that reads slowly is sent its missed reports as fast as it reads them, and delays no other member",
+        expected_outcome=(
+            "the binary member is sent all 2,000 of its missed reports while the FIX member reads nothing; the FIX member is not "
+            "disconnected, and is sent all 100,000 of its own once it reads"
+        ),
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        assert_slow_member_is_paced=True,
+        orders_during_override=0,
+        orders_after_override=0,
         steps=[],
     ),
 
@@ -14414,6 +14445,75 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 # Checked after the waits, which are what this scenario is for, so that a venue failing both is shown
                 # failing that.
                 all_cancels_sent()
+
+        # ── A member that reads slowly is paced, and delays no other (BUG-0379) ──
+        if scenario.assert_slow_member_is_paced:
+            sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+            engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
+
+            def cancelled_for(comp_id: str) -> Callable[[ReceivedEvent], bool]:
+                cancelled = message_of(engine_events.SessionOrdersCancelled, me_log.stem)
+                return lambda event: cancelled(event) and event.message.comp_id == comp_id
+
+            def missed_reports_sent_to(comp_id: str) -> Callable[[ReceivedEvent], bool]:
+                sent = message_of(sequencer_events.UndeliveredReportsSent, "sequencer_primary")
+                return lambda event: sent(event) and event.message.comp_id == comp_id
+
+            # The binary member first: its orders are cancelled only once its period of grace has passed.
+            placed_from = _TEST_EVENTS.mark()
+            binary_port = binary_gateway_listen_port(prefix)
+            log(f"  a binary member places {_QUICK_MEMBER_ORDERS:,} orders and disconnects")
+            status, replies, output = run_binary_client(bin_dir, binary_port, "--orders", str(_QUICK_MEMBER_ORDERS), "--price", "9.00")
+            if status != 0 or len(replies) < _QUICK_MEMBER_ORDERS:
+                die(f"slow member: the binary member's orders were not all accepted: {len(replies):,} replies\n{output[-2000:]}")
+            log(f"  a FIX member places {_LONG_READ_ORDERS:,} orders and logs out")
+            next_send = place_orders_then_log_out(prefix, _LONG_READ_ORDERS, f"slow-{datetime.now().strftime('%H%M%S')}", _LOAD_CANCELS_TIMEOUT)
+            for comp_id in (MEMBER_COMP_ID, _BINARY_COMP_ID):
+                if _TEST_EVENTS.wait_for(cancelled_for(comp_id), timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
+                    die(f"slow member: the matching engine did not cancel the orders of {comp_id}, so it missed nothing")
+            # A moment more, so that every cancel report is in the WAL before either member returns.
+            time.sleep(_RAW_CLIENT_SETTLE)
+            log("  both members' orders were cancelled while they were away")
+
+            returned_from = _TEST_EVENTS.mark()
+            slow = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+            slow.next_send_seq_num = next_send
+            slow.connect()
+            slow.logon(reset_seq_num=False)
+            if slow.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+                slow.close()
+                die("slow member: the FIX member could not log on again")
+            log("  the FIX member has logged on again, and reads nothing more for now")
+
+            status, replies, output = run_binary_client(bin_dir, binary_port, "--stay-seconds", "8")
+            cancels = [reply["order_id"] for reply in replies if reply["kind"] == "ExecutionReport" and reply["ord_status"] == "Canceled"]
+            if status != 0 or len(cancels) != _QUICK_MEMBER_ORDERS or len(set(cancels)) != _QUICK_MEMBER_ORDERS:
+                slow.close()
+                die(f"slow member: the binary member was sent {len(cancels):,} of its {_QUICK_MEMBER_ORDERS:,} missed reports while the FIX "
+                    f"member read nothing\n{output[-2000:]}")
+            log(f"  the binary member was sent all {_QUICK_MEMBER_ORDERS:,} of its missed reports while the FIX member read nothing -- OK")
+            _TEST_EVENTS.pump()
+            if _TEST_EVENTS.find(missed_reports_sent_to(MEMBER_COMP_ID), since=returned_from) is not None:
+                slow.close()
+                die("slow member: the sequencer had sent the FIX member every missed report though it was reading none, so its reports "
+                    "are not paced by how fast it reads")
+            log("  the sequencer is still waiting for the FIX member to read before it sends the rest -- OK")
+
+            cancels_seen = sum(1 for m in slow.pending if m.get(35) == "8" and m.get(39) == "4")
+            slow.pending = []
+            deadline = time.monotonic() + _LOAD_CANCELS_TIMEOUT
+            while time.monotonic() < deadline and cancels_seen < _LONG_READ_ORDERS:
+                cancels_seen += sum(1 for m in slow.receive(timeout=0.5) if m.get(35) == "8" and m.get(39) == "4")
+                _TEST_EVENTS.pump()
+            slow.close()
+            if cancels_seen != _LONG_READ_ORDERS:
+                die(f"slow member: once it read, the FIX member was sent {cancels_seen:,} of its {_LONG_READ_ORDERS:,} missed reports on "
+                    "that connection (BUG-0379)")
+            log(f"  once it read, the FIX member was sent all {_LONG_READ_ORDERS:,} of its missed reports on the same connection -- OK")
 
         # ── A FIX member's resend holds up no other member's orders (BUG-0006) ──
         if scenario.assert_resend_holds_up_no_orders:

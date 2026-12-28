@@ -860,11 +860,37 @@ class AnsweringOwnerThread : public ApplicationThread {
     static constexpr uint64_t first_other_answer_id = 100;
     static constexpr int64_t others_after = 59'000;
     static constexpr int64_t others_through = 59'500;
+    // Each batch of the first recipient's answers is ended by a message, and the next is sent only once the test says that it
+    // was taken. Set before the thread is started.
+    void pace_first_recipient() {
+        paced_ = true;
+    }
+    std::atomic<int> batches_ended{0};
+    std::atomic<int> batches_taken{0};             // raised by the test
+    std::atomic<bool> stop_first_recipient{false}; // set by the test
     void ask_for_other_recipients(int count) {
         other_recipients_ = count;
     }
 
   protected:
+    void on_timer_event(TimerID /*id*/) override {
+        if (stop_first_recipient.exchange(false)) {
+            auto stop = std::make_unique<WalReadingCommand>();
+            stop->kind = WalReadingCommand::Kind::StopAnswers;
+            stop->recipient = "first recipient";
+            post_message(reading_thread_id, carry(get_thread_id(), std::move(stop)));
+            // As when the member logs on again: a short answer for the same recipient, which fits in one batch.
+            ask(requester_, 9, others_after, others_through, 0, 0);
+        }
+        while (passed_on_ < batches_taken.load(std::memory_order_acquire)) {
+            ++passed_on_;
+            auto taken = std::make_unique<WalReadingCommand>();
+            taken->kind = WalReadingCommand::Kind::BatchTaken;
+            taken->answer_id = 7;
+            post_message(reading_thread_id, carry(get_thread_id(), std::move(taken)));
+        }
+    }
+
     void on_initial_event() override {
         wal_.open(directory_, segment_size);
         for (int64_t seq_no = 1; seq_no <= answer_records; ++seq_no) {
@@ -873,10 +899,12 @@ class AnsweringOwnerThread : public ApplicationThread {
         }
         positions_.publish_written(answer_records, wal_.write_position());
         positions_.publish_committed(answer_records - answer_commit_lag);
+        start_timer(create_timer(TimerType(TimerType::Recurring)), std::chrono::microseconds{1000});
         ready.store(true, std::memory_order_release);
     }
 
     void on_connection_established(ConnectionID id) override {
+        requester_ = id;
         ask(id, 7, after_, through_, keep_newest_, skip_newest_);
         if (second_after_ >= 0) {
             ask(id, second_answer_id_, second_after_, second_through_, 0, 0);
@@ -910,6 +938,13 @@ class AnsweringOwnerThread : public ApplicationThread {
             encode_record(summary.records_sent, out);
             return WalAck::message_pdu_id;
         };
+        if (paced_ && recipient == "first recipient") {
+            answerer->encode_batch_end = [this](uint64_t /*answer_id*/, std::vector<uint8_t>& out) {
+                batches_ended.fetch_add(1);
+                encode_record(0, out);
+                return WalHeldReply::message_pdu_id;
+            };
+        }
         auto command = std::make_unique<WalReadingCommand>();
         command->kind = WalReadingCommand::Kind::Answer;
         command->connection = id;
@@ -933,6 +968,9 @@ class AnsweringOwnerThread : public ApplicationThread {
     int64_t second_through_;
     uint64_t second_answer_id_;
     int other_recipients_{0};
+    ConnectionID requester_;
+    bool paced_{false};
+    int passed_on_{0};
     Wal wal_;
 };
 
@@ -1158,6 +1196,90 @@ void answers_for_other_recipients_do_not_wait(int others, const std::vector<int6
     tests_common::remove_scratch_directory(directory);
 }
 
+// What the test does with the first recipient once its first batch has been sent and not taken.
+enum class FirstRecipient : int8_t { TakesEveryBatch, Goes };
+
+// Asks for the whole day for a first recipient, whose batches are sent only as the test says they are taken, and for a short
+// range for another. While the first takes nothing it must be sent nothing more, and the other must be answered in full.
+void a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient then, const std::vector<int64_t>& whole_day,
+                                                                 const std::vector<int64_t>& short_range) {
+    const std::chrono::milliseconds timeout{30'000};
+    LoggerWithSink logger(FwLogLevel::Info);
+    const std::string directory = tests_common::make_scratch_directory("wal_following_paced");
+    WalFollowingPositions positions;
+
+    const ServiceRegistry owner_registry;
+    auto owner_reactor = std::make_unique<Reactor>(reactor_configuration(), owner_registry, logger.logger);
+    owner_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, owner_thread_id);
+    constexpr int64_t after_none = 0;
+    constexpr int64_t through_the_newest = 0;
+    constexpr int64_t keep_every_one = 0;
+    constexpr int64_t skip_none = 0;
+    auto owner = ApplicationThread::create<AnsweringOwnerThread>(logger.logger, *owner_reactor, directory, positions, after_none, through_the_newest,
+                                                                 keep_every_one, skip_none);
+    owner->pace_first_recipient();
+    owner->ask_for_other_recipients(1);
+    auto reading = ApplicationThread::create<WalReadingThread>(logger.logger, *owner_reactor, "WalReadingThread", reading_thread_id, make_queue_config(),
+                                                               make_allocator_config("ReadingPool"), owner_thread_id, directory, positions,
+                                                               std::vector<WalRecordConverter>{record_converter()}, WalApplicationValueReader{});
+    owner_reactor->register_thread(owner);
+    owner_reactor->register_thread(reading);
+    ThreadWithJoinTimeout owner_reactor_thread([&]() { owner_reactor->run(); });
+    ASSERT_TRUE(wait_for([&]() { return owner_reactor->is_initialized(); }, timeout));
+    ASSERT_TRUE(wait_for([&]() { return owner->ready.load(std::memory_order_acquire); }, timeout));
+    const uint16_t port = owner_reactor->get_inbound_listener_port(0);
+
+    ServiceRegistry requester_registry;
+    requester_registry.add("owner", NetworkEndpointConfiguration{"127.0.0.1", port}, NetworkEndpointConfiguration{});
+    auto requester_reactor = std::make_unique<Reactor>(reactor_configuration(), requester_registry, logger.logger);
+    auto requester = ApplicationThread::create<RequesterThread>(logger.logger, *requester_reactor, 2);
+    requester_reactor->register_thread(requester);
+    ThreadWithJoinTimeout requester_reactor_thread([&]() { requester_reactor->run(); });
+
+    // The other recipient is answered in full while the first has taken nothing.
+    EXPECT_TRUE(wait_for([&]() { return requester->close_count.load(std::memory_order_acquire) >= 0; }, timeout)) << "the other recipient was kept waiting";
+    EXPECT_EQ(requester->close_count.load(std::memory_order_acquire), static_cast<int64_t>(short_range.size()));
+    EXPECT_TRUE(wait_for([&]() { return owner->batches_ended.load() == 1; }, timeout));
+    // Long enough for the whole day to have been sent, had the reading thread not waited: that takes well under this.
+    static_cast<void>(wait_for([&]() { return owner->batches_ended.load() > 1; }, std::chrono::milliseconds{500}));
+    EXPECT_EQ(owner->batches_ended.load(), 1) << "a second batch was sent although the first was not taken";
+
+    std::vector<int64_t> all = short_range;
+    if (then == FirstRecipient::TakesEveryBatch) {
+        EXPECT_TRUE(wait_for(
+            [&]() {
+                owner->batches_taken.store(owner->batches_ended.load(), std::memory_order_release);
+                return requester->closed.load(std::memory_order_acquire);
+            },
+            timeout))
+            << "the first recipient's answer was never closed";
+        all.insert(all.end(), whole_day.begin(), whole_day.end());
+    } else {
+        owner->stop_first_recipient.store(true);
+        EXPECT_TRUE(wait_for([&]() { return requester->closed.load(std::memory_order_acquire); }, timeout))
+            << "the answer asked for after the recipient's earlier one was stopped was never closed";
+        all.insert(all.end(), whole_day.begin(), whole_day.begin() + WalReadingThread::records_per_batch);
+        all.insert(all.end(), short_range.begin(), short_range.end());
+        EXPECT_EQ(owner->answered_records.load(), -1) << "an answer that was stopped was reported as answered";
+    }
+    if (requester->closed.load(std::memory_order_acquire)) {
+        std::sort(all.begin(), all.end());
+        std::vector<int64_t> received = requester->received;
+        std::sort(received.begin(), received.end());
+        EXPECT_TRUE(received == all) << "a record was missing, or sent too often";
+    }
+
+    requester_reactor->shutdown("test complete");
+    owner_reactor->shutdown("test complete");
+    if (requester_reactor_thread.joinable()) {
+        requester_reactor_thread.join();
+    }
+    if (owner_reactor_thread.joinable()) {
+        owner_reactor_thread.join();
+    }
+    tests_common::remove_scratch_directory(directory);
+}
+
 // Every fifth record from @p first to @p last.
 std::vector<int64_t> fifths(int64_t first, int64_t last) {
     std::vector<int64_t> numbers;
@@ -1194,6 +1316,16 @@ TEST(WalFollowingIntegrationTest, AnAnswerForAnotherRecipientDoesNotWaitForALong
 // More recipients than are sent a batch in one turn, as when a gateway dies and all its members log on again at once.
 TEST(WalFollowingIntegrationTest, AnswersForManyRecipientsAreAllSentWholeAndNoneWaitsForALongOne) {
     answers_for_other_recipients_do_not_wait(40, fifths(5, 59'975), fifths(59'005, 59'500));
+}
+
+// A member that reads slowly is sent each batch only once it has taken the last, and keeps no other member waiting.
+TEST(WalFollowingIntegrationTest, ARecipientIsSentABatchOnlyWhenItHasTakenTheLastAndKeepsNoOtherWaiting) {
+    a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient::TakesEveryBatch, fifths(5, 59'975), fifths(59'005, 59'500));
+}
+
+// A member that disconnects never says that it has taken its batch: its answer is stopped, and its next one is not kept waiting.
+TEST(WalFollowingIntegrationTest, AStoppedAnswerIsNotFinishedAndTheRecipientsNextIsAnswered) {
+    a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient::Goes, fifths(5, 59'975), fifths(59'005, 59'500));
 }
 
 // As a returning member's undelivered reports are: a fixed range in the middle of the day, with no limit on how many.

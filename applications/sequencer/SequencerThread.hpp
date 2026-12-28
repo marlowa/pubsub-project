@@ -1015,11 +1015,12 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         enum class Kind : int8_t { Resend, Undelivered };
         Kind kind{Kind::Resend};
         fix_common::SessionIdentity identity;
-        uint32_t request_id{0};      ///< Resend: the gateway's number for the request.
-        int32_t max_records{0};      ///< Resend: the most records asked for.
-        int64_t after{0};            ///< The last record not wanted.
-        int64_t through{0};          ///< Undelivered: the last record wanted.
-        bool possible_repeat{false}; ///< Undelivered: whether the reports are marked as possible repeats.
+        uint32_t request_id{0};                   ///< Resend: the gateway's number for the request.
+        int32_t max_records{0};                   ///< Resend: the most records asked for.
+        int64_t after{0};                         ///< The last record not wanted.
+        int64_t through{0};                       ///< Undelivered: the last record wanted.
+        pubsub_itc_fw::ConnectionID connection{}; ///< The gateway's connection the answer is sent on.
+        bool possible_repeat{false};              ///< Undelivered: whether the reports are marked as possible repeats.
         int64_t started_ns{0};
     };
 
@@ -1027,6 +1028,14 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // @p keep_newest of them (0 for all) less the newest @p skip_newest.
     void ask_reading_thread_to_answer(const pubsub_itc_fw::ConnectionID& connection, const RequestBeingAnswered& request, int64_t keep_newest,
                                       int64_t skip_newest, std::shared_ptr<pubsub_itc_fw::WalAnswerer> answerer);
+    // A gateway says that a member's connection has taken the last batch of an answer.
+    void handle_member_batch_taken(const pubsub_itc_fw::EventMessage& message);
+    // Stops what is being answered for the member, which has disconnected or bound afresh. What it was not sent is in the WAL.
+    void stop_answering(const fix_common::SessionIdentity& identity);
+    // Stops every answer being sent on @p connection, which is lost.
+    void stop_answering_on(const pubsub_itc_fw::ConnectionID& connection);
+    // Stops every answer: this instance no longer leads.
+    void stop_answering_everyone();
     // The reading thread has answered a request.
     void on_request_answered(uint64_t answer_id, int64_t records_sent, int64_t last_seq_no);
 

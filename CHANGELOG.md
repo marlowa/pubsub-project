@@ -22,6 +22,10 @@ change in any release.
 
 ### Added
 
+- **A member is sent the reports it missed, and the messages it asks to be sent again, only as fast as it reads them.** The
+  sequencer sends the next batch from its WAL once the member's connection has taken the last (`MemberBatchEnd`,
+  `MemberBatchTaken`), and works on several members' requests in turn. A slow member returning after a long absence is no
+  longer disconnected part way through its reports, and delays no other member (part of BUG-0379).
 - **A Warning when the disk holding a sequencer's WAL is running short.** Each sequencer instance compares the free
   space on its WAL's disk with what the rest of the trading day needs: the commands the venue can still take today, each
   costed at what each command so far has added to the WAL. It logs a Warning when the space is short, and an Info line
