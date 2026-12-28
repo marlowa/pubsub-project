@@ -173,6 +173,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         [[nodiscard]] bool session_has_ended(const fix_common::SessionIdentity& identity) const override;
         [[nodiscard]] const fix_common::SessionDestination* destination(const fix_common::SessionIdentity& identity) const override;
         void report_forwarded(const fix_common::SessionIdentity& identity) override;
+        void command_answered(const fix_common::SessionIdentity& identity, std::string_view cl_ord_id) override;
         void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) override;
         void reports_held(const fix_common::SessionIdentity& identity, int32_t gateways_not_announced) override;
         void held_reports_released(std::string_view comp_id, int16_t protocol, int64_t sent, int64_t dropped) override;
@@ -1018,6 +1019,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         uint32_t request_id{0};                   ///< Resend: the gateway's number for the request.
         int32_t max_records{0};                   ///< Resend: the most records asked for.
         int64_t after{0};                         ///< The last record not wanted.
+        int64_t gateway_request_id{0};            ///< Undelivered: the gateway's number for its request.
+        bool first_round{false};                  ///< Undelivered: whether this is the first round of the answer to it.
         int64_t through{0};                       ///< Undelivered: the last record wanted.
         pubsub_itc_fw::ConnectionID connection{}; ///< The gateway's connection the answer is sent on.
         bool possible_repeat{false};              ///< Undelivered: whether the reports are marked as possible repeats.
@@ -1028,6 +1031,32 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // @p keep_newest of them (0 for all) less the newest @p skip_newest.
     void ask_reading_thread_to_answer(const pubsub_itc_fw::ConnectionID& connection, const RequestBeingAnswered& request, int64_t keep_newest,
                                       int64_t skip_newest, std::shared_ptr<pubsub_itc_fw::WalAnswerer> answerer);
+    // A member's gateway has asked for the reports the member is behind by.
+    struct ReportsAsked {
+        int64_t gateway_request_id{0};
+        int64_t after{0};
+        bool possible_repeat{false};
+        fix_common::SessionDestination destination{};
+    };
+    // Starts sending the member its reports from the WAL, or, when its gateway has no connection for reports, keeps the
+    // request until it has.
+    void start_sending_from_the_wal(const fix_common::SessionIdentity& identity, const ReportsAsked& asked);
+    // The last record the follower holds, or the last written when none is waited for.
+    [[nodiscard]] int64_t confirmed_through() const;
+    // A round has been sent: starts the next, tells the gateway that the member has caught up, or, when the follower does not
+    // yet hold the next report, keeps the request under @p answer_id until it does.
+    void after_round(uint64_t answer_id, const RequestBeingAnswered& request);
+    // The follower has confirmed more records, which some members' next rounds may have been waiting for.
+    void continue_rounds_waiting_for_the_follower();
+    // Has the reading thread send one round of the member's reports.
+    void send_round_from_the_wal(const pubsub_itc_fw::ConnectionID& connection, RequestBeingAnswered request,
+                                 const fix_common::SessionDestination& destination);
+    // The member has caught up: its gateway is told, and is sent the reports held during the last round.
+    void member_has_caught_up(const pubsub_itc_fw::ConnectionID& connection, const fix_common::SessionIdentity& identity, int64_t gateway_request_id);
+    // Starts sending from the WAL to each member whose gateway asked before it had a connection for reports.
+    void start_requests_kept_for(int16_t protocol, int16_t instance);
+    std::unordered_map<fix_common::SessionIdentity, ReportsAsked, fix_common::SessionIdentityHash> requests_kept_for_a_connection_;
+
     // A gateway says that a member's connection has taken the last batch of an answer.
     void handle_member_batch_taken(const pubsub_itc_fw::EventMessage& message);
     // Stops what is being answered for the member, which has disconnected or bound afresh. What it was not sent is in the WAL.

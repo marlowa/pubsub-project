@@ -150,6 +150,18 @@ class ReportsHeldForUnknownSessions {
         wrapped_ = false;
     }
 
+    /// Whether a record of @p size bytes could be held now without removing any entry to make room.
+    [[nodiscard]] bool has_room_for(size_t size) const {
+        if (entry_count_ == 0) {
+            return size <= bytes_.size();
+        }
+        if (entry_count_ == entries_.size()) {
+            return false;
+        }
+        const size_t oldest_offset = entries_[oldest_].offset;
+        return wrapped_ ? oldest_offset - next_offset_ >= size : bytes_.size() - next_offset_ >= size || oldest_offset >= size;
+    }
+
     /// How many records are held.
     [[nodiscard]] size_t count() const {
         return held_;

@@ -868,6 +868,7 @@ class AnsweringOwnerThread : public ApplicationThread {
     std::atomic<int> batches_ended{0};
     std::atomic<int> batches_taken{0};             // raised by the test
     std::atomic<bool> stop_first_recipient{false}; // set by the test
+    std::atomic<bool> stop_first_answer{false};    // set by the test
     void ask_for_other_recipients(int count) {
         other_recipients_ = count;
     }
@@ -881,6 +882,14 @@ class AnsweringOwnerThread : public ApplicationThread {
             post_message(reading_thread_id, carry(get_thread_id(), std::move(stop)));
             // As when the member logs on again: a short answer for the same recipient, which fits in one batch.
             ask(requester_, 9, others_after, others_through, 0, 0);
+        }
+        if (stop_first_answer.exchange(false)) {
+            // Another answer for the same recipient waits behind the first, which alone is stopped.
+            ask(requester_, 9, others_after, others_through, 0, 0);
+            auto stop = std::make_unique<WalReadingCommand>();
+            stop->kind = WalReadingCommand::Kind::StopAnswer;
+            stop->answer_id = 7;
+            post_message(reading_thread_id, carry(get_thread_id(), std::move(stop)));
         }
         while (passed_on_ < batches_taken.load(std::memory_order_acquire)) {
             ++passed_on_;
@@ -1197,7 +1206,7 @@ void answers_for_other_recipients_do_not_wait(int others, const std::vector<int6
 }
 
 // What the test does with the first recipient once its first batch has been sent and not taken.
-enum class FirstRecipient : int8_t { TakesEveryBatch, Goes };
+enum class FirstRecipient : int8_t { TakesEveryBatch, Goes, HasItsFirstAnswerStopped };
 
 // Asks for the whole day for a first recipient, whose batches are sent only as the test says they are taken, and for a short
 // range for another. While the first takes nothing it must be sent nothing more, and the other must be answered in full.
@@ -1255,7 +1264,7 @@ void a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient 
             << "the first recipient's answer was never closed";
         all.insert(all.end(), whole_day.begin(), whole_day.end());
     } else {
-        owner->stop_first_recipient.store(true);
+        (then == FirstRecipient::Goes ? owner->stop_first_recipient : owner->stop_first_answer).store(true);
         EXPECT_TRUE(wait_for([&]() { return requester->closed.load(std::memory_order_acquire); }, timeout))
             << "the answer asked for after the recipient's earlier one was stopped was never closed";
         all.insert(all.end(), whole_day.begin(), whole_day.begin() + WalReadingThread::records_per_batch);
@@ -1326,6 +1335,12 @@ TEST(WalFollowingIntegrationTest, ARecipientIsSentABatchOnlyWhenItHasTakenTheLas
 // A member that disconnects never says that it has taken its batch: its answer is stopped, and its next one is not kept waiting.
 TEST(WalFollowingIntegrationTest, AStoppedAnswerIsNotFinishedAndTheRecipientsNextIsAnswered) {
     a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient::Goes, fifths(5, 59'975), fifths(59'005, 59'500));
+}
+
+// A gateway that asks again for a member's reports has the earlier answer stopped, and that one alone: a resend waiting behind it
+// for the same member is still sent.
+TEST(WalFollowingIntegrationTest, StoppingOneAnswerLeavesTheRecipientsOthersToBeSent) {
+    a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient::HasItsFirstAnswerStopped, fifths(5, 59'975), fifths(59'005, 59'500));
 }
 
 // As a returning member's undelivered reports are: a fixed range in the middle of the day, with no limit on how many.

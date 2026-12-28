@@ -397,6 +397,7 @@ were missed by it:
 | `SessionReclaimed` | F | the FIX gateway |
 | `SessionUnboundRecorded` | F | the sequencer |
 | `UndeliveredReportsSent` | F | the sequencer |
+| `MemberCaughtUp` | F | the sequencer |
 | `ReplayAnswered` | G | the sequencer |
 | `ReplayDeclined` | G | the sequencer |
 | `ReplayAskedAgain` | G | the FIX gateway |

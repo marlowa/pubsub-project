@@ -163,10 +163,14 @@ class FixRawClient:
 
     # -- connection ------------------------------------------------------------------------
 
-    def connect(self, timeout: float = 5.0) -> None:
+    def connect(self, timeout: float = 5.0, receive_buffer_bytes: int | None = None) -> None:
         """Open the TCP connection. No FIX is sent until logon() or send() is called."""
-        self.sock = socket.create_connection((self.host, self.port), timeout=timeout)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if receive_buffer_bytes is not None:
+            # Before connecting, so that the connection never offers the venue more room than this.
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, receive_buffer_bytes)
         self.sock.settimeout(timeout)
+        self.sock.connect((self.host, self.port))
         self.buffer = b""
         self.expected_receive_seq_num = None
 

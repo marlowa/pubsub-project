@@ -25,6 +25,7 @@
 
 #include "EngineReportPosition.hpp"
 #include "FixOrderLimits.hpp"
+#include "MembersSentFromTheWal.hpp"
 #include "ReportsHeldForUnknownSessions.hpp"
 #include "SessionIdentity.hpp"
 
@@ -57,6 +58,9 @@ class ReportForwardingLinksInterface {
     [[nodiscard]] virtual const fix_common::SessionDestination* destination(const fix_common::SessionIdentity& identity) const = 0;
     /// One report was sent to the session (MemberSessions).
     virtual void report_forwarded(const fix_common::SessionIdentity& identity) = 0;
+    /// A report that answers the member's command @p cl_ord_id is not sent yet, because the member is behind: its gateway is
+    /// told that the command has been answered.
+    virtual void command_answered(const fix_common::SessionIdentity& identity, std::string_view cl_ord_id) = 0;
     /// A report was dropped because its session is connected nowhere (MemberSessions).
     virtual void report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) = 0;
 
@@ -227,30 +231,44 @@ class ReportForwarding {
     /// The connection for reports to the gateway @p protocol, @p instance, if it has one now.
     [[nodiscard]] std::optional<pubsub_itc_fw::ConnectionID> gateway_connection(int16_t protocol, int16_t instance) const;
 
-    // ---- A session sent its undelivered reports -----------------------------------------------------------------------
+    // ---- A member sent its reports from the WAL ------------------------------------------------------------------------
 
-    /**
-     * @brief The session @p identity is being sent the reports produced while it had no connection, by the reading thread:
-     *        its live reports are held until that is done (undelivered_reports_sent), so that no newer report reaches the
-     *        member before an older one (docs/availability/member_reports_read_off_the_order_thread.md, section 3).
-     *
-     * They are held in the same room as reports held for sessions not yet announced, under the same rule when it is full.
-     */
-    void hold_while_undelivered_reports_sent(const fix_common::SessionIdentity& identity);
+    /// The member @p identity has logged on: nothing is sent to it live until it has been sent, from the WAL, every report it
+    /// is behind by (MembersSentFromTheWal).
+    void start_from_the_wal(const fix_common::SessionIdentity& identity);
 
-    /// Holds @p pending if its session is being sent its undelivered reports. @return Whether it was held.
-    bool hold_while_answered(const Pending& pending);
+    /// The member is about to be sent, from the WAL, its reports up to and including the record @p through.
+    void first_round(const fix_common::SessionIdentity& identity, int64_t through);
 
-    /// The session @p identity has been sent its undelivered reports: its live reports held meanwhile are sent, oldest
-    /// first. @return How many.
-    size_t undelivered_reports_sent(const fix_common::SessionIdentity& identity);
+    /// Whether the member is being sent its reports from the WAL. Asked for every report, so it does no more than a lookup,
+    /// and not that when no member is.
+    [[nodiscard]] bool sent_from_the_wal(const fix_common::SessionIdentity& identity) const {
+        return members_from_the_wal_.contains(identity);
+    }
 
-    /// The session @p identity ended, or bound afresh, before it had been sent all its undelivered reports. Its live reports
-    /// held meanwhile are discarded: they are in the WAL, and it is sent them from there when it next binds. @return How many.
-    size_t undelivered_reports_stopped(const fix_common::SessionIdentity& identity);
+    /// A report has been produced for a member sent its reports from the WAL: it is passed over, for a later round to send,
+    /// or held until the last round has been sent.
+    void pass_over_or_hold(const Pending& pending);
 
-    /// Whether @p identity is being sent its undelivered reports.
-    [[nodiscard]] bool sending_undelivered_reports(const fix_common::SessionIdentity& identity) const;
+    /// The round under way for the member has been sent, and the follower holds every record up to @p confirmed. @return What
+    /// follows. When the member has caught up, send_held_after_the_last_round is called next.
+    [[nodiscard]] MembersSentFromTheWal::AfterRound round_sent(const fix_common::SessionIdentity& identity, int64_t confirmed);
+
+    /// The members whose next round waited for the follower to confirm more records, and which wait no longer.
+    [[nodiscard]] std::vector<fix_common::SessionIdentity> take_waiting_for_the_follower() {
+        return members_from_the_wal_.any_waiting() ? members_from_the_wal_.take_waiting() : std::vector<fix_common::SessionIdentity>{};
+    }
+
+    /// Sends the member the reports held during its last round, oldest first. @return How many.
+    size_t send_held_after_the_last_round(const fix_common::SessionIdentity& identity);
+
+    /// Notes that the report whose record is @p log_seq_no is being sent, passed over or held, for first_round().
+    void note_sending(int64_t log_seq_no) {
+        newest_sent_ = std::max(newest_sent_, log_seq_no);
+    }
+
+    /// The member has gone, or logged on afresh. What is held for it is discarded, being in the WAL. @return How many.
+    size_t stop_sending_from_the_wal(const fix_common::SessionIdentity& identity);
 
     /// How many reports may wait for their record to be committed, in storage allocated once.
     static constexpr size_t waiting_capacity = 32'768;
@@ -306,8 +324,12 @@ class ReportForwarding {
     [[nodiscard]] int32_t gateways_not_announced() const;
     // Stores @p pending in the room for held reports, under the room's rule when it is full, and keeps the oldest position.
     void store_held(const Pending& pending);
-    // The sessions being sent their undelivered reports, whose live reports are held meanwhile. A few at once at most.
-    std::vector<fix_common::SessionIdentity> sessions_sent_undelivered_;
+    // Discards what is held for the member. @return How many.
+    size_t discard_held_for(const fix_common::SessionIdentity& identity);
+    // The members being sent their reports from the WAL, and nothing live meanwhile.
+    MembersSentFromTheWal members_from_the_wal_;
+    // The record of the newest report that could be sent so far, sent or not.
+    int64_t newest_sent_{0};
     // Every gateway has announced: every report still held is for a session connected nowhere, and is dropped.
     void drop_held_reports_for_sessions_connected_nowhere();
     // Works out the oldest held position afresh, and says how many were dropped while the room was full, if any were.

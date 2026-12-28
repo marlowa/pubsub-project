@@ -58,10 +58,9 @@ so they always reach the member ahead of any newer report for the same session. 
 the sequencer's thread goes on sending the session's live reports at the same time, and a newer report could reach
 the member before an older one: an order shown cancelled before it is shown accepted.
 
-So while a session's undelivered reports are being sent, the sequencer's thread holds that session's live reports,
-and sends them once the reading thread reports the undelivered ones sent. `ReportForwarding` already holds reports
-for a session that cannot be sent yet, while its session has not been announced by any gateway; this is the same
-holding, for one more reason, with the same room and the same rule when the room is full.
+So while a member is being sent its reports from the WAL, the sequencer's thread sends it nothing live. Section 6 of
+[Sending each member its missed reports only as fast as it reads them](pacing_each_members_reports.md) says how it
+goes back to live without a report being lost or overtaken.
 
 A resend needs no such holding: the gateway itself holds the session's live traffic until `SessionReplayComplete`.
 
@@ -69,15 +68,12 @@ A resend needs no such holding: the gateway itself holds the session's live traf
 
 - **What a member is sent.** The same reports, in the same order, marked as possible repeats in the same cases;
   scenarios 22, 23 and 40 check it.
-- **The range fixed when a session binds,** which keeps a report sent live from being sent again among the
-  undelivered ones.
 - **How much is read.** A request reaching far back still reads far back, but on the reading thread, which
   sequences nothing. Bounding
   that work is the recovery service's (item 4 of what BUG-0113 says its design must settle).
 - **A change of leader during an answer.** The reading thread stops answering when its sequencer stops leading, as
-  it stops serving followers. The gateway asks the new leader again for a resend, as now. It does not ask again for a
-  session's undelivered reports while the session stays open, so the rest of them are lost
-  ([BUG-0393](../bug_list.md#bug_0393)).
+  it stops serving followers. The gateway asks the new leader again for a resend, as now. It asks in the
+  same way for the rest of a member's undelivered reports.
 
 ## 5. How it is shown to work
 
@@ -101,7 +97,7 @@ Each was a separate yes-or-no question, and each was answered yes on 23 November
 2. **The reading thread sends the answer on the gateway's connection itself**, as it sends records to followers,
    rather than handing each report back for the sequencer's thread to send. Decided yes: handing them back would
    put a copy of every report through the thread that sequences orders, which is what this step removes.
-3. **A session's live reports are held while its undelivered reports are sent (section 3).** Decided yes:
+3. **A session is sent no live report while its undelivered reports are sent (section 3).** Decided yes:
    without it a member can see its reports out of order.
 4. **How far back a resend may reach is not bounded until the recovery service.** Decided yes: bounding it is part of the
    recovery service's design, and on the reading thread a long read holds up no orders.

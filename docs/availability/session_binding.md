@@ -78,7 +78,10 @@ gateway's numbering and resend.
 | 125 | `SessionReplayComplete` | sequencer → gateway | that is all of them |
 | 115 | `MemberBatchEnd` | sequencer → gateway | that is one batch of a member's reports from the WAL; say when its connection has taken them |
 | 116 | `MemberBatchTaken` | gateway → sequencer | the member's connection has taken that batch; send the next |
-| 128 | `UndeliveredReportsRequest` | gateway → sequencer | the session is established again; send me the reports produced for it while it had no connection |
+| 128 | `UndeliveredReportsRequest` | gateway → sequencer | the session is established again; send me the reports produced for it while it had no connection. Sent again, naming the last report passed on, when a new sequencer leads before the member has caught up |
+| 102 | `MemberReportsStart` | sequencer → gateway | the reports that follow for this member, on this connection, are read from the WAL |
+| 105 | `MemberReportsComplete` | sequencer → gateway | the member has caught up, and its reports are sent live from now on |
+| 106 | `CommandAnswered` | sequencer → gateway | this command of a member that is behind has been answered, though the report has yet to reach the member |
 | 129 | `SessionsAnnounced` | gateway → sequencer | I have now told you of every session I hold, on this link |
 
 ### The ordinary life of a session
@@ -209,6 +212,9 @@ became of its orders without having to ask ([BUG-0088](../bug_list.md#bug_0088) 
 than the sequencer sending the reports when the session binds, because the reports travel on a
 different connection from the `SessionBoundAck` that restores the numbering, and sent unasked they
 could arrive first and be numbered wrongly.
+
+Until the member has been sent all of them, it is sent nothing live
+([Sending each member its missed reports only as fast as it reads them](pacing_each_members_reports.md), section 6).
 
 Each gateway tells the sequencers its sessions' `last_report_delivered`: the WAL sequence number of
 the last report it sent the member. It sends it when the session ends (`SessionUnbound`) and every

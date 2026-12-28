@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 394 |
-| Open | 72 (37 defects, 35 tasks) |
-| Closed | 322 |
+| Open | 70 (35 defects, 35 tasks) |
+| Closed | 324 |
 | Next id | BUG-0395 |
 
 ## Open bugs by severity
 
-5 high, 27 medium, 40 low.
+4 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -17,7 +17,6 @@
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
-| [BUG-0393](#bug_0393) | high | defect | A member still connected loses the rest of its missed reports if the leading sequencer dies while they are being sent |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -44,7 +43,6 @@
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
 | [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent |
 | [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
-| [BUG-0394](#bug_0394) | medium | defect | Reports held for a member while it is sent its missed ones are dropped, and never sent, when the room for held reports is full |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -2477,7 +2475,7 @@ them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. 
 again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
 every one of its own.
 
-**The first two of the design's five steps are built, 28 December 2026.** The WAL reading thread works on the requests of
+**The first three of the design's five steps are built, 28 December 2026.** The WAL reading thread works on the requests of
 different members in turn, a batch of each, and reads an answer forwards from the WAL as it sends it instead of holding it in
 memory. Two answers for one member are still sent one after the other. The framework's tests cover both, and were seen to fail
 with faults put in the code on purpose. After each batch the sequencer waits until the gateway says that the member's
@@ -2486,9 +2484,12 @@ reports logs on again and reads nothing, a binary member is sent all 2,000 of it
 all 100,000 on the same connection once it reads. With the waiting taken out on purpose, the FIX member was sent 17,782 of
 them and its connection closed, which is this bug. Scenarios 22, 23, 40, 69, 70, 131, 132, 134 and 166 pass.
 
+The third step makes a returning member's reports go from the WAL to live without losing or reordering one
+([BUG-0393](#bug_0393) and [BUG-0394](#bug_0394), both closed). Scenario 169 shows that a member that reads nothing and goes on
+trading does not stop its gateway reading the other members.
+
 **What remains.** A member that falls behind while trading is still disconnected (step 4), and a member that has stopped
-reading altogether is not yet disconnected by the time it has taken nothing (step 5). Step 3 is
-[BUG-0393](#bug_0393) and [BUG-0394](#bug_0394).
+reading altogether is not yet disconnected by the time it has taken nothing (step 5).
 
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 
@@ -2654,6 +2655,8 @@ arrives in the new message. Andrew confirmed the severity as high on the same da
 **Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
 possible repeat.
 
+## Closed
+
 ### BUG-0393: A member still connected loses the rest of its missed reports if the leading sequencer dies while they are being sent {#bug_0393}
 
 | | |
@@ -2661,21 +2664,23 @@ possible repeat.
 | Severity | high |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
-| How | Reading the code for the design of [BUG-0379](#bug_0379). It has not been reproduced |
+| Fixed | 2026-12-28 -- a gateway remembers which of its members have not caught up. When a new sequencer leads, or a connection to one is made again, it asks the leader to carry on after the last report it passed to each of them. Scenario 170 kills the leader when a member has read 30,000 of 100,000 missed reports, and checks that it is sent the rest on the same connection |
+| How | Reading the code for the design of [BUG-0379](#bug_0379). It was then reproduced with the fix taken out on purpose |
 | Impact | A member that stays connected is never told what happened to some of its orders, such as a fill or a cancel. Nothing tells the member or an operator |
 | Description | A gateway asks the leading sequencer for a member's missed reports once, when the member's session opens. If that sequencer dies before it has sent them all, the member's session is still open in the gateway, so the gateway does not ask the new leader for the rest |
 
-**What the code does.** `FixOrderGatewayThread::on_session_open` and
+**The cause.** `FixOrderGatewayThread::on_session_open` and
 `BinaryOrderGatewayThread::ask_for_undelivered_reports` send `UndeliveredReportsRequest`, once, after a logon. When a new
 sequencer leads, `send_waiting_replay_requests_again` asks it again for a FIX resend in progress, and nothing does the same
 for missed reports. A session announced again to the new leader as still connected is bound without being resumed, so
 the new leader does not know it was behind. A new leader sends the reports of about the last 4.25 seconds again, so what is lost
 is the older ones. A FIX member sees no gap in its sequence numbers, because the gateway numbers only what it is given.
 
-**What is wanted.** The gateway asks a new leader for the rest, from the last report it passed to the member. The design is in
-section 7 of [Sending each member its missed reports only as fast as it reads
-them](availability/pacing_each_members_reports.md). A scenario kills the leading sequencer while a member is part way through its
-missed reports, and checks that the member is sent every one.
+**Reproduced.** With the gateway's second request taken out on purpose, the member of scenario 170 was sent 34,560 of its 100,000
+missed reports and never the rest.
+
+**How it is fixed.** Section 7 of [Sending each member its missed reports only as fast as it reads
+them](availability/pacing_each_members_reports.md) describes it, under "A change of leader".
 
 **Principle.** Breaks V8 of the [design principles](design_principles.md): every report the matching engine produces
 reaches the member.
@@ -2687,7 +2692,8 @@ reaches the member.
 | Severity | medium |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
-| How | Reading the code for the design of [BUG-0379](#bug_0379). It has not been reproduced |
+| Fixed | 2026-12-28 -- reports are held for a member only during its last round from the WAL. If more than 1,024 are held for it, or the room is full, they are given up and another round sends them from the WAL. Scenario 171 has 40,000 reports produced for a member during its last round, and checks that it is sent every one, once and in order |
+| How | Reading the code for the design of [BUG-0379](#bug_0379). It was then reproduced with the fix taken out on purpose |
 | Impact | A member is never sent some of its reports. A Warning in the leading sequencer's Quill log and a metric say that reports were dropped, and the member is not told |
 | Description | While a member is sent the reports it missed, the leading sequencer holds its new ones in a room of 32,768 reports, or 16 MB, shared by every member. When the room is full, the oldest report in it is dropped, whichever member it is for. The report is in the WAL, but nothing sends it from there |
 
@@ -2696,14 +2702,13 @@ those are finished. That takes a long catch-up or many members returning at once
 `ReportForwarding::store_held` drops the oldest, and later reports sent to the member move the figure for the last one it was delivered past
 those dropped, so they are not sent when the member next logs on either.
 
-**What is wanted.** A report for a member that is catching up is never dropped: the member is sent it from the WAL instead. The design
-is in section 6 of [Sending each member its missed reports only as fast as it reads
-them](availability/pacing_each_members_reports.md). A scenario produces more reports than the room holds for members that are
-catching up, and checks that every one arrives.
+**Reproduced.** With the giving up taken out on purpose, the member of scenario 171 was sent 33,768 of its 41,000 new reports: the
+1,000 its last round read from the WAL, and the 32,768 there was room to hold. The other 7,232 were lost.
+
+**How it is fixed.** Section 6 of [Sending each member its missed reports only as fast as it reads
+them](availability/pacing_each_members_reports.md) describes it.
 
 **Principle.** Breaks V8 of the [design principles](design_principles.md).
-
-## Closed
 
 ### BUG-0378: A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reported that order once restarted {#bug_0378}
 

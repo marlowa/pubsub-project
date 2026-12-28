@@ -262,26 +262,28 @@ TEST_F(MemberSessionsTest, ASessionAnnouncedAgainIsRecordedWithoutBeingResumed) 
     EXPECT_TRUE(later.previous_session_died) << "a binding was present at the logon";
 }
 
-TEST_F(MemberSessionsTest, TheReportsMissedWhileAwayAreAskedForOncePerBinding) {
+TEST_F(MemberSessionsTest, TheReportsMissedWhileAwayStartAfterTheLastDelivered) {
     static_cast<void>(log_on(at(1, 11)));
     sessions_->unbind(member_, 1, 11, reported(40, 25, 500));
+    EXPECT_FALSE(sessions_->undelivered(member_).has_value()) << "connected nowhere";
     static_cast<void>(log_on(at(2, 22), 900));
-    const auto undelivered = sessions_->take_undelivered(member_);
+    const auto undelivered = sessions_->undelivered(member_);
     if (!undelivered.has_value()) {
         FAIL() << "undelivered has no value";
     }
     EXPECT_EQ(undelivered->after, 500);
-    EXPECT_EQ(undelivered->through, 900);
     EXPECT_FALSE(undelivered->possible_repeat);
     EXPECT_EQ(undelivered->destination.connection_id, 22);
-    EXPECT_FALSE(sessions_->take_undelivered(member_).has_value()) << "once for each binding";
 }
 
-TEST_F(MemberSessionsTest, NothingIsOwedWhenNothingWasLoggedWhileAway) {
-    static_cast<void>(log_on(at(1, 11)));
-    sessions_->unbind(member_, 1, 11, reported(40, 25, 900));
-    static_cast<void>(log_on(at(2, 22), 900));
-    EXPECT_FALSE(sessions_->take_undelivered(member_).has_value());
+// The venue remembers nothing of what it was delivered, so it is sent only what is produced from now on.
+TEST_F(MemberSessionsTest, AMemberWhoseNumberingStartsAfreshIsSentNothingFromBeforeItLoggedOn) {
+    static_cast<void>(log_on(at(1, 11), 900));
+    const auto undelivered = sessions_->undelivered(member_);
+    if (!undelivered.has_value()) {
+        FAIL() << "undelivered has no value";
+    }
+    EXPECT_EQ(undelivered->after, 900);
 }
 
 TEST_F(MemberSessionsTest, ADroppedReportIsSaidOnceUntilTheSessionIsConnectedAgain) {

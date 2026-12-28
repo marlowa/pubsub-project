@@ -86,9 +86,6 @@ class MemberSessions {
         std::vector<fix_common::SeqNumRange> report_seq_nums;
         /// The record number of the last execution report the member was delivered, as its gateway last reported it.
         int64_t last_report_delivered{0};
-        /// The last record in the WAL when the session bound again; zero until it binds again after an unbind, and zero
-        /// again once the reports missed meanwhile have been asked for.
-        int64_t bound_at_log_seq_no{0};
         /// Whether the member's previous gateway died without unbinding it, so the delivered figure may be behind.
         bool delivered_figure_may_be_behind{false};
     };
@@ -124,10 +121,9 @@ class MemberSessions {
         std::vector<fix_common::SeqNumRange> report_seq_nums;
     };
 
-    /// The reports a member that has bound again missed, which its gateway asks for once.
+    /// Where the reports a member missed start, and where they are to be sent.
     struct Undelivered {
-        int64_t after{0};   ///< the last report the member was delivered
-        int64_t through{0}; ///< the last record in the WAL when it bound again
+        int64_t after{0}; ///< the last report the member was delivered
         bool possible_repeat{false};
         fix_common::SessionDestination destination{};
     };
@@ -211,14 +207,15 @@ class MemberSessions {
     /// The gateway reports where the session has got to (SessionSequenceUpdate). Never lowered.
     void sequence_update(const fix_common::SessionIdentity& identity, const Reported& reported);
 
-    /// The reports the member missed while its session was connected nowhere, if it has bound again and they have not
-    /// been asked for since; asked for once for each binding.
-    std::optional<Undelivered> take_undelivered(const fix_common::SessionIdentity& identity);
+    /// Where the reports the member has not been delivered start, if its session is bound.
+    [[nodiscard]] std::optional<Undelivered> undelivered(const fix_common::SessionIdentity& identity) const;
 
     // ---- Reports -------------------------------------------------------------------------------------------------
 
     /// One execution report was sent to the session; counted against the position last reported.
     void report_forwarded(const fix_common::SessionIdentity& identity);
+    /// At most @p count reports are being sent to the session from the WAL.
+    void reports_forwarded(const fix_common::SessionIdentity& identity, int32_t count);
 
     /// A report for @p identity was dropped, because the session is connected nowhere: counted, and said at Warning for
     /// the first since the session was last connected and at Debug for the rest.
@@ -233,6 +230,8 @@ class MemberSessions {
 
     std::unordered_map<fix_common::SessionIdentity, fix_common::SessionDestination, fix_common::SessionIdentityHash> destinations_;
     std::unordered_map<fix_common::SessionIdentity, SequenceState, fix_common::SessionIdentityHash> sequence_states_;
+    // For a session whose numbering started afresh, the last record in the WAL when it did.
+    std::unordered_map<fix_common::SessionIdentity, int64_t, fix_common::SessionIdentityHash> starts_after_;
     // Each member's instruction for its resting orders when its connection ends, by session (instruction_stated()).
     std::unordered_map<fix_common::SessionIdentity, CancelOnDisconnect, fix_common::SessionIdentityHash> instructions_;
     // The default of the gateway that last bound each session (gateway_default_stated()).

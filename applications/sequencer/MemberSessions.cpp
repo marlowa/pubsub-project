@@ -3,6 +3,7 @@
 
 #include "MemberSessions.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -126,6 +127,11 @@ std::optional<MemberSessions::Resume> MemberSessions::resume(const fix_common::S
     const auto state_it = sequence_states_.find(identity);
     const bool known = state_it != sequence_states_.end();
     const SequenceState state = known ? state_it->second : SequenceState{};
+    // Nothing produced before now is sent to a member whose numbering starts afresh: the venue remembers nothing of what it was
+    // delivered, and would otherwise send it the whole day's reports.
+    if (!known) {
+        starts_after_[identity] = wal_last_seq_no;
+    }
     // Only the leader answers. The follower tracks bindings too -- it will need them if it is promoted -- but a session
     // has one venue-side view of its numbering, and two replies would have the gateway apply it twice.
     if (!leading) {
@@ -151,9 +157,6 @@ std::optional<MemberSessions::Resume> MemberSessions::resume(const fix_common::S
         SequenceState& stored = sequence_states_[identity];
         stored.outbound_seq_num = resumed.outbound_seq_num;
         stored.execution_reports_since_position_reported = 0;
-        // Reports logged from here on are forwarded live to the new binding; those logged before, after the last one the
-        // member was delivered, are what its gateway asks for once the session is established.
-        stored.bound_at_log_seq_no = wal_last_seq_no;
         stored.delivered_figure_may_be_behind = previous_session_died;
     }
     if (known && previous_session_died) {
@@ -231,18 +234,18 @@ void MemberSessions::sequence_update(const fix_common::SessionIdentity& identity
     fix_common::seq_num_ranges::trim(state.report_seq_nums, fix_common::seq_num_ranges::max_remembered);
 }
 
-std::optional<MemberSessions::Undelivered> MemberSessions::take_undelivered(const fix_common::SessionIdentity& identity) {
-    const auto state_it = sequence_states_.find(identity);
+std::optional<MemberSessions::Undelivered> MemberSessions::undelivered(const fix_common::SessionIdentity& identity) const {
     const fix_common::SessionDestination* bound_to = destination(identity);
-    if (state_it == sequence_states_.end() || bound_to == nullptr || state_it->second.bound_at_log_seq_no == 0) {
+    if (bound_to == nullptr) {
         return std::nullopt;
     }
-    SequenceState& state = state_it->second;
-    Undelivered undelivered{state.last_report_delivered, state.bound_at_log_seq_no, state.delivered_figure_may_be_behind, *bound_to};
-    // Answered once for each binding.
-    state.bound_at_log_seq_no = 0;
-    if (undelivered.through <= undelivered.after) {
-        return std::nullopt;
+    Undelivered undelivered{0, false, *bound_to};
+    if (const auto state = sequence_states_.find(identity); state != sequence_states_.end()) {
+        undelivered.after = state->second.last_report_delivered;
+        undelivered.possible_repeat = state->second.delivered_figure_may_be_behind;
+    }
+    if (const auto start = starts_after_.find(identity); start != starts_after_.end()) {
+        undelivered.after = std::max(undelivered.after, start->second);
     }
     return undelivered;
 }
@@ -254,6 +257,10 @@ void MemberSessions::report_forwarded(const fix_common::SessionIdentity& identit
     // Deliberately counts what was sent, not what was acknowledged. A report handed to a gateway that then dies still
     // consumed a sequence number there, and counting it makes the resume position too high rather than too low.
     ++sequence_states_[identity].execution_reports_since_position_reported;
+}
+
+void MemberSessions::reports_forwarded(const fix_common::SessionIdentity& identity, int32_t count) {
+    sequence_states_[identity].execution_reports_since_position_reported += count;
 }
 
 void MemberSessions::report_dropped_unbound(const fix_common::SessionIdentity& identity, int64_t execution_report_seq_no) {

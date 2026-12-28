@@ -229,6 +229,8 @@ struct WalReadingCommand {
         BatchTaken,
         /// Stop every answer for recipient, which has gone. They are neither closed nor reported.
         StopAnswers,
+        /// Stop the answer answer_id alone, which is neither closed nor reported. The recipient's next one starts.
+        StopAnswer,
     };
 
     uint32_t identity{marker};
@@ -251,7 +253,7 @@ struct WalReadingCommand {
     int64_t keep_newest{0};
     /// Answer: how many of the newest records kept are then left out.
     int64_t skip_newest{0};
-    /// Answer, CarryOnAnswering and BatchTaken: the application's number for the answer, echoed on its Answered report.
+    /// Answer, CarryOnAnswering, BatchTaken and StopAnswer: the application's number for the answer, echoed on its Answered report.
     uint64_t answer_id{0};
     /// Answer: how to choose, send and close it.
     std::shared_ptr<const WalAnswerer> answerer;

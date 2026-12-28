@@ -726,12 +726,64 @@ end
 #  the reports travel on a different connection from the reply that
 #  restores the numbering, so sent unasked they could reach the
 #  gateway first and be numbered wrongly.
+#
+#  Sent again, with a new number, when a new sequencer leads, or a
+#  connection to one is made again, before the member has caught
+#  up. The gateway then names the last report it passed on to the
+#  member, and the leader carries on after it
+#  (docs/availability/pacing_each_members_reports.md, section 7).
+#  The leader answers with MemberReportsStart, the reports, and
+#  MemberReportsComplete.
 # ------------------------------------------------------------
 message UndeliveredReportsRequest (id=128, version=1)
     string comp_id
     i16    gateway_protocol_id
     i16    gateway_instance_id
     i32    gateway_session_connection_id
+    i64    request_id                      # the gateway's number for the request, repeated in the answers to it
+    optional i64 last_report_passed_on     # the WAL sequence number to carry on after; absent at a logon
+end
+
+# ------------------------------------------------------------
+#  102 -- MemberReportsStart
+#  Sent by the leading sequencer on a gateway's connection for
+#  reports, in answer to UndeliveredReportsRequest: the reports
+#  for the member that follow on this connection are read from the
+#  WAL, in order, starting after after_seq_no. Until it arrives
+#  the gateway passes on no report for the member.
+# ------------------------------------------------------------
+message MemberReportsStart (id=102, version=1)
+    i64    request_id
+    i32    gateway_session_connection_id
+    i64    after_seq_no
+end
+
+# ------------------------------------------------------------
+#  105 -- MemberReportsComplete
+#  Sent by the leading sequencer after the last report it read
+#  from the WAL for the member: the member has caught up, and its
+#  reports are sent live from now on.
+# ------------------------------------------------------------
+message MemberReportsComplete (id=105, version=1)
+    i64    request_id
+    i32    gateway_session_connection_id
+end
+
+# ------------------------------------------------------------
+#  106 -- CommandAnswered
+#  Sent by the leading sequencer on a gateway's connection for
+#  reports, when it has a report that answers a member's command
+#  and does not send it yet, because the member is behind and is
+#  sent its reports from the WAL. The gateway stops counting the
+#  command as unanswered. Without this message a member that goes
+#  on trading while it is behind would bring the gateway to its
+#  limit on unanswered commands, at which it stops reading every
+#  member (docs/availability/pacing_each_members_reports.md,
+#  section 6).
+# ------------------------------------------------------------
+message CommandAnswered (id=106, version=1)
+    string comp_id
+    string cl_ord_id                       # the ClOrdID of the command
 end
 
 # ------------------------------------------------------------

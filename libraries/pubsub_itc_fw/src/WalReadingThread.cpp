@@ -116,6 +116,10 @@ void WalReadingThread::on_itc_message(const EventMessage& message) {
             }
             return;
         }
+        case WalReadingCommand::Kind::StopAnswer: {
+            remove_answer(command->answer_id);
+            return;
+        }
         case WalReadingCommand::Kind::StopAnswers: {
             stop_answers(command->recipient);
             return;

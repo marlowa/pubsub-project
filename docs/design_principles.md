@@ -670,10 +670,6 @@ reach the member from the new leader, and the session scenarios.
 - A binary member is never told that a report may be a repeat, because the binary execution report has
   no field for the mark, so the repeats a new leader or a restarted engine sends it look like new
   events: [BUG-0392](bug_list.md#bug_0392).
-- A member still connected loses the rest of its missed reports if the leading sequencer dies while they
-  are being sent: [BUG-0393](bug_list.md#bug_0393).
-- Reports held for a member while it is sent its missed ones are dropped when the room for them is full:
-  [BUG-0394](bug_list.md#bug_0394).
 - A resend from far back, or a member logging on after being away most of the day, makes the sequencer
   read much of the day's WAL on the thread that sequences orders, so late in a busy day one member's
   request could stop the sequencer taking orders for minutes:

@@ -98,6 +98,17 @@ message UndeliveredReportsSent (id=186, version=1)
 end
 
 # ------------------------------------------------------------
+#  200 -- MemberCaughtUp
+#  A member has been sent, from the WAL, every report it was behind by,
+#  and its reports are sent live from now on.
+# ------------------------------------------------------------
+message MemberCaughtUp (id=200, version=1)
+    string comp_id
+    i16    gateway_protocol
+    i64    held             # the reports held during its last round from the WAL, and sent after it
+end
+
+# ------------------------------------------------------------
 #  187 -- ReplayAnswered
 #  The leader answered a gateway's request for a session's reports,
 #  sent to replay a member's resend.

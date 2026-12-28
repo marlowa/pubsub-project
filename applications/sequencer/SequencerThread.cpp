@@ -5,6 +5,7 @@
 
 #include "BarredEngineRule.hpp"
 #include "EngineRecordFromWal.hpp"
+#include "MembersSentFromTheWal.hpp"
 #include "OrderRelease.hpp"
 #include "RecoveryLimitRule.hpp"
 #include "SequencerCommandIdentity.hpp"
@@ -81,6 +82,7 @@
 #include <pubsub_itc_fw/WalFollowing.hpp>
 #include <pubsub_itc_fw/WalHandedOverFollowers.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
+#include <pubsub_itc_fw/WalReadingThread.hpp>
 
 namespace sequencer {
 
@@ -116,14 +118,16 @@ template <typename Envelope> VenueStateFromTheWal::Record record_of(const Envelo
     return record;
 }
 
-// Whether select_session_report keeps, before a report's payload, one byte saying whether it was marked as a possible repeat.
-enum class KeepRepeatMark : int8_t { No, Yes };
+// Whether select_session_report keeps, before a report's payload, what its gateway is told beside it: one byte saying
+// whether it was marked as a possible repeat, one byte with the length of the ClOrdID of the command it answers, and that
+// ClOrdID. From the ClOrdID the gateway knows that the command has been answered.
+enum class KeepForGateway : int8_t { No, Yes };
 
 // Whether @p entry, a record of the WAL, is an execution report for the session @p identity; if it is, keeps its payload
-// in @p kept, after one byte saying whether it was marked as a possible repeat when @p repeat_mark says to. Runs on the
+// in @p kept, after what the gateway is told beside it when @p for_gateway says to. Runs on the
 // reading thread, for an answer to a member's request, so it reads only the record and its own working memory.
 bool select_session_report(const pubsub_itc_fw::WalEntryContents& entry, const fix_common::SessionIdentity& identity, std::vector<uint8_t>& kept,
-                           KeepRepeatMark repeat_mark) {
+                           KeepForGateway for_gateway) {
     if (entry.size == 0) {
         return false;
     }
@@ -144,8 +148,12 @@ bool select_session_report(const pubsub_itc_fw::WalEntryContents& entry, const f
         return false;
     }
     kept.clear();
-    if (repeat_mark == KeepRepeatMark::Yes) {
+    if (for_gateway == KeepForGateway::Yes) {
+        const bool has_id = stored.has_cl_ord_id && stored.cl_ord_id.size() <= std::numeric_limits<uint8_t>::max();
+        const std::string_view cl_ord_id = has_id ? std::string_view{stored.cl_ord_id} : std::string_view{};
         kept.push_back(stored.poss_resend ? 1 : 0);
+        kept.push_back(static_cast<uint8_t>(cl_ord_id.size()));
+        kept.insert(kept.end(), cl_ord_id.begin(), cl_ord_id.end());
     }
     kept.insert(kept.end(), stored.payload.data, stored.payload.data + stored.payload.size);
     return true;
@@ -528,6 +536,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: gateway protocol={} instance={} connection {} established",
                    endpoint->protocol, endpoint->instance, id.get_value());
         reports_.gateway_connected(endpoint->protocol, endpoint->instance, id);
+        start_requests_kept_for(endpoint->protocol, endpoint->instance);
         // Tell it the acceptance state straight away. A transition-only design gets exactly
         // this case wrong: a gateway starting during an outage would otherwise assume the
         // venue was fine, which is the default that caused BUG-0009 in the first place.
@@ -1298,6 +1307,7 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     // waited for its record to be committed (ReportForwarding::deliver), so both paths, and both gateways, are alike
     // (docs/bug_list.md, BUG-0288).
     auto send_now = [&]() {
+        reports_.note_sending(execution_report_wal_seq);
         if (!has_routing_connection && !routing_identity.empty()) {
             if (reports_.hold_for_unannounced_session(as_pending(false))) {
                 return;
@@ -1305,9 +1315,10 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
             sessions_.report_dropped_unbound(routing_identity, execution_report_seq_no);
             return;
         }
-        // Held while the session is being sent its undelivered reports, so that none of those is overtaken by a newer one.
-        // Asked first without making the copy a held report needs, which allocates: this runs for every report.
-        if (reports_.sending_undelivered_reports(routing_identity) && reports_.hold_while_answered(as_pending(false))) {
+        // A member that is behind is sent its reports from the WAL and nothing live. Asked first without making the copy a
+        // held report needs, which allocates: this runs for every report.
+        if (reports_.sent_from_the_wal(routing_identity)) {
+            reports_.pass_over_or_hold(as_pending(false));
             return;
         }
         reports_.send_to_gateway(routing_gateway_id, routing_gateway_instance, execution_report_seq_no, envelope, is_new_order_ack, position);
@@ -1778,6 +1789,7 @@ void SequencerThread::SequencerReplicatedWalEvents::committed_through(int64_t se
     // engine, in order, and the reports to their gateways.
     owner_.orders_.release_to_leading_engine(seq_no);
     owner_.reports_.deliver_committed_through(seq_no);
+    owner_.continue_rounds_waiting_for_the_follower();
     owner_.update_report_reading();
     // A change of phase or halt whose record is now committed is told to the gateways, after the reports committed with
     // it, which were produced before it.
@@ -3611,7 +3623,10 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     session_bound_again(identity);
     venue_state_.session_bound_again(identity);
     if (bound.still_connected) {
-        reports_.send_held_for_session(identity);
+        // Reports held during a member's last round from the WAL are newer than those it is still being sent.
+        if (!reports_.sent_from_the_wal(identity)) {
+            reports_.send_held_for_session(identity);
+        }
         return;
     }
     // An answer still being sent goes to the member's earlier connection.
@@ -3627,6 +3642,8 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     if (!resumed.has_value()) {
         return;
     }
+    // Nothing is sent to it live until its gateway has asked for the reports it is behind by, and it has been sent them.
+    reports_.start_from_the_wal(identity);
     std::vector<pubsub_itc_fw_app::SeqNumRange> wire_ranges;
     wire_ranges.reserve(resumed->report_seq_nums.size());
     for (const fix_common::SeqNumRange& range : resumed->report_seq_nums) {
@@ -3728,41 +3745,167 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
         return;
     }
     const fix_common::SessionIdentity identity = fix_common::SessionIdentity::make(view.comp_id, view.gateway_protocol_id);
-    // Answered once for each binding.
-    const std::optional<MemberSessions::Undelivered> undelivered = sessions_.take_undelivered(identity);
-    if (!undelivered.has_value()) {
+    const std::optional<MemberSessions::Undelivered> undelivered = sessions_.undelivered(identity);
+    // Not bound here, or bound since to another connection, whose own request follows.
+    if (!undelivered.has_value() || undelivered->destination.connection_id != view.gateway_session_connection_id ||
+        undelivered->destination.instance != view.gateway_instance_id) {
         return;
     }
-    const fix_common::SessionDestination destination = undelivered->destination;
-    const std::optional<pubsub_itc_fw::ConnectionID> connection = reports_.gateway_connection(identity.protocol, destination.instance);
+    ReportsAsked asked{view.request_id, undelivered->after, undelivered->possible_repeat, undelivered->destination};
+    if (view.has_last_report_passed_on) {
+        // The gateway knows exactly how far the member was served.
+        asked.after = view.last_report_passed_on;
+        asked.possible_repeat = false;
+    }
+    start_sending_from_the_wal(identity, asked);
+}
+
+void SequencerThread::start_requests_kept_for(int16_t protocol, int16_t instance) {
+    std::vector<std::pair<fix_common::SessionIdentity, ReportsAsked>> to_start;
+    for (const auto& [identity, asked] : requests_kept_for_a_connection_) {
+        if (identity.protocol == protocol && asked.destination.instance == instance) {
+            to_start.emplace_back(identity, asked);
+        }
+    }
+    for (const auto& [identity, asked] : to_start) {
+        requests_kept_for_a_connection_.erase(identity);
+        start_sending_from_the_wal(identity, asked);
+    }
+}
+
+void SequencerThread::start_sending_from_the_wal(const fix_common::SessionIdentity& identity, const ReportsAsked& asked) {
+    // The gateway asks again when it cannot tell whether an earlier request is still being answered. The earlier answer
+    // stops; a resend being sent to the same member goes on.
+    for (auto it = requests_being_answered_.begin(); it != requests_being_answered_.end();) {
+        if (it->second.kind == RequestBeingAnswered::Kind::Undelivered && it->second.identity == identity) {
+            auto command = std::make_unique<pubsub_itc_fw::WalReadingCommand>();
+            command->kind = pubsub_itc_fw::WalReadingCommand::Kind::StopAnswer;
+            command->answer_id = it->first;
+            post_message(wal_reading_thread_id, pubsub_itc_fw::carry(get_thread_id(), std::move(command)));
+            it = requests_being_answered_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    // A report whose record the follower does not yet hold is left to a later round.
+    const int64_t through = confirmed_through();
+    reports_.first_round(identity, through);
+    const std::optional<pubsub_itc_fw::ConnectionID> connection = reports_.gateway_connection(identity.protocol, asked.destination.instance);
     if (!connection.has_value()) {
-        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                   "SequencerThread: session comp_id='{}' protocol={} asked for its undelivered reports through instance {}, which has no connection for "
-                   "reports now -- it asks again when it next binds",
-                   identity.comp_id_view(), identity.protocol, destination.instance);
+        requests_kept_for_a_connection_[identity] = asked;
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "SequencerThread: session comp_id='{}' protocol={} asked for its reports through instance {}, which has no connection for reports now -- "
+                   "they are sent once it has",
+                   identity.comp_id_view(), identity.protocol, asked.destination.instance);
         return;
     }
+    send_pdu(*connection, pubsub_itc_fw_app::MemberReportsStart::message_pdu_id, 0,
+             pubsub_itc_fw_app::MemberReportsStart{asked.gateway_request_id, asked.destination.connection_id, asked.after});
     RequestBeingAnswered request;
     request.kind = RequestBeingAnswered::Kind::Undelivered;
+    request.connection = *connection;
+    request.after = asked.after;
+    request.through = through;
     request.identity = identity;
-    request.after = undelivered->after;
-    request.through = undelivered->through;
-    request.possible_repeat = undelivered->possible_repeat;
-    request.started_ns = config_.wall_clock->now_ns();
+    request.possible_repeat = asked.possible_repeat;
+    request.gateway_request_id = asked.gateway_request_id;
+    request.first_round = true;
+    if (through <= asked.after) {
+        // Nothing to read in this round.
+        after_round(next_answer_id_++, request);
+        return;
+    }
+    send_round_from_the_wal(*connection, request, asked.destination);
+}
 
-    // The member's reports logged after the last it was delivered and up to when it bound again, read by the reading
-    // thread and sent oldest first, each as the report the gateway would have been sent live.
+int64_t SequencerThread::confirmed_through() const {
+    return replicated_wal().waits_for_follower() ? replicated_wal().committed_through() : replicated_wal().last_seq_no();
+}
+
+void SequencerThread::after_round(uint64_t answer_id, const RequestBeingAnswered& request) {
+    const fix_common::SessionDestination* destination = sessions_.destination(request.identity);
+    if (destination == nullptr) {
+        return;
+    }
+    const MembersSentFromTheWal::AfterRound sent = reports_.round_sent(request.identity, confirmed_through());
+    switch (sent.next) {
+        case MembersSentFromTheWal::Next::NotBehind:
+            return;
+        case MembersSentFromTheWal::Next::CaughtUp:
+            member_has_caught_up(request.connection, request.identity, request.gateway_request_id);
+            return;
+        case MembersSentFromTheWal::Next::WaitForTheFollower:
+            requests_being_answered_[answer_id] = request;
+            return;
+        case MembersSentFromTheWal::Next::AnotherRound: {
+            RequestBeingAnswered following = request;
+            // Never before the last report the member has, which a request to carry on may put past the first round.
+            following.after = std::max(request.after, sent.round.after);
+            following.through = sent.round.through;
+            following.possible_repeat = false;
+            send_round_from_the_wal(request.connection, following, *destination);
+            return;
+        }
+    }
+}
+
+void SequencerThread::continue_rounds_waiting_for_the_follower() {
+    for (const fix_common::SessionIdentity& identity : reports_.take_waiting_for_the_follower()) {
+        for (auto it = requests_being_answered_.begin(); it != requests_being_answered_.end(); ++it) {
+            if (it->second.kind == RequestBeingAnswered::Kind::Undelivered && it->second.identity == identity) {
+                const uint64_t answer_id = it->first;
+                const RequestBeingAnswered request = it->second;
+                requests_being_answered_.erase(it);
+                after_round(answer_id, request);
+                break;
+            }
+        }
+    }
+}
+
+void SequencerThread::member_has_caught_up(const pubsub_itc_fw::ConnectionID& connection, const fix_common::SessionIdentity& identity,
+                                           int64_t gateway_request_id) {
+    const fix_common::SessionDestination* destination = sessions_.destination(identity);
+    if (destination == nullptr) {
+        return;
+    }
+    // Before the reports held during the last round, which its gateway passes on because they are live.
+    send_pdu(connection, pubsub_itc_fw_app::MemberReportsComplete::message_pdu_id, 0,
+             pubsub_itc_fw_app::MemberReportsComplete{gateway_request_id, destination->connection_id});
+    const size_t held = reports_.send_held_after_the_last_round(identity);
+    report(pubsub_itc_fw_app::MemberCaughtUp{identity.comp_id_view(), identity.protocol, static_cast<int64_t>(held)});
+    PUBSUB_LOG(
+        get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+        "SequencerThread: session comp_id='{}' protocol={} has caught up from the WAL -- sent {} report(s) held during the last round, and its reports live "
+        "from now on",
+        identity.comp_id_view(), identity.protocol, held);
+}
+
+void SequencerThread::send_round_from_the_wal(const pubsub_itc_fw::ConnectionID& connection, RequestBeingAnswered request,
+                                              const fix_common::SessionDestination& destination) {
+    request.kind = RequestBeingAnswered::Kind::Undelivered;
+    request.started_ns = config_.wall_clock->now_ns();
+    const fix_common::SessionIdentity identity = request.identity;
+    // The first batch. Each later one is counted when the gateway says that the one before was taken.
+    sessions_.reports_forwarded(identity, pubsub_itc_fw::WalReadingThread::records_per_batch);
+
+    // The member's reports in the round's records, read by the reading thread and sent oldest first, each as the report the
+    // gateway would have been sent live.
     auto answerer = std::make_shared<pubsub_itc_fw::WalAnswerer>();
     answerer->select = [identity](int64_t /*seq_no*/, const pubsub_itc_fw::WalEntryContents& entry, std::vector<uint8_t>& kept) {
-        return select_session_report(entry, identity, kept, KeepRepeatMark::Yes);
+        return select_session_report(entry, identity, kept, KeepForGateway::Yes);
     };
-    const bool possible_repeat = undelivered->possible_repeat;
+    const bool possible_repeat = request.possible_repeat;
     answerer->encode_record = [identity, destination, possible_repeat](const pubsub_itc_fw::WalAnswerRecord& record, std::vector<uint8_t>& out) {
         pubsub_itc_fw_app::WalRecord envelope{};
         envelope.seq_no = record.seq_no;
         envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
-        // The first byte kept says whether the report was already marked as a possible repeat; the payload follows.
-        envelope.payload = pubsub_itc_fw_app::BytesView{record.kept.data() + 1, record.kept.size() - 1};
+        // What select_session_report kept: the mark, the length of the ClOrdID, the ClOrdID, and then the payload.
+        const size_t cl_ord_id_length = record.kept[1];
+        const size_t payload_start = 2 + cl_ord_id_length;
+        envelope.has_cl_ord_id = cl_ord_id_length > 0;
+        envelope.cl_ord_id = std::string_view(reinterpret_cast<const char*>(record.kept.data()) + 2, cl_ord_id_length);
+        envelope.payload = pubsub_itc_fw_app::BytesView{record.kept.data() + payload_start, record.kept.size() - payload_start};
         envelope.has_gateway_session_connection_id = true;
         envelope.gateway_session_connection_id = destination.connection_id;
         envelope.has_origin_gateway_id = true;
@@ -3778,9 +3921,7 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
     };
     answerer->encode_close = [](const pubsub_itc_fw::WalAnswerSummary& /*summary*/, std::vector<uint8_t>& /*out*/) { return int16_t{0}; };
 
-    // The session's live reports wait until these have been sent, so that no newer report reaches the member first.
-    reports_.hold_while_undelivered_reports_sent(identity);
-    ask_reading_thread_to_answer(*connection, request, 0, 0, std::move(answerer));
+    ask_reading_thread_to_answer(connection, request, 0, 0, std::move(answerer));
 }
 
 void SequencerThread::ReportLinks::send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t execution_report_seq_no,
@@ -3813,6 +3954,18 @@ bool SequencerThread::ReportLinks::session_has_ended(const fix_common::SessionId
 
 const fix_common::SessionDestination* SequencerThread::ReportLinks::destination(const fix_common::SessionIdentity& identity) const {
     return owner_.sessions_.destination(identity);
+}
+
+void SequencerThread::ReportLinks::command_answered(const fix_common::SessionIdentity& identity, std::string_view cl_ord_id) {
+    const fix_common::SessionDestination* destination = owner_.sessions_.destination(identity);
+    if (destination == nullptr) {
+        return;
+    }
+    // With no connection now, the gateway sends its unanswered commands again once it has one, and each is answered then.
+    if (const auto connection = owner_.reports_.gateway_connection(identity.protocol, destination->instance); connection.has_value()) {
+        owner_.send_pdu(*connection, pubsub_itc_fw_app::CommandAnswered::message_pdu_id, 0,
+                        pubsub_itc_fw_app::CommandAnswered{identity.comp_id_view(), cl_ord_id});
+    }
 }
 
 void SequencerThread::ReportLinks::report_forwarded(const fix_common::SessionIdentity& identity) {
@@ -3993,7 +4146,7 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     // newest skip_most_recent, read by the reading thread and sent oldest first, then SessionReplayComplete.
     auto answerer = std::make_shared<pubsub_itc_fw::WalAnswerer>();
     answerer->select = [identity](int64_t /*seq_no*/, const pubsub_itc_fw::WalEntryContents& entry, std::vector<uint8_t>& kept) {
-        return select_session_report(entry, identity, kept, KeepRepeatMark::No);
+        return select_session_report(entry, identity, kept, KeepForGateway::No);
     };
     const uint32_t request_id = view.request_id;
     answerer->encode_record = [request_id](const pubsub_itc_fw::WalAnswerRecord& record, std::vector<uint8_t>& out) {
@@ -4076,6 +4229,12 @@ void SequencerThread::handle_member_batch_taken(const pubsub_itc_fw::EventMessag
     if (role_ != pubsub_itc_fw_app::Role::leader || view.epoch != current_epoch()) {
         return;
     }
+    if (const auto found = requests_being_answered_.find(static_cast<uint64_t>(view.answer_id));
+        found != requests_being_answered_.end() && found->second.kind == RequestBeingAnswered::Kind::Undelivered) {
+        // Another batch is about to be sent. Counting a whole one may count too many, which is the safe way to be wrong
+        // (MemberSessions::resume).
+        sessions_.reports_forwarded(found->second.identity, pubsub_itc_fw::WalReadingThread::records_per_batch);
+    }
     auto command = std::make_unique<pubsub_itc_fw::WalReadingCommand>();
     command->kind = pubsub_itc_fw::WalReadingCommand::Kind::BatchTaken;
     command->answer_id = static_cast<uint64_t>(view.answer_id);
@@ -4083,6 +4242,8 @@ void SequencerThread::handle_member_batch_taken(const pubsub_itc_fw::EventMessag
 }
 
 void SequencerThread::stop_answering(const fix_common::SessionIdentity& identity) {
+    requests_kept_for_a_connection_.erase(identity);
+    const size_t discarded = reports_.stop_sending_from_the_wal(identity);
     size_t stopped = 0;
     for (auto it = requests_being_answered_.begin(); it != requests_being_answered_.end();) {
         if (it->second.identity == identity) {
@@ -4099,7 +4260,6 @@ void SequencerThread::stop_answering(const fix_common::SessionIdentity& identity
     command->kind = pubsub_itc_fw::WalReadingCommand::Kind::StopAnswers;
     command->recipient = answer_recipient(identity);
     post_message(wal_reading_thread_id, pubsub_itc_fw::carry(get_thread_id(), std::move(command)));
-    const size_t discarded = reports_.undelivered_reports_stopped(identity);
     PUBSUB_LOG(
         get_logger(), pubsub_itc_fw::FwLogLevel::Info,
         "SequencerThread: session comp_id='{}' protocol={} is gone or bound afresh while it was being sent reports from the WAL -- {} request(s) stopped, "
@@ -4120,6 +4280,7 @@ void SequencerThread::stop_answering_on(const pubsub_itc_fw::ConnectionID& conne
 }
 
 void SequencerThread::stop_answering_everyone() {
+    requests_kept_for_a_connection_.clear();
     while (!requests_being_answered_.empty()) {
         const fix_common::SessionIdentity identity = requests_being_answered_.begin()->second.identity;
         stop_answering(identity);
@@ -4148,14 +4309,17 @@ void SequencerThread::on_request_answered(uint64_t answer_id, int64_t records_se
         report(pubsub_itc_fw_app::ReplayAnswered{static_cast<int64_t>(request.request_id), request.identity.comp_id_view(), records_sent, truncated});
         return;
     }
-    // The session's live reports held meanwhile follow the undelivered ones.
-    const size_t held = reports_.undelivered_reports_sent(request.identity);
-    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
-               "SequencerThread: session comp_id='{}' protocol={} bound again -- sent it {} report(s) produced while it had no connection (log records {} to "
-               "{}){}, read by the reading thread in {} ms, then {} report(s) held meanwhile",
-               request.identity.comp_id_view(), request.identity.protocol, records_sent, request.after + 1, request.through,
-               request.possible_repeat ? ", marked as possible repeats" : "", elapsed_ms, held);
-    report(pubsub_itc_fw_app::UndeliveredReportsSent{request.identity.comp_id_view(), request.identity.protocol, records_sent});
+    PUBSUB_LOG(
+        get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+        "SequencerThread: session comp_id='{}' protocol={} -- sent it {} report(s) from the WAL (records {} to {}){}, read by the reading thread in {} ms",
+        request.identity.comp_id_view(), request.identity.protocol, records_sent, request.after + 1, request.through,
+        request.possible_repeat ? ", marked as possible repeats" : "", elapsed_ms);
+    if (request.first_round) {
+        report(pubsub_itc_fw_app::UndeliveredReportsSent{request.identity.comp_id_view(), request.identity.protocol, records_sent});
+    }
+    RequestBeingAnswered sent = request;
+    sent.first_round = false;
+    after_round(answer_id, sent);
 }
 
 // Matching engine publishers (docs/availability/following_the_wal.md, section 4.3)

@@ -135,6 +135,7 @@ add_executable(sequencer_tests
         tests/MemberSessionsTest.cpp
         tests/SessionCancelsPendingTest.cpp
         tests/ReportForwardingTest.cpp
+        tests/MembersSentFromTheWalTest.cpp
         tests/KeptReportsTest.cpp
         tests/OrderReleaseTest.cpp
         tests/EnginePresenceTest.cpp

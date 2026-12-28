@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -25,6 +26,7 @@
 
 #include "EngineReportPosition.hpp"
 #include "GatewayIds.hpp"
+#include "MembersSentFromTheWal.hpp"
 #include "ReportForwarding.hpp"
 #include "SessionIdentity.hpp"
 
@@ -66,6 +68,9 @@ struct RecordingLinks : public ReportForwardingLinksInterface {
         const auto it = destinations.find(std::string(identity.comp_id_view()));
         return it == destinations.end() ? nullptr : &it->second;
     }
+    void command_answered(const fix_common::SessionIdentity& /*identity*/, std::string_view cl_ord_id) override {
+        commands_answered.emplace_back(cl_ord_id);
+    }
     void report_forwarded(const fix_common::SessionIdentity& /*identity*/) override {
         ++forwarded;
     }
@@ -101,11 +106,17 @@ struct RecordingLinks : public ReportForwardingLinksInterface {
     int forwarded{0};
     std::vector<int64_t> dropped_unbound;
     int held_events{0};
+    std::vector<std::string> commands_answered;
     std::vector<std::pair<int64_t, int64_t>> released;
     std::vector<int64_t> dropped_no_gateway;
     int held_for_gateway_events{0};
     std::vector<std::pair<int64_t, int64_t>> sent_to_gateway;
 };
+
+using Next = MembersSentFromTheWal::Next;
+
+// The follower holds every record.
+constexpr int64_t everything = std::numeric_limits<int64_t>::max();
 
 class ReportForwardingTest : public ::testing::Test {
   protected:
@@ -121,6 +132,13 @@ class ReportForwardingTest : public ::testing::Test {
         report.own_copy_of(reinterpret_cast<const uint8_t*>(payload.data()), payload.size());
         report.identity = fix_common::SessionIdentity::make(comp_id, fix);
         report.position = position;
+        return report;
+    }
+
+    // A report whose own record in the WAL is @p seq_no.
+    static ReportForwarding::Pending logged(const std::string& comp_id, int64_t seq_no, const std::string& payload) {
+        ReportForwarding::Pending report = pending(comp_id, seq_no, payload);
+        report.log_seq_no = seq_no;
         return report;
     }
 
@@ -224,69 +242,116 @@ TEST_F(ReportForwardingTest, AReportForAnEndedSessionIsNotHeldWhileAGatewayHasNo
     EXPECT_TRUE(forwarding_->hold_for_unannounced_session(pending("AWAY", 6, "r6"))) << "a session still open is held as before";
 }
 
-// While a session is being sent its undelivered reports, its live reports are held, and once those have been sent they
-// follow, oldest first, so that no newer report reaches the member before an older one
-// (docs/availability/member_reports_read_off_the_order_thread.md, section 3).
-TEST_F(ReportForwardingTest, ASessionsLiveReportsAreHeldWhileItsUndeliveredReportsAreSentAndFollowThem) {
+// A member that is behind is sent nothing live. The reports produced during the last round from the WAL are held, and follow it,
+// oldest first (docs/availability/pacing_each_members_reports.md, section 6).
+TEST_F(ReportForwardingTest, AMemberSentItsReportsFromTheWalIsSentNothingLiveUntilItHasCaughtUp) {
     member_connected();
     const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
-    forwarding_->hold_while_undelivered_reports_sent(member);
-    EXPECT_TRUE(forwarding_->sending_undelivered_reports(member));
-    forwarding_->deliver(pending("MEMBER", 5, "r5"));
-    forwarding_->deliver(pending("MEMBER", 6, "r6"));
-    EXPECT_TRUE(links_.sent.empty()) << "held while the undelivered reports are sent";
-    EXPECT_FALSE(forwarding_->hold_while_answered(pending("OTHER", 7, "r7"))) << "another session is not held";
+    forwarding_->start_from_the_wal(member);
+    forwarding_->deliver(logged("MEMBER", 4, "r4"));
+    forwarding_->first_round(member, 4);
+    forwarding_->deliver(logged("MEMBER", 5, "r5"));
+    EXPECT_EQ(forwarding_->held_for_sessions(), 0U) << "passed over, for the next round to send";
+    ASSERT_EQ(forwarding_->round_sent(member, everything).next, Next::AnotherRound);
+    forwarding_->deliver(logged("MEMBER", 6, "r6"));
+    forwarding_->deliver(logged("MEMBER", 7, "r7"));
+    EXPECT_TRUE(links_.sent.empty());
 
-    EXPECT_EQ(forwarding_->undelivered_reports_sent(member), 2U);
-    EXPECT_FALSE(forwarding_->sending_undelivered_reports(member));
-    ASSERT_EQ(links_.sent.size(), 2U);
-    EXPECT_EQ(links_.sent[0].payload, "r5");
-    EXPECT_EQ(links_.sent[1].payload, "r6");
-
-    forwarding_->deliver(pending("MEMBER", 8, "r8"));
-    EXPECT_EQ(links_.sent.size(), 3U) << "sent at once once the undelivered reports have been sent";
+    EXPECT_EQ(forwarding_->round_sent(member, everything).next, Next::CaughtUp);
+    EXPECT_EQ(forwarding_->send_held_after_the_last_round(member), 2U);
+    forwarding_->deliver(logged("MEMBER", 8, "r8"));
+    ASSERT_EQ(links_.sent.size(), 3U);
+    EXPECT_EQ(links_.sent[0].payload, "r6");
+    EXPECT_EQ(links_.sent[1].payload, "r7");
+    EXPECT_EQ(links_.sent[2].payload, "r8");
 }
 
-// A session's live reports held while it was sent its undelivered reports go behind a report still waiting for its
-// record, so that the member is sent its reports in the order the WAL holds them, across its orders
-// (docs/bug_list.md, BUG-0292).
+// BUG-0394: the room for held reports fills while a member is in its last round. What was held for it is left to another
+// round, starting before the first of them, and none is lost.
+TEST_F(ReportForwardingTest, AFullRoomSendsAMemberBackToTheWalAndLosesNothing) {
+    member_connected();
+    const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
+    forwarding_->first_round(member, 4);
+    forwarding_->deliver(logged("MEMBER", 5, "r5"));
+    ASSERT_EQ(forwarding_->round_sent(member, everything).next, Next::AnotherRound);
+    forwarding_->deliver(logged("MEMBER", 6, "r6"));
+    EXPECT_EQ(forwarding_->held_for_sessions(), 1U);
+    // Reports for a session not yet announced take the rest of the room, and one place more.
+    for (size_t report = 0; report < ReportForwarding::held_report_capacity_reports; ++report) {
+        ASSERT_TRUE(forwarding_->hold_for_unannounced_session(logged("AWAY", 100 + static_cast<int64_t>(report), "a")));
+    }
+    const auto next = forwarding_->round_sent(member, everything);
+    ASSERT_EQ(next.next, Next::AnotherRound) << "the member was taken to have caught up, and the report held for it was lost";
+    EXPECT_EQ(next.round.after, 5);
+    EXPECT_EQ(next.round.through, 6);
+}
+
+// When the last gateway announces its sessions, reports held for sessions connected nowhere are dropped. Those held for a
+// connected member in its last round are not lost with them.
+TEST_F(ReportForwardingTest, EveryGatewayAnnouncingLosesNothingHeldForAMemberInItsLastRound) {
+    member_connected();
+    const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
+    forwarding_->first_round(member, 4);
+    forwarding_->deliver(logged("MEMBER", 5, "r5"));
+    ASSERT_EQ(forwarding_->round_sent(member, everything).next, Next::AnotherRound);
+    forwarding_->deliver(logged("MEMBER", 6, "r6"));
+    both_gateways_announce();
+    EXPECT_TRUE(links_.dropped_unbound.empty());
+    const auto next = forwarding_->round_sent(member, everything);
+    ASSERT_EQ(next.next, Next::AnotherRound) << "the report held for the member was lost";
+    EXPECT_EQ(next.round.through, 6);
+}
+
+// Held reports go behind a report still waiting for its record, so that the member is sent its reports in the order the
+// WAL holds them, across its orders (docs/bug_list.md, BUG-0292).
 TEST_F(ReportForwardingTest, ReportsHeldForASessionGoBehindAReportStillWaitingForItsRecord) {
     member_connected();
     const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
-    forwarding_->wait_for_commit(10, pending("MEMBER", 10, "r10"));
-    forwarding_->hold_while_undelivered_reports_sent(member);
-    forwarding_->deliver(pending("MEMBER", 11, "r11"));
-    EXPECT_EQ(forwarding_->undelivered_reports_sent(member), 1U);
+    forwarding_->first_round(member, 4);
+    forwarding_->deliver(logged("MEMBER", 5, "r5"));
+    ASSERT_EQ(forwarding_->round_sent(member, everything).next, Next::AnotherRound);
+    forwarding_->deliver(logged("MEMBER", 6, "r6"));
+    forwarding_->wait_for_commit(10, logged("MEMBER", 10, "r10"));
+    EXPECT_EQ(forwarding_->round_sent(member, everything).next, Next::CaughtUp);
+    EXPECT_EQ(forwarding_->send_held_after_the_last_round(member), 1U);
     EXPECT_TRUE(links_.sent.empty()) << "the held report waits behind the one still waiting for its record";
     forwarding_->deliver_committed_through(10);
     ASSERT_EQ(links_.sent.size(), 2U);
-    EXPECT_EQ(links_.sent[0].payload, "r10");
-    EXPECT_EQ(links_.sent[1].payload, "r11");
 }
 
-// A member that disconnects before it has been sent all its undelivered reports is sent the held ones from the WAL when it
-// logs on again, so they are discarded, and nothing is held for it any longer.
-TEST_F(ReportForwardingTest, ReportsHeldForASessionThatEndsBeforeItsUndeliveredReportsAreSentAreDiscarded) {
+// A member that disconnects is sent the held ones from the WAL when it logs on again, so they are discarded.
+TEST_F(ReportForwardingTest, ReportsHeldForAMemberThatGoesAreDiscarded) {
     member_connected();
     const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
-    forwarding_->hold_while_undelivered_reports_sent(member);
-    forwarding_->deliver(pending("MEMBER", 5, "r5"));
-    forwarding_->deliver(pending("MEMBER", 6, "r6"));
-    EXPECT_EQ(forwarding_->undelivered_reports_stopped(member), 2U);
-    EXPECT_FALSE(forwarding_->sending_undelivered_reports(member));
+    forwarding_->first_round(member, 4);
+    forwarding_->deliver(logged("MEMBER", 5, "r5"));
+    ASSERT_EQ(forwarding_->round_sent(member, everything).next, Next::AnotherRound);
+    forwarding_->deliver(logged("MEMBER", 6, "r6"));
+    EXPECT_EQ(forwarding_->stop_sending_from_the_wal(member), 1U);
+    EXPECT_FALSE(forwarding_->sent_from_the_wal(member));
     EXPECT_TRUE(links_.sent.empty());
-    EXPECT_EQ(forwarding_->undelivered_reports_stopped(member), 0U) << "nothing is left to stop";
-    forwarding_->deliver(pending("MEMBER", 7, "r7"));
-    ASSERT_EQ(links_.sent.size(), 1U) << "later reports are no longer held";
-    EXPECT_EQ(links_.sent[0].payload, "r7");
 }
 
-// Ceasing to lead ends the holding: the new leader is asked for the undelivered reports again.
-TEST_F(ReportForwardingTest, StoppingLeadingEndsTheHoldingForASessionBeingSentItsUndeliveredReports) {
+// The gateway stops reading every member when too many commands are unanswered, so it is told at once that a command has been
+// answered, though the member is sent the report only later.
+TEST_F(ReportForwardingTest, TheGatewayIsToldOfAnAnswerThatAMemberBehindIsNotSentYet) {
+    member_connected();
     const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
-    forwarding_->hold_while_undelivered_reports_sent(member);
+    ReportForwarding::Pending answer = logged("MEMBER", 5, "r5");
+    answer.set_cl_ord_id("order-1");
+    forwarding_->start_from_the_wal(member);
+    forwarding_->deliver(answer);
+    forwarding_->deliver(logged("MEMBER", 6, "a cancel by the venue, which answers no command"));
+    EXPECT_TRUE(links_.sent.empty());
+    EXPECT_EQ(links_.commands_answered, std::vector<std::string>{"order-1"});
+}
+
+// Each gateway asks the new leader to carry on.
+TEST_F(ReportForwardingTest, StoppingLeadingEndsTheSendingFromTheWal) {
+    const fix_common::SessionIdentity member = fix_common::SessionIdentity::make("MEMBER", fix);
+    forwarding_->start_from_the_wal(member);
     forwarding_->stopped_leading();
-    EXPECT_FALSE(forwarding_->sending_undelivered_reports(member));
+    EXPECT_FALSE(forwarding_->sent_from_the_wal(member));
 }
 
 TEST_F(ReportForwardingTest, ReportsHeldForASessionAreSentWhenItBinds) {

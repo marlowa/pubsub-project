@@ -8,11 +8,11 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 72 open entries, and each is judged below. The figures:
+There are 70 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 5: BUG-0119, BUG-0363, BUG-0392, BUG-0393, BUG-0394; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 3: BUG-0119, BUG-0363, BUG-0392; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0379, pacing each member's missed reports |
@@ -204,12 +204,12 @@ Four entries.
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 | [BUG-0354](bug_list.md#bug_0354): looking in the WAL for the report answering a command sent again can read past the last committed record, on the sequencer's thread | **Defect that breaks no principle** | Found by reading the code; the case is a command sent again soon after a restart or a change of leader, with no report yet | Stop the loop at the last record it may read, with a test that counts the reads |
 | [BUG-0366](bug_list.md#bug_0366): three texts justify a store's size with 34,000 orders a second and with reasoning that no longer matches how the stores are emptied | **Investigation** | The venue now reaches about 115,000 orders a second; since BUG-0256 a full store of kept reports discards forwarded ones first, and since BUG-0251 a gateway stops reading at 16,384 unanswered commands | Work each size out again from what now bounds the store, and correct the texts |
-| [BUG-0379](bug_list.md#bug_0379): the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent | **Decided, and waiting to be built** | Scenario 132, 26 December 2026, in the logs the suite kept: the gateway's limit of 65,536 messages waiting for one connection was reached | Decided 28 December 2026: pace each member on its own; disconnect a member that reads nothing for a set time; let a slow reader carry on. The design is agreed, and two of its five steps are built |
+| [BUG-0379](bug_list.md#bug_0379): the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent | **Decided, and waiting to be built** | Scenario 132, 26 December 2026, in the logs the suite kept: the gateway's limit of 65,536 messages waiting for one connection was reached | Decided 28 December 2026: pace each member on its own; disconnect a member that reads nothing for a set time; let a slow reader carry on. The design is agreed, and three of its five steps are built |
 
 
 ## 5. The gateways and what a member sees
 
-Twelve entries.
+Ten entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -217,8 +217,6 @@ Twelve entries.
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend. The reports produced while a member had no connection are now sent (BUG-0391); a report in flight when an instance dies is not | A cursor: the WAL sequence number in each binary execution report, and the last received in Logon, agreed with Andrew on 28 December 2026 |
 | [BUG-0392](bug_list.md#bug_0392): a binary member is never told that a report may be a repeat | **Breach of a named principle** (V8, R-0122) | The binary gateway relays the report's bytes, and the binary execution report has no field for the venue's possible-repeat mark | Decided by Andrew, 28 December 2026: a binary session message of its own that carries the report, sent only for a repeat; to be built, with a scenario that sends a binary member a repeat |
-| [BUG-0393](bug_list.md#bug_0393): a member still connected loses the rest of its missed reports if the leading sequencer dies while they are being sent | **Breach of a named principle** (V8) | Read in the code, not reproduced: the gateways ask for missed reports only when a session opens | To be built with BUG-0379, as Andrew decided on 28 December 2026 |
-| [BUG-0394](bug_list.md#bug_0394): reports held for a member while it is sent its missed ones are dropped when the room for them is full | **Breach of a named principle** (V8) | Read in the code, not reproduced: `ReportForwarding::store_held` drops the oldest | To be built with BUG-0379, as Andrew decided on 28 December 2026 |
 | [BUG-0045](bug_list.md#bug_0045): a member has no defined way to discover that its gateway instance is down | **New requirement**, an open design question | Nothing in the member documentation says what a member should do | A statement of what a member should do, in the member documentation |
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |
 | [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |

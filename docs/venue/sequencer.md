@@ -133,7 +133,7 @@ session with these messages, sent on the order connection:
 | `SessionBound` | The session has logged on at this gateway instance, on this connection. The sequencer answers with `SessionBoundAck`: how far the session's message numbering had got in each direction, and which of its outbound message numbers carried reports, so that a gateway that has never seen the session can carry on its numbering and answer a resend |
 | `SessionUnbound` | The session has gone from this connection |
 | `SessionSequenceUpdate` | How far the session's numbering has got. Never lowered, so a late update from the instance that has just lost the session cannot wind it backwards |
-| `UndeliveredReportsRequest` | Send again the reports produced while the session was connected nowhere |
+| `UndeliveredReportsRequest` | Send the reports produced while the session was connected nowhere; or, after a change of leader, carry on sending them after the one named |
 | `SessionReplayRequest` | Send the session's reports from a point in its history, to answer a member's resend request; the reply ends with `SessionReplayComplete`. Only the leader answers; a sequencer that does not lead sends a `SessionReplayComplete` marked as declined, with no records |
 
 See [Gateway High Availability](../availability/gateway_ha.md) and

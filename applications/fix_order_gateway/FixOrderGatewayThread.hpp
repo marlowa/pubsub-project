@@ -448,6 +448,16 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // A connection to a sequencer has written everything waiting on it: the next batch of commands being sent again
     // goes (pubsub_itc_fw::UnansweredCommands).
     void on_connection_writable(pubsub_itc_fw::ConnectionID id) override;
+    // Asks the leading sequencer for the reports the member is behind by: at a logon, every one after the last it was
+    // delivered; later, every one after the last this gateway passed on.
+    void ask_for_reports(FixSession& session);
+    // Asks again for every member that has not caught up: a new sequencer leads, or a connection to one was made again.
+    void ask_again_for_members_behind();
+    void handle_member_reports_start(const pubsub_itc_fw::EventMessage& message);
+    void handle_member_reports_complete(const pubsub_itc_fw::EventMessage& message);
+    // A member that is behind has had a command answered, though the report of it has yet to reach the member.
+    void handle_command_answered(const pubsub_itc_fw::EventMessage& message);
+    int64_t next_reports_request_id_{0};
     // The leading sequencer has sent a batch of a member's reports from its WAL: it is told once the member's connection has
     // taken them, and sends the next (docs/availability/pacing_each_members_reports.md, section 4).
     void handle_member_batch_end(const pubsub_itc_fw::EventMessage& message);

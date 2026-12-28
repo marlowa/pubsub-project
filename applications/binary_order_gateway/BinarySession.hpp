@@ -11,6 +11,7 @@
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/DeadlineID.hpp>
 
+#include "MemberReportSource.hpp"
 #include "SessionThrottles.hpp"
 
 #include <leader_follower.hpp>
@@ -81,6 +82,9 @@ struct BinarySession {
     /// The value of last_report_delivered last sent to the sequencers in a SessionSequenceUpdate, so that an update is
     /// sent only when it has moved.
     int64_t last_report_delivered_reported{0};
+
+    /// Whether the member's reports are live or come from the leading sequencer's WAL, and which connection's are passed on.
+    fix_common::MemberReportSource report_source;
 
     /// The batches of reports the leading sequencer has sent for this member from its WAL (MemberBatchEnd) that it has yet to
     /// be told the member's connection has taken. It is told when everything waiting for the connection has been written.

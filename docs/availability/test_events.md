@@ -629,7 +629,8 @@ cancel, and what was cancelled is read from the matching engine's `OrderOutcome`
 
 **The sequencer's events.** `sequencer_test_events.dsl` gains three: a report dropped because the gateway instance it is
 for is not connected (`ReportDroppedGatewayNotConnected`); a session recorded as unbound (`SessionUnboundRecorded`);
-and the reports produced while a member was away, sent when it binds again (`UndeliveredReportsSent`).
+and the reports produced while a member was away, sent when it binds again (`UndeliveredReportsSent`). A fourth says that a member has been sent every report it was
+behind by, and is sent its reports live (`MemberCaughtUp`).
 
 **The checks moved.** The fourteen of kind F, in scenarios 18, 19, 21, 22, 23, 50, 70 and every scenario with a pair of
 engines that changes leader. The grace period scenario 19 checks is taken from the event's `grace_seconds`, and the

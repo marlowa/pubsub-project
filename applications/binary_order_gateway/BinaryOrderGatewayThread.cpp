@@ -257,6 +257,7 @@ void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::Connecti
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_answer_connection_established(id);
         }
+        ask_again_for_members_behind();
         return;
     }
     if (service == client_inbound_service_) {
@@ -845,7 +846,7 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
     }
     // Asked after the SessionBound, down the same connections, so each sequencer has bound the session before it reads
     // the request.
-    ask_for_undelivered_reports(session);
+    ask_for_reports(session);
 }
 
 BinarySession* BinaryOrderGatewayThread::find_session_by_conn_id(int32_t connection_id_value) {
@@ -1097,6 +1098,7 @@ void BinaryOrderGatewayThread::handle_order_acceptance(const pubsub_itc_fw::Even
         if (unanswered_commands_.has_value()) {
             unanswered_commands_->on_new_leader(view.leader_epoch, first_seen);
         }
+        ask_again_for_members_behind();
     }
     // Only the leader sends this, so it says the leader is on this connection.
     if (unanswered_commands_.has_value()) {
@@ -1353,6 +1355,8 @@ void BinaryOrderGatewayThread::announce_sessions_on_new_link(const pubsub_itc_fw
     done.gateway_instance_id = config_.instance_id;
     done.sessions_announced = announced;
     send_pdu(sequencer_connection_id, pubsub_itc_fw_app::SessionsAnnounced::message_pdu_id, 0, done);
+    // A request, or word that a batch was taken, may have been lost with the earlier connection.
+    ask_again_for_members_behind();
 }
 
 void BinaryOrderGatewayThread::announce_sessions_when_due(const pubsub_itc_fw::ConnectionID& sequencer_connection_id, pubsub_itc_fw::TimerID delay_timer_id) {
@@ -1387,15 +1391,6 @@ void BinaryOrderGatewayThread::announce_session_unbound(const BinarySession& ses
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionUnbound::message_pdu_id, unbound);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: announced session comp_id='{}' unbound from instance {} connection {}",
                session.comp_id, config_.instance_id, session.connection_id.get_value());
-}
-
-void BinaryOrderGatewayThread::ask_for_undelivered_reports(const BinarySession& session) {
-    pubsub_itc_fw_app::UndeliveredReportsRequest undelivered{};
-    undelivered.comp_id = session.comp_id;
-    undelivered.gateway_protocol_id = gateway_ids::binary_order_gateway;
-    undelivered.gateway_instance_id = config_.instance_id;
-    undelivered.gateway_session_connection_id = session.connection_id.get_value();
-    forward_pdu_to_sequencers(pubsub_itc_fw_app::UndeliveredReportsRequest::message_pdu_id, undelivered);
 }
 
 void BinaryOrderGatewayThread::report_reports_delivered() {
@@ -1507,6 +1502,21 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         release_pdu_payload(message);
         return;
     }
+    if (message.pdu_id() == pubsub_itc_fw_app::CommandAnswered::message_pdu_id) {
+        handle_command_answered(message);
+        release_pdu_payload(message);
+        return;
+    }
+    if (message.pdu_id() == pubsub_itc_fw_app::MemberReportsStart::message_pdu_id) {
+        handle_member_reports_start(message);
+        release_pdu_payload(message);
+        return;
+    }
+    if (message.pdu_id() == pubsub_itc_fw_app::MemberReportsComplete::message_pdu_id) {
+        handle_member_reports_complete(message);
+        release_pdu_payload(message);
+        return;
+    }
     if (message.pdu_id() == pubsub_itc_fw_app::MemberBatchEnd::message_pdu_id) {
         handle_member_batch_end(message);
         release_pdu_payload(message);
@@ -1560,6 +1570,13 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
                    "BinaryOrderGatewayThread: ER seq={} for connection {} -- client already disconnected -- dropping", envelope.seq_no,
                    envelope.gateway_session_connection_id);
+        release_pdu_payload(message);
+        return;
+    }
+
+    // The member is behind, and this report is not from the connection its reports are read from the WAL on, or it has yet to be
+    // told that they have started. The report is in the WAL, and reaches the member from there.
+    if (!it->second.report_source.passes_on(message.connection_id().get_value())) {
         release_pdu_payload(message);
         return;
     }
@@ -1847,6 +1864,86 @@ void BinaryOrderGatewayThread::set_member_reading(MemberReading reading) {
         test_events_->send_event(
             pubsub_itc_fw::CommandReadingChanged::message_pdu_id,
             pubsub_itc_fw::CommandReadingChanged{paused, static_cast<int64_t>(unanswered.unanswered()), static_cast<int64_t>(unanswered.most_unanswered())});
+    }
+}
+
+void BinaryOrderGatewayThread::ask_for_reports(BinarySession& session) {
+    const int64_t passed_on = session.last_report_delivered;
+    pubsub_itc_fw_app::UndeliveredReportsRequest undelivered{};
+    undelivered.comp_id = session.comp_id;
+    undelivered.gateway_protocol_id = gateway_ids::binary_order_gateway;
+    undelivered.gateway_instance_id = config_.instance_id;
+    undelivered.gateway_session_connection_id = session.connection_id.get_value();
+    undelivered.request_id = ++next_reports_request_id_;
+    // Absent at a logon, when the sequencer knows how far the member was served and this gateway does not.
+    undelivered.has_last_report_passed_on = passed_on > 0;
+    undelivered.last_report_passed_on = passed_on;
+    session.report_source.asked(undelivered.request_id);
+    forward_pdu_to_sequencers(pubsub_itc_fw_app::UndeliveredReportsRequest::message_pdu_id, undelivered);
+}
+
+void BinaryOrderGatewayThread::ask_again_for_members_behind() {
+    for (auto& [connection_id, session] : sessions_) {
+        if (session.report_source.behind()) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                       "BinaryOrderGatewayThread: connection {} comp_id='{}' was still being sent its reports from the WAL -- asking the leading sequencer to "
+                       "carry on after "
+                       "record {}",
+                       session.connection_id.get_value(), session.comp_id, session.last_report_delivered);
+            ask_for_reports(session);
+        }
+    }
+}
+
+void BinaryOrderGatewayThread::handle_member_reports_start(const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t bytes_consumed = 0;
+    size_t arena_bytes_needed = 0;
+    pubsub_itc_fw_app::MemberReportsStartView view{};
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode MemberReportsStart -- dropping");
+        return;
+    }
+    BinarySession* session = find_session_by_conn_id(view.gateway_session_connection_id);
+    if (session != nullptr && session->report_source.started(view.request_id, message.connection_id().get_value())) {
+        // So that a request to carry on, if the leader changes before the first report, can say after which.
+        session->last_report_delivered = std::max(session->last_report_delivered, view.after_seq_no);
+    }
+}
+
+void BinaryOrderGatewayThread::handle_command_answered(const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t bytes_consumed = 0;
+    size_t arena_bytes_needed = 0;
+    pubsub_itc_fw_app::CommandAnsweredView view{};
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode CommandAnswered -- dropping");
+        return;
+    }
+    if (unanswered_commands_.has_value()) {
+        static_cast<void>(unanswered_commands_->answered(view.comp_id, view.cl_ord_id));
+    }
+}
+
+void BinaryOrderGatewayThread::handle_member_reports_complete(const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t bytes_consumed = 0;
+    size_t arena_bytes_needed = 0;
+    pubsub_itc_fw_app::MemberReportsCompleteView view{};
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "BinaryOrderGatewayThread: failed to decode MemberReportsComplete -- dropping");
+        return;
+    }
+    BinarySession* session = find_session_by_conn_id(view.gateway_session_connection_id);
+    if (session != nullptr && session->report_source.completed(view.request_id, message.connection_id().get_value())) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "BinaryOrderGatewayThread: connection {} has caught up, and is sent its reports live",
+                   session->connection_id.get_value());
     }
 }
 

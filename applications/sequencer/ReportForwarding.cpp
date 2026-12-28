@@ -4,7 +4,6 @@
 #include "ReportForwarding.hpp"
 #include "EngineReportPosition.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -174,6 +173,7 @@ bool ReportForwarding::hold_for_unannounced_session(const Pending& pending) {
 }
 
 void ReportForwarding::store_held(const Pending& pending) {
+    bool gave_up = false; // whether this report's own member gave up holding
     HeldReportHeader header{};
     header.seq_no = pending.seq_no;
     header.log_seq_no = pending.log_seq_no;
@@ -191,6 +191,18 @@ void ReportForwarding::store_held(const Pending& pending) {
     std::memcpy(held_report_encoding_.data(), &header, sizeof(header));
     std::memcpy(held_report_encoding_.data() + sizeof(header), pending.bytes(), pending.size());
     std::memcpy(held_report_encoding_.data() + sizeof(header) + pending.size(), pending.cl_ord_id.data(), pending.cl_ord_id_length);
+    if (!held_reports_.has_room_for(held_report_encoding_.size())) {
+        // The reports held for members in their last round from the WAL are in the WAL, so they give way first.
+        for (const fix_common::SessionIdentity& identity : members_from_the_wal_.give_up_every_last_round()) {
+            static_cast<void>(discard_held_for(identity));
+            if (identity == pending.identity) {
+                gave_up = true;
+            }
+        }
+        if (gave_up) {
+            return;
+        }
+    }
     held_reports_.hold(pending.identity, held_report_encoding_.data(), held_report_encoding_.size());
     if (pending.position.has_value() && (!held_reports_oldest_position_.has_value() || held_reports_oldest_position_->is_after(*pending.position))) {
         held_reports_oldest_position_ = pending.position;
@@ -199,8 +211,8 @@ void ReportForwarding::store_held(const Pending& pending) {
         held_reports_dropping_ = true;
         // Said once, when the dropping starts; the total is said when reports next leave the room.
         PUBSUB_LOG_STR(logger_, pubsub_itc_fw::FwLogLevel::Warning,
-                       "ReportForwarding: the room for held reports, those held until their sessions are announced or until a session has been sent its "
-                       "undelivered reports, is full, and the oldest held reports are being dropped to make room; their members are not told of them");
+                       "ReportForwarding: the room for reports held until their sessions are announced is full, and the oldest held reports are being dropped "
+                       "to make room; their members are not told of them");
     }
     links_.held_reports_dropped(held_reports_.dropped_for_room());
 }
@@ -213,31 +225,45 @@ std::optional<pubsub_itc_fw::ConnectionID> ReportForwarding::gateway_connection(
     return connection->second;
 }
 
-void ReportForwarding::hold_while_undelivered_reports_sent(const fix_common::SessionIdentity& identity) {
-    if (!sending_undelivered_reports(identity)) {
-        sessions_sent_undelivered_.push_back(identity);
+void ReportForwarding::start_from_the_wal(const fix_common::SessionIdentity& identity) {
+    members_from_the_wal_.start(identity);
+}
+
+void ReportForwarding::first_round(const fix_common::SessionIdentity& identity, int64_t through) {
+    discard_held_for(identity);
+    members_from_the_wal_.first_round(identity, through, newest_sent_);
+}
+
+void ReportForwarding::pass_over_or_hold(const Pending& pending) {
+    if (pending.cl_ord_id_length > 0) {
+        links_.command_answered(pending.identity, pending.cl_ord_id_view());
+    }
+    switch (members_from_the_wal_.report_produced(pending.identity, pending.log_seq_no)) {
+        case MembersSentFromTheWal::Disposition::Hold:
+            store_held(pending);
+            return;
+        case MembersSentFromTheWal::Disposition::GiveUpHeldAndPass:
+            discard_held_for(pending.identity);
+            return;
+        case MembersSentFromTheWal::Disposition::PassOver:
+        case MembersSentFromTheWal::Disposition::SendLive:
+            return;
     }
 }
 
-bool ReportForwarding::sending_undelivered_reports(const fix_common::SessionIdentity& identity) const {
-    return std::find(sessions_sent_undelivered_.begin(), sessions_sent_undelivered_.end(), identity) != sessions_sent_undelivered_.end();
+MembersSentFromTheWal::AfterRound ReportForwarding::round_sent(const fix_common::SessionIdentity& identity, int64_t confirmed) {
+    return members_from_the_wal_.round_sent(identity, confirmed);
 }
 
-bool ReportForwarding::hold_while_answered(const Pending& pending) {
-    if (pending.identity.empty() || !sending_undelivered_reports(pending.identity)) {
-        return false;
+size_t ReportForwarding::discard_held_for(const fix_common::SessionIdentity& identity) {
+    const size_t discarded = held_reports_.release(identity, [](const uint8_t* /*bytes*/, size_t /*size*/) {});
+    if (discarded > 0) {
+        held_reports_left_the_room();
     }
-    store_held(pending);
-    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug,
-               "ReportForwarding: ER seq_no={} for session comp_id='{}' protocol={} held until its undelivered reports have been sent", pending.seq_no,
-               pending.identity.comp_id_view(), pending.identity.protocol);
-    return true;
+    return discarded;
 }
 
-size_t ReportForwarding::undelivered_reports_sent(const fix_common::SessionIdentity& identity) {
-    // Taken out first, so that delivering the held reports sends them rather than holding them again.
-    sessions_sent_undelivered_.erase(std::remove(sessions_sent_undelivered_.begin(), sessions_sent_undelivered_.end(), identity),
-                                     sessions_sent_undelivered_.end());
+size_t ReportForwarding::send_held_after_the_last_round(const fix_common::SessionIdentity& identity) {
     std::vector<Pending> to_send;
     held_reports_.release(identity, [&to_send](const uint8_t* bytes, size_t size) { to_send.push_back(decode_held_report(bytes, size)); });
     if (to_send.empty()) {
@@ -257,17 +283,8 @@ size_t ReportForwarding::undelivered_reports_sent(const fix_common::SessionIdent
     return to_send.size();
 }
 
-size_t ReportForwarding::undelivered_reports_stopped(const fix_common::SessionIdentity& identity) {
-    if (!sending_undelivered_reports(identity)) {
-        return 0;
-    }
-    sessions_sent_undelivered_.erase(std::remove(sessions_sent_undelivered_.begin(), sessions_sent_undelivered_.end(), identity),
-                                     sessions_sent_undelivered_.end());
-    const size_t discarded = held_reports_.release(identity, [](const uint8_t* /*bytes*/, size_t /*size*/) {});
-    if (discarded > 0) {
-        held_reports_left_the_room();
-    }
-    return discarded;
+size_t ReportForwarding::stop_sending_from_the_wal(const fix_common::SessionIdentity& identity) {
+    return members_from_the_wal_.stop(identity) ? discard_held_for(identity) : 0;
 }
 
 void ReportForwarding::wait_for_commit(int64_t gate, Pending&& pending) {
@@ -312,7 +329,9 @@ void ReportForwarding::deliver_committed_through(int64_t committed_through) {
 }
 
 void ReportForwarding::deliver(const Pending& pending) {
-    if (hold_while_answered(pending)) {
+    note_sending(pending.log_seq_no);
+    if (sent_from_the_wal(pending.identity)) {
+        pass_over_or_hold(pending);
         return;
     }
     const fix_common::SessionDestination* destination = pending.identity.empty() ? nullptr : links_.destination(pending.identity);
@@ -430,6 +449,10 @@ void ReportForwarding::drop_held_reports_for_sessions_connected_nowhere() {
     reports_held_since_sessions_known_ = false;
     if (held_reports_.count() == 0) {
         return;
+    }
+    // A member in its last round from the WAL is connected: what is held for it is left to another round, not dropped.
+    for (const fix_common::SessionIdentity& identity : members_from_the_wal_.give_up_every_last_round()) {
+        static_cast<void>(discard_held_for(identity));
     }
     std::vector<std::pair<fix_common::SessionIdentity, int64_t>> dropped;
     held_reports_.take_all([&dropped](const fix_common::SessionIdentity& identity, const uint8_t* bytes, size_t size) {
@@ -584,7 +607,7 @@ void ReportForwarding::stopped_leading() {
     // Reports held for sessions not yet announced, or while a session was sent its undelivered reports, are the new
     // leader's to send: it forwards what it kept while following, and a session asks it for its undelivered reports again.
     held_reports_.discard_all();
-    sessions_sent_undelivered_.clear();
+    members_from_the_wal_.stop_all();
     held_reports_left_the_room();
     reports_held_since_sessions_known_ = false;
     // Likewise the reports held for a gateway with no connection: they are in the WAL, and the new leader sends them.
