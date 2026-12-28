@@ -2466,6 +2466,8 @@ WAL holds, up to the last its region holds, unless the WAL holds that report by 
 region could hold each command's report until the WAL does, the engine could be caught up from the last command whose
 report the WAL holds and rebuild those reports, or the region could be written only after the report is in the WAL. A
 test kills the engine inside that window, which a test event can make certain, and shows the member is sent the report.
+Andrew decided on 28 December 2026 that the region holds each report until the WAL has it. The design is
+[A restarted matching engine sends the reports the WAL never received](availability/reports_kept_in_the_region.md).
 
 **Principle.** V6 and V8 of the [design principles](design_principles.md): a command the gateway accepted is not
 answered, and a report the engine produced never reaches the member.
