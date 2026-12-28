@@ -57,7 +57,7 @@ change in any release.
 This release adds two components: the drop copy gateway, which sends members' risk systems a copy of their execution
 reports, and the order activity recorder, which publishes what happens to every order to Kafka. Forty-five entries of the
 bug list were closed or dismissed in this release, and the list now holds 388 entries.
-72 bugs are open, 4 of them high severity. `docs/history/releases/v0.8.0.md` gives the highlights and what to change when upgrading.
+72 bugs are open, 4 of them high severity. `docs/releases/v0.8.0.md` gives the highlights and what to change when upgrading.
 
 ### Added
 
@@ -139,7 +139,7 @@ bug list were closed or dismissed in this release, and the list now holds 388 en
 New features are still frozen while the design is restored under `docs/history/recovery_plan.md`, and phase 12, returning
 to the bug list, is under way. Forty entries were closed in this release and twenty-seven recorded, which leaves 39
 open. The record of commands was rebuilt because the bug list needed it: once it was full, the venue stopped
-trading. `docs/history/releases/v0.7.0.md` gives the highlights and what to change when upgrading.
+trading. `docs/releases/v0.7.0.md` gives the highlights and what to change when upgrading.
 
 ### Added
 
@@ -252,7 +252,7 @@ New features are frozen while the design is restored, phase by phase, under `doc
 of that plan are finished, and phase 12, returning to the bug list, is under way. The trading day was built during
 phase 12, because the bug list needed it: a venue whose open orders were never cancelled at the end of the day, and
 whose files from one day were taken as a restart on the next, broke two of the design principles. The entries below
-describe the venue as it now is. `docs/history/releases/v0.6.0.md` gives the highlights and what to change when
+describe the venue as it now is. `docs/releases/v0.6.0.md` gives the highlights and what to change when
 upgrading.
 
 ### Added
@@ -386,7 +386,7 @@ New features are frozen while the design is restored, phase by phase, under `doc
 Phases 1 to 7 of that plan are finished, and phase 8, in which both matching engines apply the WAL, is
 under way: its first design is built, and the first three of the five steps of its second design,
 `docs/availability/voided_commands.md`, are built. The entries below describe the venue as it now is.
-`docs/history/releases/v0.5.0.md` gives the highlights and what to change when upgrading.
+`docs/releases/v0.5.0.md` gives the highlights and what to change when upgrading.
 
 ### Added
 
@@ -929,7 +929,7 @@ to be wrong, and what was to come next.
   predates this release and the 38 changes in function coverage are unreviewed. The Rocky stage
   stopped before compiling, because `build.py` runs each script's `--help` under `python3 -S`,
   which hides `tomli` on the container's Python 3.8; this release is unverified under gcc 8.5.
-  `docs/history/releases/v0.4.0.md` has the details.
+  `docs/releases/v0.4.0.md` has the details.
 
 ## [0.3.0] - 2026-08-10
 

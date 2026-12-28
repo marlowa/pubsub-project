@@ -237,7 +237,7 @@ def release_bug_count_faults(version: str, changelog: str) -> list[str]:
     entries = check_bug_list.read_entries()
     wanted = check_bug_list.open_counts(entries)
     pattern = OPEN_BUGS_SENTENCE
-    notes_path = PROJECT_ROOT / "docs" / "history" / "releases" / f"v{version}.md"
+    notes_path = PROJECT_ROOT / "docs" / "releases" / f"v{version}.md"
     if not notes_path.exists():
         return [f"{notes_path.relative_to(PROJECT_ROOT)} does not exist"]
     faults = check_bug_list.stated_count_faults(str(notes_path.relative_to(PROJECT_ROOT)), notes_path.read_text(), pattern, wanted)

@@ -13,7 +13,7 @@
 #  GENERATED downstream so it can never drift from the pdu ids. Per-topic
 #  operational policy (retention, ports, ...) is hand-written TOML validated
 #  against the generated registry -- it is deliberately NOT here.
-#  See docs/superseded/dsl_topic_catalog.md.
+#  See docs/pubsub/pubsub.md, D8.
 #
 #  The message definitions (and their pdu ids) come from fix_orders.dsl, for the
 #  orders and the execution reports, and from the framework's leader_follower.dsl,

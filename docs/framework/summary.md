@@ -697,8 +697,3 @@ Full class table including `AllocatorConfig`, `PoolStatistics`, and
 
 ---
 
-## Earlier designs, plans and measurements
-
-The project's working notebook, which holds earlier designs, plans, measurements and session notes kept
-for reference, is [framework_notebook.md](../history/framework_notebook.md). It is not maintained as a
-description of the code; this document and the chapters it links to are.

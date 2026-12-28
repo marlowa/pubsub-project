@@ -72,8 +72,8 @@ There are 71 open entries, and each is judged below. The figures:
 ## The end of phase 12: the guarantees, the evidence, and the risks accepted
 
 Phase 12 of restoring the design was to finish when there was an agreed set of the guarantees the venue gives,
-evidence for which of them hold, and an explicit decision, recorded, about which remaining risks are accepted
-([the history of restoring the design](history/recovery_plan.md), phase 12). This section is that record. An empty bug list was never the aim.
+evidence for which of them hold, and an explicit decision, recorded, about which remaining risks are accepted.
+This section is that record. An empty bug list was never the aim.
 
 **The guarantees** are the requirements of the functional specification in `docs/book`: 201 requirements on
 9 December 2026.

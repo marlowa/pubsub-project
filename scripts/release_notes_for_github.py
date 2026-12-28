@@ -4,14 +4,14 @@
 """
 release_notes_for_github.py -- writes a copy of a release's notes whose links work on the GitHub release page.
 
-A release's notes are kept in the repository as docs/history/releases/v<version>.md. Their links are written relative to
-that file, so that they work when the file is read in the repository: ../../project_status.md is docs/project_status.md.
+A release's notes are kept in the repository as docs/releases/v<version>.md. Their links are written relative to
+that file, so that they work when the file is read in the repository: ../project_status.md is docs/project_status.md.
 The text of a GitHub release is not a file in the repository. GitHub reads a relative link there as relative to the
 release's own page, https://github.com/<owner>/<repository>/releases/tag/v<version>, so every such link leads to a page
 that does not exist.
 
 This script writes a copy of the notes in which each relative link is a full address of the file it names, as the file
-is at the release's tag: ../../project_status.md becomes
+is at the release's tag: ../project_status.md becomes
 https://github.com/<owner>/<repository>/blob/v<version>/docs/project_status.md. A link to a part of a file keeps its
 part (#bug_0048). Links that are already full addresses, and links to a part of the notes themselves, are left alone.
 Each file a link names must exist at the tag, or the script writes nothing and says which links are wrong.
@@ -117,7 +117,7 @@ def release_check_faults(record_text: str | None, commit: str, required_stages: 
 def build_parser() -> argparse.ArgumentParser:
     """Command-line interface."""
     parser = argparse.ArgumentParser(
-        description="Write a copy of a release's notes, docs/history/releases/v<version>.md, in which every relative link "
+        description="Write a copy of a release's notes, docs/releases/v<version>.md, in which every relative link "
                     "is the full address of the file as it is at the release's tag, so that the links work on the "
                     "GitHub release page. The notes themselves are not changed.")
     parser.add_argument("version", help="the release, such as 0.7.0 or v0.7.0; its tag must already exist")
@@ -131,7 +131,7 @@ def main() -> int:
     """Writes the copy, or says which links are wrong and writes nothing."""
     arguments = build_parser().parse_args()
     tag = "v" + arguments.version.removeprefix("v")
-    notes_path = PROJECT_ROOT / "docs" / "history" / "releases" / f"{tag}.md"
+    notes_path = PROJECT_ROOT / "docs" / "releases" / f"{tag}.md"
     if not notes_path.exists():
         sys.exit(f"error: {notes_path.relative_to(PROJECT_ROOT)} does not exist")
     if subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}"], cwd=PROJECT_ROOT,

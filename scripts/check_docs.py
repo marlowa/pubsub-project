@@ -5,11 +5,10 @@
 check_docs.py -- Check that the documentation forms a connected book, and that every path
 pointing into it still resolves.
 
-Why this exists. Three documents were moved into docs/design/history/ and the references to them
-from pubsub.dsl, topics.dsl, TopicPublisher.hpp and generator_topics.py were never updated, so
-four doc paths cited from source resolve to nothing. Twelve markdown files are reachable from no
-other document at all. Both faults are silent: nothing builds the documentation as a whole, so a
-path that has stopped working looks exactly like one nobody has followed yet.
+Why this exists. When a document is moved or removed, a path to it cited from source code, or a link to it
+from another document, stops resolving, and a document can be added that no other document links to. Both
+faults are silent: nothing else builds the documentation as a whole, so a path that has stopped working looks
+exactly like one nobody has followed yet.
 
 Checks implemented:
   1. Every markdown link between documents resolves to a file that exists
@@ -227,7 +226,7 @@ def check_anchor_citations() -> list[str]:
     for line in grep.stdout.splitlines():
         location, _, text = line.partition(':')
         number, _, body = text.partition(':')
-        if location.startswith(('.claude/', 'docs/history/')):
+        if location.startswith(('.claude/', 'docs/releases/')):
             continue
         body = re.sub(r'`[^`]*`', '', body)
         cited = set(re.findall(r'\.md#([A-Za-z0-9_-]+)', body)) | set(re.findall(r'\]\(#([A-Za-z0-9_-]+)\)', body))
@@ -251,7 +250,7 @@ def check_same_directory_readme() -> list[str]:
     """
     faults = []
     for name in tracked_markdown():
-        if name.startswith(('.claude/', 'docs/history/')):
+        if name.startswith(('.claude/', 'docs/releases/')):
             continue
         text = without_code_blocks((_PROJECT_ROOT / name).read_text(encoding='utf-8'))
         for number, line in enumerate(text.splitlines(), 1):

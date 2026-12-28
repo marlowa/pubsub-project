@@ -2,8 +2,7 @@
 
 **Status:** Decided in discussion 2026-07-11. Resolves requirement dimension **D4** (fanout &
 backpressure) and the slow-consumer half of **D5**. Companion to
-[pubsub_requirements.md](../superseded/pubsub_requirements.md) (which frames the six dimensions) and
-[dsl_topic_catalog.md](../superseded/dsl_topic_catalog.md) (topic identity). **Not yet implemented.**
+[Pub/Sub](pubsub.md), which defines the requirement dimensions and, in D8, how topics are identified. **Not yet implemented.**
 
 ## Context
 

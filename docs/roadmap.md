@@ -241,8 +241,7 @@ when.
 
 ### Completed since this list was last revised
 
-Kept as a record of what the "Active / Next" and "Deferred" lists used to hold. The full
-account of each is in <a href="history/framework_notebook.md">framework_notebook.md</a> under the same item number.
+Kept as a record of what the "Active / Next" and "Deferred" lists used to hold.
 
 - **Gateway high availability** (gateways) -- built 2026-08-05 and 2026-08-06. Two instances of each
   gateway protocol, any of which a member may log on to, sessions identified by comp id and
@@ -253,8 +252,7 @@ account of each is in <a href="history/framework_notebook.md">framework_notebook
 - **Find out why a first-time reader concludes the arbiter is unfinished** (documentation) -- done
   2026-10-03. `docs/framework/summary.md` mixed the description of the framework with plans,
   numbered work items and session notes, among them "Arbiter full implementation (slice 8)" in a list
-  of work not yet done. The plans, work items and notes are now in
-  <a href="history/framework_notebook.md">framework_notebook.md</a>, which says it is not maintained, and the
+  of work not yet done. The plans, work items and notes are removed, and the
   summary describes the code as it is.
 
 - **Check the high availability design with TLA+** (high availability) -- done 2026-09-27.

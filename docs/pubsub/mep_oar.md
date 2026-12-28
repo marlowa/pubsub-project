@@ -80,7 +80,7 @@ OAR and should be scheduled as a standalone DSL improvement session when time pe
 > **Superseded in part (2026-07-11).** This document treats `topic_name` as a free,
 > unvalidated string. That decision is revised: topic names are a **recognised catalog
 > generated from the DSL** (a `topic` grouping construct), validated on subscribe. See
-> [dsl_topic_catalog.md](../superseded/dsl_topic_catalog.md) and `pubsub_requirements.md` (R1–R3). The
+> D8 in [Pub/Sub](pubsub.md). The
 > `topics.dsl` wire protocol below (the PDUs) is unaffected; only how topic *names* are
 > defined and validated changes.
 

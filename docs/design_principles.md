@@ -1,7 +1,7 @@
 # Design principles {#design_principles}
 
 > **Status: agreed with Andrew, 11 October 2026.** Every principle on this page was agreed one at a
-> time ([the history of restoring the design](history/recovery_plan.md), phase 1). Where a principle is broken
+> time. Where a principle is broken
 > today, the entry says so and names the bug that records it.
 
 ## What this page is for

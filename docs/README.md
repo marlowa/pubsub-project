@@ -9,7 +9,6 @@ project stands, what is wrong with it, and what the design must keep to.
 - **[Project status](project_status.md)** — new features frozen while the design is restored: what works, what does not, and where to start
 - **[Roadmap](roadmap.md)** — the slicing plan: what is done, and the features that wait until the design is restored
 - **[Bug List](bug_list.md)** — every known defect, numbered, ranked by severity
-- **[Restoring the design](history/recovery_plan.md)** — the record of the work, from October to December 2026, that restored the design: what was wrong, and the twelve phases that put it right
 - **[Design principles](design_principles.md)** — the one list of the principles the design rests on: where each is enforced, what tests it, and where it is broken today
 
 > **Deploying to a new machine?** The filesystem holding the sequencer's log must be mounted
@@ -32,8 +31,7 @@ project stands, what is wrong with it, and what the design must keep to.
   [filesystem the venue's durable state needs](operations/filesystem_requirements.md)
 - **[Functional specification](book/book.tex)** — the requirements for the framework and the venue; see the
   [coverage map](book/functional_coverage_map.md) for the areas still to develop
-- **[History](history/README.md)** — the session log and release notes
-- **[Superseded](superseded/README.md)** — working notes kept for provenance only
+- **[Release notes](releases/README.md)** — what each release changed, and what to do when upgrading
 
 Every script lives in `scripts/` and is run from the repository root:
 `python3 scripts/build.py`, `./scripts/devsetup.sh`, `python3 scripts/ha_test.py --scenario all`.
