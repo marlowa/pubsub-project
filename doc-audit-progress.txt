@@ -37,7 +37,7 @@ The audit continues with the rest of the availability directory meanwhile; these
 6. `docs/pubsub/mep_rewire_and_oar.md` is a work log: part 1, moving the matching engine publisher
    onto `TopicPublisher`, is finished and described as it happened ("Status (2026-07-12)", "Original
    plan (for reference)", the test counts of the time); part 2, a plan for the order activity
-   recorder under its old name (`applications/tap/`), has been replaced by the OAR design documents
+   recorder (`applications/order_activity_recorder/`), has been replaced by the OAR design documents
    under review. Should it move to `docs/superseded/`, or be cut down to what is still true? The
    other OAR documents (`mep_oar.md`, `oar_external_stream.md`, `oar_bus_deduplication.md`,
    `flow_control.md`) are left unaudited while the OAR design is under review with Andrew. In

@@ -1,9 +1,5 @@
 # Next pub/sub work: rewire the MEP onto TopicPublisher, and build OAR {#pubsub_mep_rewire_and_oar}
 
-> The order activity recorder was called TAP, the Trade Activity Publisher, in earlier
-> documents. Sessions in `docs/history/` and anything under `docs/superseded/` keep that
-> name, because they are records of what was said at the time.
-
 
 **Status (2026-07-12):** Part 1 (MEP rewire) **DONE**. Part 2 (OAR) is built to a later design, [oar_external_stream.md](oar_external_stream.md). The reusable
 pub/sub components (`TopicPublisher`, `TopicSubscriberChannel`, `TopicControlChannel`) and the

@@ -5,11 +5,9 @@ requirements-gathering and the intermediate designs from which the pub/sub primi
 They carry dated status, ideas that were tried and dropped, and commit references. They are not
 current reference documentation.
 
-A note belongs here only when the work it describes is **finished**. Three documents that used to
-sit in this folder did not meet that test and have been moved to [Pub/sub](../pubsub/README.md):
-`flow_control.md` says of itself "Not yet implemented", and the two TAP documents describe a
-component that does not exist yet. Filing live design as history hid it from the contents page and
-left the code citing a path that no longer resolved.
+A note belongs here only when the work it describes is **finished**. A design for work not yet
+done belongs in [Pub/sub](../pubsub/README.md) or wherever its subject is documented, where the
+contents page shows it.
 
 | Superseded note | What it was | Why it is finished |
 |---|---|---|

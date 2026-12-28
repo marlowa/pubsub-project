@@ -14,7 +14,7 @@ draft to challenge, not a settled baseline.
 
 ## Purpose of this document
 
-`docs/design/mep_tap.md` is a *solution* design (PDUs, ports, class layouts). It is thin on
+`docs/pubsub/mep_oar.md` is a *solution* design (PDUs, ports, class layouts). It is thin on
 stated **requirements**. This document captures the requirements first, and is deliberately
 kept separate. The solution doc is treated as a **draft to challenge, not a settled
 baseline** — where these requirements contradict it, the requirements win and the solution
@@ -89,7 +89,7 @@ payload is a **record** (`TopicRecord`). Never "stream".
   The MEP was always *intended* to be the first component to use pubsub; the current fanout
   is scaffolding standing in until the pubsub mechanism exists, at which point the MEP is
   extended to use it.
-- **Today it publishes to nobody.** `applications/` has no TAP and no market-data program, so
+- **Today it publishes to nobody.** `applications/` has no OAR and no market-data program, so
   the two topic-subscriber listen ports (`orders`, `execution_reports`) have zero connected
   consumers. The MEP's only *live* traffic is: following the sequencer's WAL
   (`WalSubscribeRequest`/`WalAck`, receiving `WalRecord`s) and HA (arbiter/peer heartbeats and
@@ -98,9 +98,9 @@ payload is a **record** (`TopicRecord`). Never "stream".
 ## Near-term scope (settled 2026-07-11)
 
 - **In scope now:** the pubsub mechanism with **MEP as the first publisher** of two topics
-  (`orders`, `execution_reports`) and **TAP as the subscriber** to both.
+  (`orders`, `execution_reports`) and **OAR as the subscriber** to both.
 - **Out of scope now:** market-data applications will also subscribe to the same topics, but
-  that is much later. Design and validate against TAP — but do **not** bake in a
+  that is much later. Design and validate against OAR — but do **not** bake in a
   *single*-subscriber assumption, since market-data joins the same topics later.
 
 ## The six dimensions
@@ -150,7 +150,7 @@ have provisional positions below.
 Superseding the earlier ack-paced sketch. Full design in
 [pubsub_flow_control.md](../pubsub/flow_control.md); summary:
 
-- One publisher fans a topic out to **multiple** subscribers (TAP now; market-data later),
+- One publisher fans a topic out to **multiple** subscribers (OAR now; market-data later),
   each with its own cursor.
 - The publisher must **never block** on a slow subscriber. **Delivery is streamed and paced by
   the TCP socket, not by acks** (F1): send until `EAGAIN`, resume on `EPOLLOUT`, next record read
@@ -184,8 +184,8 @@ Superseding the earlier ack-paced sketch. Full design in
   duplicates at the seam absorbed by **receiver-side seq_no dedup**. "Transparent" means the
   client library retries until the new leader is up — there is a brief election window where
   neither instance is leader and reconnects are refused, so it is not zero-interruption.
-- **Open / to think about:** is receiver-side dedup an acceptable contract for TAP, or is a
-  stronger guarantee expected? At what granularity does TAP persist its cursor, and is that
+- **Open / to think about:** is receiver-side dedup an acceptable contract for OAR, or is a
+  stronger guarantee expected? At what granularity does OAR persist its cursor, and is that
   persistence atomic with its side effects (its L3 book, anything it forwards on)? What is
   the acceptable duplicate/interruption behaviour during the election window?
 

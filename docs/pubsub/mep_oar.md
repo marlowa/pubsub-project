@@ -1,9 +1,5 @@
 # MEP, OAR, and Supporting Infrastructure — Design {#mep_oar}
 
-> The order activity recorder was called TAP, the Trade Activity Publisher, in earlier
-> documents. Sessions in `docs/history/` and anything under `docs/superseded/` keep that
-> name, because they are records of what was said at the time.
-
 
 This document captures the design agreed in the sessions of 2026-06-12/13/14. It covers three
 inter-dependent areas of work: two new application components (MEP and OAR) and the sequencer
@@ -134,7 +130,7 @@ end
 # ---------------------------------------------------------------------------
 # TopicSubscribeRequest -- subscriber -> publisher on connection.
 #
-# subscriber_id: name for this subscriber (e.g. "tap_primary", "market_data").
+# subscriber_id: name for this subscriber (e.g. "order_activity_recorder_primary", "market_data").
 #   Used by MEP for logging and per-connection cursor tracking only.
 #   Not validated against any list; the topic API is open to any process.
 # topic_name:    e.g. "orders" or "execution_reports".
@@ -807,16 +803,16 @@ wal_directory                   = "var/mep_primary_wal"
 # same fields, instance_id = 2, peer_host points to primary
 ...
 
-[tap_primary]
+[order_activity_recorder_primary]
 mep_orders_host              = "127.0.0.1"
 mep_execution_reports_host   = "127.0.0.1"
 ha_enabled                   = true
 instance_id                  = 1
 peer_host                    = "127.0.0.1"
 arbiter_primary_host         = "127.0.0.1"
-cursors_directory            = "var/tap_primary_cursors"
+cursors_directory            = "var/order_activity_recorder_primary_cursors"
 
-[tap_secondary]
+[order_activity_recorder_secondary]
 # same fields, instance_id = 2
 ...
 ```

@@ -1,9 +1,5 @@
 # Broker-Side Deduplication for OAR's Bus Publisher — Evidence
 
-> The order activity recorder was called TAP, the Trade Activity Publisher, in earlier
-> documents. Sessions in `docs/history/` and anything under `docs/superseded/` keep that
-> name, because they are records of what was said at the time.
-
 
 **Status: evidence gathered 2026-08-16.** The design of OAR is in [oar_external_stream.md](oar_external_stream.md). This
 records what was checked, with sources, so the reasoning behind `BusPublisher`'s interface is

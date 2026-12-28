@@ -19,7 +19,7 @@ This project has been developed incrementally across a series of numbered work s
 
 ### Session 27 (current)
 
-**Catch-up entry covering all work since the MEP/TAP design session (26).** This spans the
+**Catch-up entry covering all work since the MEP/OAR design session (26).** This spans the
 completion of the Matching Engine HA work, the HA naming/architecture corrections and auth
 fan-out fix, two Python test drivers, the Doxygen clickable architecture map, and the start
 of a requirements-first pass on pub/sub. `pubsub_itc_fw_summary.md` holds the authoritative
@@ -72,7 +72,7 @@ recipe. Four Doxygen warnings were fixed so the docs build cleanly under the exi
 `TlsRawBytesProtocolHandler.hpp`. Verified: `doxygen Doxyfile` exits 0 with 0 warnings.
 
 **Pub/sub (summary item 7) — requirements-first pass started, no code.** Chosen as the next
-long-pole item ahead of Prometheus. The existing `docs/design/mep_tap.md` (from session 26) is
+long-pole item ahead of Prometheus. The existing `docs/pubsub/mep_oar.md` (from session 26) is
 a *solution* document; it is being treated as a **draft to challenge, not a settled baseline**.
 The requirements are to be grounded in a reference system (a production pub/sub the author has
 operated, with known problems and sub-optimal solutions but which works, so it provides real
@@ -87,11 +87,11 @@ resumes by capturing how the reference system's publisher (the MEP analog) works
 
 ### Session 26
 
-**MEP and TAP — design session. Full design in `docs/design/mep_tap.md`.**
+**MEP and OAR — design session. Full design in `docs/pubsub/mep_oar.md`.**
 
 Two new application components designed. No code was written this session; the entire output is the design document and the decisions recorded here.
 
-**Motivation.** The system mirrors a production exchange. Two categories of downstream consumers exist that the existing WAL-follower-per-component pattern cannot serve cleanly at scale: a market data component (needs the order stream and ER stream) and TAP (Trade Activity Publisher, which publishes orders to an enterprise bus and maintains an L3 order book). With two named subscribers needing the same event streams, topic-based pub/sub is now justified.
+**Motivation.** The system mirrors a production exchange. Two categories of downstream consumers exist that the existing WAL-follower-per-component pattern cannot serve cleanly at scale: a market data component (needs the order stream and ER stream) and OAR (the order activity recorder, which publishes orders to an enterprise bus and maintains an L3 order book). With two named subscribers needing the same event streams, topic-based pub/sub is now justified.
 
 **MEP (Matching Engine Publisher) — `applications/matching_engine_publisher/`.**
 
@@ -101,8 +101,8 @@ Two topics:
 
 | Topic | PDU IDs | Subscribers |
 |---|---|---|
-| `orders` | 1000 (NOS), 1001 (OCR) | TAP, market data |
-| `execution_reports` | 1002 (ER) | TAP (internal L3 book), market data |
+| `orders` | 1000 (NOS), 1001 (OCR) | OAR, market data |
+| `execution_reports` | 1002 (ER) | OAR (internal L3 book), market data |
 
 Delivery uses `TopicPage` PDUs (id=109) with **page X of Y** pagination (`page_number`, `total_pages` fields). `total_pages` is calculated at the start of each delivery cycle and held fixed for that cycle. During catch-up a subscriber sees "page 3 of 47"; during live delivery it sees "page 1 of 1". Subscriber sends `TopicAck` (id=110) after each page; MEP sends the next page immediately if `page_number < total_pages` (catch-up), or waits for new records (live). `TOPIC_PAGE_SIZE = 16` records per page. Each `TopicRecord.payload` is variable-length (`bytes` type), carrying exactly the raw bytes from the WAL record — no fixed size limit.
 
@@ -114,21 +114,21 @@ MEP WAL truncation is gated on the minimum cursor across all *currently connecte
 
 MEP is a primary/secondary HA pair. Both instances independently follow the sequencer WAL; each maintains its own WAL. Only the leader serves topic subscribers.
 
-**All direct topic subscribers are C++.** Low-latency is the reason any application connects directly to MEP rather than consuming via the enterprise bus. There is therefore no standalone client library, no C API, and no other-language mechanism. Applications needing downstream consumption without low-latency requirements subscribe to the enterprise bus via TAP (Kafka, Pulsar, or equivalent consumers in any language).
+**All direct topic subscribers are C++.** Low-latency is the reason any application connects directly to MEP rather than consuming via the enterprise bus. There is therefore no standalone client library, no C API, and no other-language mechanism. Applications needing downstream consumption without low-latency requirements subscribe to the enterprise bus via OAR (Kafka, Pulsar, or equivalent consumers in any language).
 
 The framework provides two subscriber-side components in `libraries/pubsub_itc_fw/`:
-- `TopicSubscriberChannel` — for applications that are already `ApplicationThread` subclasses (TAP, market data). Delegates into the owning thread's event callbacks.
+- `TopicSubscriberChannel` — for applications that are already `ApplicationThread` subclasses (OAR, market data). Delegates into the owning thread's event callbacks.
 - `TopicSubscriberThread` — a pre-built `ApplicationThread` subclass for external C++ applications that do not want to write their own. Accepts a record callback and a cursor-persistence callback; the caller instantiates it, registers it with a `Reactor`, and calls `reactor.run()`. No subclassing required.
 
-**TAP (Trade Activity Publisher) — `applications/tap/`.**
+**OAR (the order activity recorder) — `applications/order_activity_recorder/`.**
 
-TAP subscribes to **both** MEP topics. It maintains an L3 order book (all live orders tracked individually) and publishes order events to an enterprise bus. TAP does NOT publish ERs to the enterprise bus; it uses ERs internally to know when an order is filled, so it can remove it from the L3 book after the enterprise bus acknowledges receipt of the corresponding order event. This mirrors the behaviour of the equivalent component in the reference system.
+OAR subscribes to **both** MEP topics. It maintains an L3 order book (all live orders tracked individually) and publishes order events to an enterprise bus. OAR does NOT publish ERs to the enterprise bus; it uses ERs internally to know when an order is filled, so it can remove it from the L3 book after the enterprise bus acknowledges receipt of the corresponding order event. This mirrors the behaviour of the equivalent component in the reference system.
 
-The enterprise bus is abstracted behind a `BusPublisher` pure virtual interface. `StubBusPublisher` (used for framework validation) logs and counts. `KafkaBusPublisher` and `PulsarBusPublisher` are concrete implementations compiled in when `USE_KAFKA=ON` or `USE_PULSAR=ON` respectively; the enterprise bus has not been decided. TAP persists its cursor for each topic in a small local file so restarts and failovers are gap-free.
+The enterprise bus is abstracted behind a `BusPublisher` pure virtual interface. `StubBusPublisher` (used for framework validation) logs and counts. `KafkaBusPublisher` and `PulsarBusPublisher` are concrete implementations compiled in when `USE_KAFKA=ON` or `USE_PULSAR=ON` respectively; the enterprise bus has not been decided. OAR persists its cursor for each topic in a small local file so restarts and failovers are gap-free.
 
-TAP is a primary/secondary HA pair with the same arbiter-mediated election as all other component pairs.
+OAR is a primary/secondary HA pair with the same arbiter-mediated election as all other component pairs.
 
-**`TopicPage` uses `list<TopicRecord>`.** The `page_number`/`total_pages` (X of Y) fields bound the delivery semantics at the protocol level — the subscriber always knows exactly how many records are in a page and where it falls in the batch. `list<TopicRecord>` is already supported by the DSL generator; no extension is needed. The `array<MessageType>[N]` DSL extension remains a worthwhile future framework improvement but is not on the critical path for MEP or TAP.
+**`TopicPage` uses `list<TopicRecord>`.** The `page_number`/`total_pages` (X of Y) fields bound the delivery semantics at the protocol level — the subscriber always knows exactly how many records are in a page and where it falls in the batch. `list<TopicRecord>` is already supported by the DSL generator; no extension is needed. The `array<MessageType>[N]` DSL extension remains a worthwhile future framework improvement but is not on the critical path for MEP or OAR.
 
 **New DSL files.**
 
@@ -140,9 +140,9 @@ TAP is a primary/secondary HA pair with the same arbiter-mediated election as al
 
 New external WAL subscriber listener (ports 7030/7031). Handles `WalSubscribeRequest`; streams `WalRecord` to external subscribers; tracks per-subscriber cursor; WAL truncation updated to `min(all_subscriber_cursors, snapshot_anchor)`. `SequencerWal` extracted to a shared `Wal` class reused by MEP.
 
-**New ports:** 7030–7047. See port table in `docs/mep_tap_design.md`.
+**New ports:** 7030–7047. See port table in `docs/pubsub/mep_oar.md`.
 
-**Implementation order:** `topics.dsl` → sequencer slice 10 (including `Wal` extraction) → MEP → TAP.
+**Implementation order:** `topics.dsl` → sequencer slice 10 (including `Wal` extraction) → MEP → OAR.
 
 ---
 
@@ -2225,7 +2225,7 @@ once.
 | The SHM order book | Direction agreed, measurement done (2034 ms to rebuild by replay), nothing built |
 | `design-notes-for-ha.md` section 6 | Still says "Systemd or local supervisors", which contradicts section 12 |
 | A consolidated design document | Andrew's idea, parked deliberately |
-| TAP | Unchanged, still the next pub/sub component |
+| OAR | Unchanged, still the next pub/sub component |
 
 ---
 
