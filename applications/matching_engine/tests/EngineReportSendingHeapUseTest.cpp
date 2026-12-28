@@ -103,6 +103,12 @@ void* operator new[](size_t bytes, std::align_val_t alignment) {
 // return null: GCC accepts an operator new that returns null only if it is declared not to throw, which this project's
 // rules forbid, so running out of memory throws std::bad_alloc from allocate() and ends the test program, which is all
 // a test could do then.
+// Clang requires these four to be declared noexcept, as the standard declares them, and reports their absence as an
+// error; the project's rules forbid noexcept, so that one warning is turned off for these four definitions only.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wmissing-exception-spec"
+#endif
 void* operator new(size_t bytes, const std::nothrow_t& /*tag*/) {
     return allocate(bytes, alignof(std::max_align_t));
 }
@@ -118,6 +124,10 @@ void* operator new(size_t bytes, std::align_val_t alignment, const std::nothrow_
 void* operator new[](size_t bytes, std::align_val_t alignment, const std::nothrow_t& /*tag*/) {
     return allocate(bytes, static_cast<size_t>(alignment));
 }
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 void operator delete(void* memory, const std::nothrow_t& /*tag*/) {
     std::free(memory);
