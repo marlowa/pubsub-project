@@ -98,7 +98,7 @@ With the member's own number in every logon, the figure the binary gateway repor
 a binary session: the sequencer always has the better number. The binary gateway therefore stops
 sending `last_report_delivered`, both in `SessionUnbound` and in its two-second
 `SessionSequenceUpdate`. The FIX gateway goes on sending it, because a FIX member names no number at
-logon. Whether to remove it is decision 2 below.
+logon.
 
 ## Why this cannot have the numbering problem that FIX has
 
@@ -129,16 +129,17 @@ built.
 The second scenario needs `binary_client` to keep and print its highest number and send it at logon;
 the third needs a mode in which `binary_client` sends orders but does not read for a given time.
 
-## Decisions for Andrew
+## Decisions
 
-1. **What the venue does with a number it cannot have sent** (higher than the WAL had when the
-   session bound again). Recommended: send everything since the start of the day, marked as possible
-   repeats, and log a warning. The other choice is to refuse the logon with a new `LogonOutcome`, which
-   tells the member plainly that it is wrong, but leaves it with nothing until its operator acts.
-2. **Whether the binary gateway stops reporting `last_report_delivered`.** Recommended: yes, since the
-   sequencer never uses it for a binary session once the member names its own number, and a figure
-   that is sent but never used is misleading to whoever reads the code. The other choice is to keep it
-   for the Quill log, as a record of how far the gateway thought the member had got.
+Both were decided by Andrew on 28 December 2026.
+
+1. **A number the venue cannot have sent** is answered by sending every report for the session since
+   the start of the day, marked as possible repeats, with a warning in the Quill log, as described
+   above. The logon is not refused, because a refused member would get nothing until its operator
+   acted.
+2. **The binary gateway stops reporting `last_report_delivered`**, in `SessionUnbound` and in
+   `SessionSequenceUpdate`, because the sequencer never uses it for a binary session once the member
+   names its own number.
 
 ## See also
 

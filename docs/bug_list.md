@@ -1528,7 +1528,7 @@ number, which it already does in the PDU header, and a member's Logon carries th
 so that the sequencer sends what came after it. Changing the binary protocol to do so is no concern
 before release 1.0.0. The design is
 [A binary member names the last report it received](availability/a_binary_member_names_the_last_report_it_received.md),
-with two decisions in it for Andrew.
+whose two decisions Andrew made on 28 December 2026.
 
 **Design it with [Resend provenance](availability/resend_provenance.md), added 2026-08-27.** That
 design changes the sequencer's replay contract, and this task will consume the same contract, so
