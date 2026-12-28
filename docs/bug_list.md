@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 396 |
-| Open | 70 (35 defects, 35 tasks) |
-| Closed | 326 |
-| Next id | BUG-0397 |
+| Bugs recorded | 399 |
+| Open | 71 (36 defects, 35 tasks) |
+| Closed | 328 |
+| Next id | BUG-0400 |
 
 ## Open bugs by severity
 
-4 high, 26 medium, 40 low.
+5 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -17,6 +17,7 @@
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
+| [BUG-0399](#bug_0399) | high | defect | Each change of trading phase makes the threads that handle orders wait for the disk, to write the last-state file; an engine waited 4.9 seconds and lost the lead |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -41,8 +42,8 @@
 | [BUG-0374](#bug_0374) | medium | task | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium | task | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
-| [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent |
 | [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
+| [BUG-0398](#bug_0398) | medium | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -2429,72 +2430,6 @@ The scenario must assert what the requirement states, not merely name it: a scen
 the cancel it expects. Then either correct its description and what it asserts, or record why a cancel is right in its
 case.
 
-### BUG-0379: In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent {#bug_0379}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-26 |
-| Recorded | 2026-12-26 |
-| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360. The cause was found on 28 December 2026 in the logs the suite kept of that run |
-| Impact | A member owed more reports than the FIX gateway lets wait for one connection, 65,536, is disconnected part way through them unless it reads them about as fast as the venue sends them. It can log on again and be sent the rest, but a slow member may never get through them all |
-| Description | Scenario 132 has a member owed 100,000 cancel reports log on again while another member trades. The sequencer sends the reports to the FIX gateway as fast as that connection takes them, and the gateway queues them for the member. In one run the member read too slowly, the queue reached its limit, and the gateway closed the member's connection |
-
-**What was seen, 26 December 2026, at 00:00.** The leading sequencer said it had read and sent the undelivered reports
-in about 724 milliseconds, and the trading member's orders were not held up. The returning member, which is the test
-harness itself reading as a FIX client, had received 30,028 of the 100,000 cancel reports when the test's limit of two
-minutes ran out. The FIX gateway's log of the run says, at 23:58:02: "connection from '127.0.0.1:47574' closed: it is not
-reading what is sent to it -- 65536 sends of 15728640 bytes in all are waiting to be written, the most allowed". The
-limit is `connection_waiting_sends_maximum = 65536` in both FIX gateways' configurations. The logs are kept in
-`tmp/ha_test_failures/20261226-000002-scenario-132-long_read_holds_up_no_orders`.
-
-**What is known.**
-
-- Scenario 132 passed in the full suites of 21 December 2026 (twice) and 22 December 2026, and five times on its own on
-  26 December. In those runs the harness read fast enough; in the full suite the machine was busier.
-- Closing a connection whose peer is not reading is what the gateway is designed to do, so that one slow member cannot
-  make it hold memory without limit. Nothing paces the reports sent to a returning member by how fast it reads them.
-
-**What is wanted, decided by Andrew on 28 December 2026.** The reports a member missed while disconnected, and the
-messages it asks to be sent again, are sent to it only as fast as it reads them. Trading itself is not slowed by this:
-the sequencer's thread that sequences orders never reads the WAL, and the WAL reading thread does that work. Three
-things change.
-
-1. **Each member is paced on its own.** The WAL reading thread sends the next batch for a member only when that
-   member's queue in its gateway has room. It works on the requests of several members at once, so that one slow member
-   never delays another member's missed reports or resends. It still never mixes two answers for the same member,
-   because the gateway numbers a member's messages in the order they arrive.
-2. **A member that stops reading is disconnected.** The gateway's present test, 65,536 messages waiting for one
-   connection, is replaced by a test that the member's connection has taken nothing for a set number of seconds, which
-   is a required setting of the gateway. The member can log on again and is sent the rest.
-3. **A member that is slow but still reading carries on**, however long it takes. It costs the venue one connection and
-   a place in the WAL.
-
-The design is [Sending each member its missed reports only as fast as it reads
-them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. A test has a member read slowly while another member logs on
-again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
-every one of its own.
-
-**The first four of the design's five steps are built, 28 December 2026.** The WAL reading thread works on the requests of
-different members in turn, a batch of each, and reads an answer forwards from the WAL as it sends it instead of holding it in
-memory. Two answers for one member are still sent one after the other. The framework's tests cover both, and were seen to fail
-with faults put in the code on purpose. After each batch the sequencer waits until the gateway says that the member's
-connection has taken it (`MemberBatchEnd`, `MemberBatchTaken`). `ha_test.py` scenario 168 shows it: a FIX member that missed 100,000
-reports logs on again and reads nothing, a binary member is sent all 2,000 of its own meanwhile, and the FIX member is sent
-all 100,000 on the same connection once it reads. With the waiting taken out on purpose, the FIX member was sent 17,782 of
-them and its connection closed, which is this bug. Scenarios 22, 23, 40, 69, 70, 131, 132, 134 and 166 pass.
-
-The third step makes a returning member's reports go from the WAL to live without losing or reordering one
-([BUG-0393](#bug_0393) and [BUG-0394](#bug_0394), both closed). Scenario 169 shows that a member that reads nothing and goes on
-trading does not stop its gateway reading the other members.
-
-The fourth step does the same for a member that falls behind while it trades. Its gateway stops passing on live reports before the
-framework's limit is reached, and has the rest sent from the WAL. In scenarios 172 to 175 a member reads nothing while it places
-100,000 orders, and is sent every report on the same connection. With the gateway's limit taken out on purpose, the member's
-connection was closed at 65,536 waiting messages.
-
-**What remains.** A member that has stopped reading altogether is not yet disconnected by the time it has taken nothing (step 5).
-
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 
 | | |
@@ -2518,6 +2453,22 @@ in 0.6 seconds. With buffers of 64 MiB it did not stop at all.
 as sends to a connection that has gone are reported (`sends_to_gone_connections_`), with Debug for each one. A Warning
 is kept for a connection that stays stopped for longer than some limit, which is what would mean a stuck application.
 A test that keeps a connection's buffer filling and checks how many lines are logged.
+
+### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| How | Reading the code for [BUG-0397](#bug_0397). It has not been reproduced |
+| Impact | A FIX member that asks for messages again, from before a change of sequencer leader, may be sent reports on numbers one or a few away from the ones they had |
+| Description | A resend finds its reports by counting the member's reports back from the last one its gateway sent, and expects one report in the WAL for each number that held one. A report the old leader wrote to the WAL and died before forwarding has no number. The new leader writes it to the WAL again, and forwards that copy. The WAL then holds two records for one number, and the count for any report before them is one too many |
+
+**What is to be done.** First show it with a test: a leader that stops between writing a report and forwarding it, and then a
+member that asks for all its messages again. If it is so, the count must pass over a record that was never forwarded. One way is
+for the gateway to remember, for each run of numbers that held reports, the WAL sequence number of the first report in it, so that the
+request names a record and nothing has to be counted across a change of leader.
 
 ### BUG-0383: No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs {#bug_0383}
 
@@ -2659,7 +2610,124 @@ arrives in the new message. Andrew confirmed the severity as high on the same da
 **Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
 possible repeat.
 
+### BUG-0399: Each change of trading phase makes the threads that handle orders wait for the disk, to write the last-state file; an engine waited 4.9 seconds and lost the lead {#bug_0399}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| How | A run of `ha_test.py` scenario 176 in which the trading day never opened, a minute after a build on the same disk |
+| Impact | When the disk is slow at a change of phase, such as the open, a leading matching engine or sequencer can stop for longer than its lease and lose the lead. Where no other instance can take over, trading does not start. A gateway stops serving its members for as long as its own write takes |
+| Description | Each component keeps a small file saying the last trading phase it has seen, so that one started again after the end of the day knows to stop. It writes the file at every change of phase, on the thread that handles orders and renews the lease, and flushes the file and then its directory to the disk before going on |
+
+**What happened, 28 December 2026.** The engine logged that it had applied the start of the trading day at 21:50:41.082. Its next line, at
+21:50:45.935, says that its lease had run out and that the thread had not ticked for 4,872 milliseconds. The times on its last-state file
+show where it was: the file was written at 21:50:41.081 and renamed into place at 21:50:44.366, after the flush, so flushing the
+file took 3.3 seconds, and flushing the directory took the rest. The sequencer's file took 0.7 seconds to flush in the same run, and
+the FIX gateway's 1.9. The disk was still writing what a build had left. The sequencer judged the engine to have stopped working,
+the scenario runs no second engine, and the day did not open within the minute the test allows. The Quill logs are kept in
+`tmp/ha_test_failures/20261228-215140-scenario-176-engine-held-up`.
+
+**Where.** `LastStateFile::record`, called by `MatchingEngineThread`, `SequencerThread`, `FixOrderGatewayThread`,
+`BinaryOrderGatewayThread` and `MatchingEnginePublisherThread` when they learn of a new phase.
+
+**What is wanted.** The file is written by another thread. `BackgroundRecorder` already does this for lease promises and for the
+arbiter's statements ([BUG-0142](#bug_0142)). Only the end-of-day end has to be on the disk before the component stops, and by then it
+handles no orders, so it can wait there. A scenario makes the write slow at a change of phase, and checks that no lease runs out.
+
+**Principle.** Breaks F4: no order-handling thread waits for the disk.
+
 ## Closed
+
+### BUG-0397: A FIX member that asks for messages again while it has reports still to come is sent the wrong reports on the numbers it asked for, and never the right ones {#bug_0397}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| Fixed | 2026-12-28 -- the gateway names the last report it has sent the member (`SessionReplayRequest`, `numbered_through`), and the sequencer counts back from that one. Scenario 176, which failed before the change, checks it |
+| How | Scenario 176, written for [BUG-0379](#bug_0379). The member was to be sent 100,000 acceptances, and was sent those of 50,177 different orders, most of them twice |
+| Impact | The member is sent its newest reports in place of the ones it asked for, under the right numbers, so neither side notices. It never receives the ones it asked for, and receives the newest twice. It happens to a member that logs on again, finds messages missing and asks for them while the venue has yet to send it the reports produced while it was away, or that asks while its orders are being answered |
+| Description | A member asks for messages by their FIX numbers, which only its gateway knows. The gateway works out how many of its reports went out after the range asked for, and the sequencer counts that many back from the member's newest report in the WAL. The WAL can hold newer reports that the gateway has not sent yet, and so have no number. They were counted too, so the reports found were later ones than those asked for |
+
+**What happened.** The member had been sent 50,177 of its 100,000 acceptances when it was disconnected for reading nothing. It logged on
+again and asked for messages 2 to 50,180. The gateway asked for 50,177 reports and for none to be passed over, because no
+report had a higher number. The sequencer sent the newest 50,177 of the 100,000. The venue then sent the 49,823 reports the member had
+yet to be sent, which it now had twice.
+
+**Principle.** Breaks R-0005 and V8: the member is not sent every report, and is sent some twice with the wrong numbers.
+
+### BUG-0379: In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent {#bug_0379}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| Fixed | 2026-12-28 -- each member is sent its missed reports, its resends, and its live reports when it falls behind, only as fast as its connection takes them, and a member whose connection takes nothing for `[members] taking_nothing_disconnect_seconds`, 30 in the shipped files, is disconnected. Scenarios 168 to 176 check it, and each was seen to fail with a fault put in the code on purpose |
+| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360. The cause was found on 28 December 2026 in the logs the suite kept of that run |
+| Impact | A member owed more reports than the FIX gateway lets wait for one connection, 65,536, is disconnected part way through them unless it reads them about as fast as the venue sends them. It can log on again and be sent the rest, but a slow member may never get through them all |
+| Description | Scenario 132 has a member owed 100,000 cancel reports log on again while another member trades. The sequencer sends the reports to the FIX gateway as fast as that connection takes them, and the gateway queues them for the member. In one run the member read too slowly, the queue reached its limit, and the gateway closed the member's connection |
+
+**What was seen, 26 December 2026, at 00:00.** The leading sequencer said it had read and sent the undelivered reports
+in about 724 milliseconds, and the trading member's orders were not held up. The returning member, which is the test
+harness itself reading as a FIX client, had received 30,028 of the 100,000 cancel reports when the test's limit of two
+minutes ran out. The FIX gateway's log of the run says, at 23:58:02: "connection from '127.0.0.1:47574' closed: it is not
+reading what is sent to it -- 65536 sends of 15728640 bytes in all are waiting to be written, the most allowed". The
+limit is `connection_waiting_sends_maximum = 65536` in both FIX gateways' configurations. The logs are kept in
+`tmp/ha_test_failures/20261226-000002-scenario-132-long_read_holds_up_no_orders`.
+
+**What is known.**
+
+- Scenario 132 passed in the full suites of 21 December 2026 (twice) and 22 December 2026, and five times on its own on
+  26 December. In those runs the harness read fast enough; in the full suite the machine was busier.
+- Closing a connection whose peer is not reading is what the gateway is designed to do, so that one slow member cannot
+  make it hold memory without limit. Nothing paces the reports sent to a returning member by how fast it reads them.
+
+**What is wanted, decided by Andrew on 28 December 2026.** The reports a member missed while disconnected, and the
+messages it asks to be sent again, are sent to it only as fast as it reads them. Trading itself is not slowed by this:
+the sequencer's thread that sequences orders never reads the WAL, and the WAL reading thread does that work. Three
+things change.
+
+1. **Each member is paced on its own.** The WAL reading thread sends the next batch for a member only when that
+   member's queue in its gateway has room. It works on the requests of several members at once, so that one slow member
+   never delays another member's missed reports or resends. It still never mixes two answers for the same member,
+   because the gateway numbers a member's messages in the order they arrive.
+2. **A member that stops reading is disconnected.** The gateway's present test, 65,536 messages waiting for one
+   connection, is replaced by a test that the member's connection has taken nothing for a set number of seconds, which
+   is a required setting of the gateway. The member can log on again and is sent the rest.
+3. **A member that is slow but still reading carries on**, however long it takes. It costs the venue one connection and
+   a place in the WAL.
+
+The design is [Sending each member its missed reports only as fast as it reads
+them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. A test has a member read slowly while another member logs on
+again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
+every one of its own.
+
+**How it is fixed.** The WAL reading thread works on the requests of
+different members in turn, a batch of each, and reads an answer forwards from the WAL as it sends it instead of holding it in
+memory. Two answers for one member are still sent one after the other. The framework's tests cover both, and were seen to fail
+with faults put in the code on purpose. After each batch the sequencer waits until the gateway says that the member's
+connection has taken it (`MemberBatchEnd`, `MemberBatchTaken`). `ha_test.py` scenario 168 shows it: a FIX member that missed 100,000
+reports logs on again and reads nothing, a binary member is sent all 2,000 of its own meanwhile, and the FIX member is sent
+all 100,000 on the same connection once it reads. With the waiting taken out on purpose, the FIX member was sent 17,782 of
+them and its connection closed, which is this bug. Scenarios 22, 23, 40, 69, 70, 131, 132, 134 and 166 pass.
+
+The third step makes a returning member's reports go from the WAL to live without losing or reordering one
+([BUG-0393](#bug_0393) and [BUG-0394](#bug_0394), both closed). Scenario 169 shows that a member that reads nothing and goes on
+trading does not stop its gateway reading the other members.
+
+The fourth step does the same for a member that falls behind while it trades. Its gateway stops passing on live reports before the
+framework's limit is reached, and has the rest sent from the WAL. In scenarios 172 to 175 a member reads nothing while it places
+100,000 orders, and is sent every report on the same connection. With the gateway's limit taken out on purpose, the member's
+connection was closed at 65,536 waiting messages.
+
+A member that has stopped reading altogether is disconnected. The framework looks, twice a second, at the bytes the member's
+machine has not acknowledged, and closes a connection that has taken nothing for the time configured while more waits for it. In
+scenario 176 a member reads nothing while it places 100,000 orders, is disconnected for it, logs on again, and is sent every
+report once. A framework test shows that a peer that takes a little at a time is never closed for being slow.
 
 ### BUG-0396: A member whose gateway asks again for its reports, while an earlier request is still being answered, can lose some and be sent others twice {#bug_0396}
 

@@ -8,6 +8,9 @@
 #include <tuple>
 #include <utility> // for std::move
 
+#include <linux/sockios.h>
+#include <sys/ioctl.h>
+
 #include <pubsub_itc_fw/IdleTimeoutFlag.hpp>
 #include <pubsub_itc_fw/PduFramer.hpp>
 #include <pubsub_itc_fw/WaitingSendQueue.hpp>
@@ -45,6 +48,20 @@ int InboundConnection::get_fd() const {
 std::tuple<bool, std::string, bool> InboundConnection::handle_read() {
     last_activity_time_ = std::chrono::steady_clock::now();
     return handler_->on_data_ready();
+}
+
+std::chrono::steady_clock::duration InboundConnection::peer_has_taken_nothing_for(std::chrono::steady_clock::time_point now) {
+    int unacknowledged_bytes = 0;
+    // A socket that cannot be asked has failed, and the reactor is told of that through epoll.
+    if (!has_sends_to_write() || ::ioctl(get_fd(), SIOCOUTQ, &unacknowledged_bytes) == -1) {
+        unacknowledged_bytes_.reset();
+        return std::chrono::steady_clock::duration::zero();
+    }
+    if (unacknowledged_bytes_ != unacknowledged_bytes) {
+        unacknowledged_bytes_ = unacknowledged_bytes;
+        unacknowledged_bytes_same_since_ = now;
+    }
+    return now - unacknowledged_bytes_same_since_;
 }
 
 PduFramer::GatheredOutcome InboundConnection::write_gathered(const WaitingSend* sends, size_t count) {

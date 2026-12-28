@@ -1,8 +1,8 @@
 # Sending each member its missed reports only as fast as it reads them {#pacing_each_members_reports}
 
-**Status: a design agreed by Andrew on 28 December 2026. Steps 1 to 4 of section 10 are built; step 5 is not.** It answers
+**Status: agreed by Andrew on 28 December 2026, and built.** It answers
 [BUG-0379](../bug_list.md#bug_0379), and also [BUG-0393](../bug_list.md#bug_0393) and
-[BUG-0394](../bug_list.md#bug_0394). Sections 4 to 7 are in the code. Section 8 is not.
+[BUG-0394](../bug_list.md#bug_0394).
 
 A member that logs on again is sent the execution reports it missed. A member that asks for a resend is sent earlier
 messages again. This document says how the venue sends each member those messages only as fast as that member reads
@@ -24,10 +24,8 @@ On 28 December 2026:
 
 The WAL reading thread, in the leading sequencer, reads a member's missed reports from the WAL and sends them as fast as
 the member's connection takes them, as sections 4 and 5 describe, and goes back to live as section 6 describes. A member
-that falls behind while trading is moved to the WAL in the same way, as section 7 describes. One thing is still to be done.
-
-- **A member that has stopped reading altogether is never disconnected for it.** It costs the venue one connection for as
-  long as it stays (BUG-0379).
+that falls behind while trading is moved to the WAL in the same way, as section 7 describes. A member that has stopped reading altogether is disconnected, as
+section 8 describes.
 
 ## 3. The idea
 
@@ -170,8 +168,13 @@ sent when it logs on again, as now.
 
 ## 8. A member that stops reading
 
-A connection that has data waiting, and has taken nothing for `member_not_reading_disconnect_seconds`, is closed, with
-a line in the Quill log and a test event. This is a required setting of each gateway.
+A member's connection that has data waiting, and has taken nothing for `[members] taking_nothing_disconnect_seconds`, is closed. This
+is a required setting of each order gateway, 30 in the shipped files. A Warning in the gateway's Quill log says why, and so does the
+reason in the test event `ConnectionChanged`. The member can log on again and is sent the rest.
+
+The framework does it, for any listener whose application sets `ReactorConfiguration::peer_taking_nothing_maximum`. It leaves alone
+the listeners that are exempt from the idle timeout, whose peers are the venue's own components. The drop copy gateway does not set it:
+it holds only about a page of reports for a slow client.
 
 **"Taken nothing" is measured from the operating system's count of the bytes the member's machine has not yet
 acknowledged** (`SIOCOUTQ`), looked at on the reactor's regular check, and only for connections with data waiting. It
@@ -206,7 +209,7 @@ Each step leaves the venue working, and passes the developer loop on its own.
 | 2 | `MemberBatchEnd` and `MemberBatchTaken`, in both gateways | A new scenario: one member logs on again and reads slowly, and a second logs on again meanwhile. The second is sent all its missed reports without waiting for the first, and the first is sent every one of its own |
 | 3 | Live and from the WAL (section 6), and asking a new leader to carry on | Scenario 170: the leader is killed while a member is part way through, and the member is sent every report in order, and a second time only if marked as a possible repeat. Scenario 171: 40,000 reports are produced for a member during its last round, more than there is room to hold, and none is lost. Scenario 169: a member that reads nothing places 40,000 orders, and another member of the same gateway goes on trading. Each was seen to fail with a fault put in the code on purpose |
 | 4 | A live member that falls behind (section 7) | In each scenario a member stays connected and reads nothing while it places 100,000 orders, and is sent every report without being disconnected. Scenario 172: a FIX member. Scenario 173: a binary member. Scenario 174: a FIX member that has asked for 40,000 messages again. Scenario 175: the leading sequencer is killed after the member fell behind, and before it reads. Each was seen to fail with a fault put in the code on purpose |
-| 5 | The test for a member that has stopped reading (section 8) | A framework test with a peer that reads a little at a time and is kept, and one that reads nothing and is closed. A new scenario for a member that stops, is disconnected, logs on again and is sent the rest |
+| 5 | The test for a member that has stopped reading (section 8) | Framework tests: a peer that takes a little at a time is kept, and is closed once it takes nothing; one for which nothing waits is kept, and so is one of the venue's own components. Scenario 176: a FIX member stops reading while it places 100,000 orders, is disconnected, logs on again and is sent every report once. Each was seen to fail with a fault put in the code on purpose |
 
 Every new scenario is made to fail on purpose before it is trusted. The time an order takes is measured before and after
 steps 3 and 4, three runs each, because those two touch the ordinary path.

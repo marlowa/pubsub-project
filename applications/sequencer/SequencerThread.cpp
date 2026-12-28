@@ -4152,6 +4152,12 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     request.request_id = view.request_id;
     request.max_records = max_records;
     request.after = from_seq_no;
+    // Counting back starts at the last report the member's gateway has given a number, not at the newest in the WAL
+    // (docs/bug_list.md, BUG-0397).
+    request.through = view.numbered_through;
+    if (const std::optional<MemberSessions::Undelivered> undelivered = sessions_.undelivered(identity); request.through == 0 && undelivered.has_value()) {
+        request.through = undelivered->after;
+    }
     request.started_ns = config_.wall_clock->now_ns();
 
     // The session's execution reports after from_seq_no, the newest max_records + skip_most_recent of them less the

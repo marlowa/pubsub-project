@@ -241,6 +241,10 @@ most_connected = ${fix_order_gateway_a_members_most_connected}
 # [reactor] connection_waiting_bytes_maximum. At most half of connection_waiting_sends_maximum, at which the connection is closed.
 reports_waiting_maximum = 32768
 
+# How many seconds a member's connection may take nothing, while more waits to be sent to it, before it is closed. A member that is
+# slow but still reading is never closed for it. One that is closed can log on again, and is sent the rest.
+taking_nothing_disconnect_seconds = 30
+
 [end_of_day]
 # The file of this instance's last trading state, which outlives the day. It is read first at start-up: a
 # gateway that finds the end-of-day end of its own day in it has nothing to do, and exits at once for the

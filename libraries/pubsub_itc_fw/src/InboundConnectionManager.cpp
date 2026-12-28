@@ -349,10 +349,11 @@ void InboundConnectionManager::teardown_connection(ConnectionID id, const std::s
 void InboundConnectionManager::check_for_inactive_connections() {
     const auto now = std::chrono::steady_clock::now();
 
-    // Phase 1: identify connections that have exceeded the idle timeout.
+    // Phase 1: identify connections that have exceeded the idle timeout, and those whose peers have stopped reading.
     // Collect into a vector first to avoid iterator invalidation when
     // teardown_connection() modifies connections_.
     std::vector<ConnectionID> idle_connections;
+    std::vector<ConnectionID> connections_taking_nothing;
     for (const auto& [id, connection] : connections_) {
         if (connection->idle_timeout_exempt()) {
             continue;
@@ -360,6 +361,8 @@ void InboundConnectionManager::check_for_inactive_connections() {
         const auto elapsed = now - connection->last_activity_time();
         if (elapsed > config_.socket_maximum_inactivity_interval_) {
             idle_connections.push_back(id);
+        } else if (config_.peer_taking_nothing_maximum.count() > 0 && connection->peer_has_taken_nothing_for(now) >= config_.peer_taking_nothing_maximum) {
+            connections_taking_nothing.push_back(id);
         }
     }
 
@@ -373,6 +376,18 @@ void InboundConnectionManager::check_for_inactive_connections() {
                                                std::chrono::duration_cast<std::chrono::seconds>(config_.socket_maximum_inactivity_interval_).count());
 
         PUBSUB_LOG(logger_, FwLogLevel::Info, "InboundConnectionManager::check_for_inactive_connections: {}", reason);
+
+        teardown_connection(id, reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+    }
+    for (const ConnectionID& id : connections_taking_nothing) {
+        auto it = connections_.find(id);
+        if (it == connections_.end()) {
+            continue;
+        }
+        const std::string reason = fmt::format("connection from '{}' closed: it has taken nothing sent to it for {} ms, and more is waiting to be sent",
+                                               it->second->peer_description(), config_.peer_taking_nothing_maximum.count());
+
+        PUBSUB_LOG(logger_, FwLogLevel::Warning, "InboundConnectionManager::check_for_inactive_connections: {}", reason);
 
         teardown_connection(id, reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
     }

@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -204,6 +205,16 @@ class InboundConnection {
      */
     [[nodiscard]] PduFramer::GatheredOutcome write_gathered(const WaitingSend* sends, size_t count);
 
+    /**
+     * @brief How long this connection's peer has taken nothing while there was more to write to it, at @p now; zero when
+     *        there is nothing to write.
+     *
+     * To be called at regular intervals: it compares the operating system's count of the bytes the peer's machine has not
+     * acknowledged with the count at the last call. Any difference means that the peer has taken something, because bytes
+     * were acknowledged, or were given room to be written.
+     */
+    [[nodiscard]] std::chrono::steady_clock::duration peer_has_taken_nothing_for(std::chrono::steady_clock::time_point now);
+
     /// Whether a message is part written.
     [[nodiscard]] bool has_pending_send() const {
         return handler_ != nullptr && handler_->has_pending_send();
@@ -246,6 +257,10 @@ class InboundConnection {
     GatheredSends gathered_sends_;
     bool writable_notification_wanted_{false};
     ThreadID writable_notification_thread_id_{};
+    // The bytes the peer's machine had not acknowledged at the last look, and since when they have been the same. Without a
+    // value while there is nothing to write.
+    std::optional<int> unacknowledged_bytes_;
+    std::chrono::steady_clock::time_point unacknowledged_bytes_same_since_;
 };
 
 } // namespaces

@@ -262,6 +262,14 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
     }
     config.members_reports_waiting_maximum = reports_waiting;
 
+    int64_t taking_nothing_seconds = 0;
+    toml.get_required_except("members.taking_nothing_disconnect_seconds", taking_nothing_seconds);
+    if (taking_nothing_seconds < 1) {
+        throw pubsub_itc_fw::ConfigurationException(
+            fmt::format("BinaryOrderGatewayConfigurationLoader: members.taking_nothing_disconnect_seconds must be at least 1, got {}", taking_nothing_seconds));
+    }
+    config.members_taking_nothing_disconnect = std::chrono::seconds{taking_nothing_seconds};
+
     toml.get_required_except("order_limits.max_symbol_length", config.max_symbol_length);
     toml.get_required_except("order_limits.max_order_qty_length", config.max_order_qty_length);
     if (config.max_symbol_length < 1 || static_cast<size_t>(config.max_symbol_length) > fix_order_limits::max_symbol_length) {

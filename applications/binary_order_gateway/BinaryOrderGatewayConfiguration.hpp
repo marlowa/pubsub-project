@@ -255,6 +255,10 @@ struct BinaryOrderGatewayConfiguration {
     /// `[members] reports_waiting_maximum`.
     int64_t members_reports_waiting_maximum{32'768};
 
+    /// How long a member's connection may take nothing, while more waits to be sent to it, before it is closed
+    /// (docs/availability/pacing_each_members_reports.md, section 8). From the required `[members] taking_nothing_disconnect_seconds`.
+    std::chrono::seconds members_taking_nothing_disconnect{30};
+
     // The most messages from one member's connection that may wait in this gateway's queue; while that many wait, the
     // reactor does not read the connection (docs/framework/bounding_messages_waiting.md).
     size_t members_messages_waiting_each{64};

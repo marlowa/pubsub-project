@@ -8,16 +8,16 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 70 open entries, and each is judged below. The figures:
+There are 71 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 3: BUG-0119, BUG-0363, BUG-0392; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 4: BUG-0119, BUG-0363, BUG-0392, BUG-0399; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
-| Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0379, pacing each member's missed reports |
+| Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 9 |
-| Investigation | 16 |
+| Investigation | 17 |
 | Test or tool | 20 |
 | Defect that breaks no principle | 13: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
 
@@ -204,7 +204,7 @@ Four entries.
 | [BUG-0291](bug_list.md#bug_0291): while the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 | [BUG-0354](bug_list.md#bug_0354): looking in the WAL for the report answering a command sent again can read past the last committed record, on the sequencer's thread | **Defect that breaks no principle** | Found by reading the code; the case is a command sent again soon after a restart or a change of leader, with no report yet | Stop the loop at the last record it may read, with a test that counts the reads |
 | [BUG-0366](bug_list.md#bug_0366): three texts justify a store's size with 34,000 orders a second and with reasoning that no longer matches how the stores are emptied | **Investigation** | The venue now reaches about 115,000 orders a second; since BUG-0256 a full store of kept reports discards forwarded ones first, and since BUG-0251 a gateway stops reading at 16,384 unanswered commands | Work each size out again from what now bounds the store, and correct the texts |
-| [BUG-0379](bug_list.md#bug_0379): the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent | **Decided, and waiting to be built** | Scenario 132, 26 December 2026, in the logs the suite kept: the gateway's limit of 65,536 messages waiting for one connection was reached | Decided 28 December 2026: pace each member on its own; disconnect a member that reads nothing for a set time; let a slow reader carry on. The design is agreed, and four of its five steps are built |
+| [BUG-0398](bug_list.md#bug_0398): after a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again | **Investigation** | Found by reading the code on 28 December 2026, and not reproduced | A test that stops a leader between writing a report and forwarding it, and then has the member ask for its messages again |
 
 
 ## 5. The gateways and what a member sees
@@ -239,6 +239,7 @@ Sixteen entries.
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
 | [BUG-0361](bug_list.md#bug_0361): no one has checked that each of the framework library's tests fails when the code it tests is broken | **Test or tool** | BUG-0360 was found in a test that passes whether or not the property its name states holds | Batch 1, the reactor, timers, deadline tables, queues and allocators, was finished on 26 December 2026: 208 faults, and a test for each gap found. Left: the rest of the framework's tests, in batches of the same kind |
 | [BUG-0363](bug_list.md#bug_0363): every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads | **Breach** of F5 | `heap_allocation_count.py` on 22 and 23 December 2026: 240 to 481 calls a minute on each reactor thread, through `on_housekeeping_tick` | Find the step that allocates, make it reuse storage, and add the reactor threads to the check's expectations |
+| [BUG-0399](bug_list.md#bug_0399): each change of trading phase makes the threads that handle orders wait for the disk, to write the last-state file; an engine waited 4.9 seconds and lost the lead | **Breach** of F4 | Scenario 176, 28 December 2026: the last-state file's own times show 3.3 seconds in one flush, and the engine's Quill log a lease run out after 4,872 ms without a tick | Write the file on another thread, as lease promises are |
 | [BUG-0364](bug_list.md#bug_0364): the reactor writes a Warning each time a thread reports bytes used on a connection that has just closed | **Defect that breaks no principle** | FIX gateway a's log of the soak of 23 December 2026: 435 of its 446 Warnings | Count it, and log at Debug or once a housekeeping tick, as sends to a gone connection are |
 | [BUG-0381](bug_list.md#bug_0381): each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second | **Defect that breaks no principle** | A test of BUG-0361 batch 1a with six busy connections: 23,632 Warnings in 0.6 seconds | Count the stops and starts, and report them once a housekeeping tick, as sends to a gone connection are; keep a Warning for a connection that stays stopped |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |

@@ -617,6 +617,12 @@ message SessionReplayRequest (id=123, version=1)
     # The gateway can always compute it: the reports above the range being replayed are recent
     # ones, so they are covered by what it knows of the session's numbering.
     i32    skip_most_recent        # reports to skip, counting back from the newest; 0 for the tail
+    # The WAL sequence number of the last report the gateway has sent the member, which is where the counting back starts. The WAL
+    # can hold newer reports for the member that have no FIX number yet, because it is behind, or because they are on their way to
+    # the gateway. Counted, they would move every report of the answer onto the wrong number (docs/bug_list.md, BUG-0397). Zero
+    # when the gateway has sent the member none since it logged on: the sequencer then uses the figure the member's last gateway
+    # reported, which came with the numbers that held a report.
+    i64    numbered_through
 end
 
 # ------------------------------------------------------------

@@ -238,6 +238,11 @@ the application thread is told the connection was lost. For an outbound connecti
 scheduled, as for any other loss. The queue takes no memory until a send first has to wait, and
 returns it when it empties.
 
+An application can also have an accepted connection closed once its peer has taken nothing for a set time while more waits to be
+written to it (`peer_taking_nothing_maximum`; zero, the default, means never). The reactor looks every `inactivity_check_interval_`
+at the operating system's count of the bytes the peer's machine has not acknowledged, so a peer that is slow but still takes
+something is never closed for it. Listeners registered with `BypassIdleTimeout` are left alone.
+
 An application thread can ask to be told when a connection can take another send
 (`request_writable_notification`). It is told only once the connection has nothing left to write:
 at once if the connection is idle, and otherwise when the send in progress and every send waiting

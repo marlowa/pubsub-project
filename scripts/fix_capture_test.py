@@ -329,6 +329,7 @@ def _write_gateway_toml(path: Path, fix_port: int, er_port: int,
         f'[members]\n'
         f'most_connected = 64\n'
         f'reports_waiting_maximum = 32768\n'
+        f'taking_nothing_disconnect_seconds = 30\n'
         f'\n'
         + end_of_day_section(path.parent, "fix_order_gateway")
     )

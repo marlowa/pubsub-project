@@ -275,6 +275,17 @@ struct ReactorConfiguration {
     size_t connection_waiting_bytes_maximum{32 * 1024 * 1024};
 
     /**
+     * @brief How long the peer of an accepted connection may take nothing while more waits to be written to it, before the
+     * connection is closed and its application told it was lost. Zero means that no connection is closed for this.
+     *
+     * A peer that is slow but still takes something is never closed by this, however slow it is. "Taken" is judged from the
+     * operating system's count of the bytes the peer's machine has not acknowledged. It is looked at once every
+     * inactivity_check_interval_, and only for connections with something waiting. A listener registered with
+     * IdleTimeoutFlag::BypassIdleTimeout is left alone, because its peers are the application's own processes.
+     */
+    std::chrono::milliseconds peer_taking_nothing_maximum{0};
+
+    /**
      * @brief Queue configuration for the reactor's internal command queue.
      *
      * ApplicationThreads enqueue ReactorControlCommands here. The defaults

@@ -75,6 +75,12 @@ covered numbers within it. Those above the range are recent, so they are always 
 range in the middle of a session's history therefore gets the reports that were sent on those
 numbers, not the most recent ones; neither side needs to know the other's numbering.
 
+The counting starts at the last report the gateway has sent the member, which the request names by its WAL sequence number
+(`numbered_through`), and not at the newest report in the WAL. The WAL can hold newer reports for the member that have no FIX number
+yet: those of a member that has logged on again and has yet to be sent what it missed, of one that has fallen behind, and those on their
+way to the gateway. A gateway that has sent the member nothing since it logged on names none, and the sequencer uses the figure the
+member's last gateway reported in the same message as the numbers that held a report. Scenario 176 checks it.
+
 ### Which sequencer answers
 
 The gateway does not know which sequencer leads, so it sends the request to both. **Only the leading

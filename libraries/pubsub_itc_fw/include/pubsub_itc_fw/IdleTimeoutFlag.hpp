@@ -20,7 +20,8 @@ namespace pubsub_itc_fw {
  * UseIdleTimeout is the normal setting: the reactor disconnects connections
  * that produce no traffic within the configured inactivity window.
  * BypassIdleTimeout is for long-lived framework-internal links that do not
- * exchange heartbeats and must never be torn down by the timeout.
+ * exchange heartbeats and must never be torn down by the timeout. Nor are they closed
+ * for taking nothing sent to them (ReactorConfiguration::peer_taking_nothing_maximum).
  */
 class IdleTimeoutFlag {
   public:

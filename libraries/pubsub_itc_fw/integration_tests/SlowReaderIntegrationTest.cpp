@@ -39,6 +39,13 @@
 #include <utility>
 #include <vector>
 
+#include <arpa/inet.h> // IWYU pragma: keep
+#include <asm-generic/socket.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
+
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -46,7 +53,9 @@
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/IdleTimeoutFlag.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
@@ -433,6 +442,41 @@ class Receiver : public ApplicationThread {
 const ReadingPlan stops_for_good{1, std::chrono::milliseconds{600'000}, std::chrono::milliseconds{0}};
 const ReadingPlan keeps_reading{};
 
+// A peer that takes bytes from its connection only when the test asks it to, and as many as the test asks for.
+class BytePeer {
+  public:
+    ~BytePeer() {
+        ::close(fd_);
+    }
+    BytePeer(const BytePeer&) = delete;
+    BytePeer& operator=(const BytePeer&) = delete;
+
+    explicit BytePeer(uint16_t port) : fd_(::socket(AF_INET, SOCK_STREAM, 0)), buffer_(read_size) {
+        // Before connecting, so that the sender is never offered more room than this.
+        const int receive_buffer = 256 * 1024;
+        ::setsockopt(fd_, SOL_SOCKET, SO_RCVBUF, &receive_buffer, sizeof(receive_buffer));
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(port);
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        connected_ = ::connect(fd_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0;
+    }
+    [[nodiscard]] bool connected() const {
+        return connected_;
+    }
+    /// Takes up to read_size bytes, without waiting for any, and returns how many there were.
+    size_t read_some() {
+        const ssize_t taken = ::recv(fd_, buffer_.data(), buffer_.size(), MSG_DONTWAIT);
+        return taken > 0 ? static_cast<size_t>(taken) : 0;
+    }
+
+  private:
+    static constexpr size_t read_size = 128U * 1024U;
+    int fd_;
+    std::vector<uint8_t> buffer_;
+    bool connected_{false};
+};
+
 } // un-named namespace
 
 class SlowReaderIntegrationTest : public ::testing::Test {
@@ -525,6 +569,20 @@ class SlowReaderIntegrationTest : public ::testing::Test {
         sender_ = &new_thread<RoundRobinSender>(sender_reactor, plans.size(), count, rounds_per_ms, true);
         start(sender_reactor);
         ASSERT_TRUE(wait_for([&]() { return sender_->connections_established.load() == static_cast<int>(plans.size()); }));
+    }
+
+    // One sender listening for a peer that is not one of these tests' receivers, which sends it `count` PDUs of about a
+    // kilobyte each. Returns the port to connect to.
+    uint16_t make_sender_for_a_byte_peer(int count, std::chrono::milliseconds taking_nothing_maximum, IdleTimeoutFlag idle_timeout) {
+        static const ServiceRegistry empty_registry;
+        ReactorConfiguration config = make_reactor_config();
+        config.peer_taking_nothing_maximum = taking_nothing_maximum;
+        Reactor& reactor = new_reactor(empty_registry, config);
+        reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", any_os_assigned_port}, ThreadID{1},
+                                          ProtocolType{ProtocolType::FrameworkPdu}, 0, idle_timeout);
+        sender_ = &new_thread<RoundRobinSender>(reactor, 1, count, 100, false, 1000);
+        start(reactor);
+        return wait_for([&]() { return reactor.is_initialized(); }) ? reactor.get_inbound_listener_port(0) : uint16_t{0};
     }
 
     std::unique_ptr<LoggerWithSink> logger_;
@@ -665,6 +723,52 @@ TEST_F(SlowReaderIntegrationTest, ASenderPacedByWritableNotificationsWaitsForARe
     ASSERT_TRUE(wait_for([&]() { return receiver.count() == static_cast<size_t>(count); }, 30'000))
         << "after reading again, the receiver received " << receiver.count() << " of " << count << " PDUs";
     EXPECT_TRUE(exactly_once_in_order(receiver.received(), count));
+}
+
+// A peer that takes a little at a time is kept, however long it goes on, although something always waits for it; once it
+// takes nothing at all for the time allowed, its connection is closed.
+TEST_F(SlowReaderIntegrationTest, APeerIsClosedForTakingNothingAndNotForBeingSlow) {
+    constexpr int count = 20'000;
+    constexpr std::chrono::milliseconds allowed{1500};
+    const uint16_t port = make_sender_for_a_byte_peer(count, allowed, IdleTimeoutFlag{IdleTimeoutFlag::UseIdleTimeout});
+    BytePeer peer(port);
+    ASSERT_TRUE(peer.connected());
+    ASSERT_TRUE(wait_for([&]() { return sender_->all_sent.load(); }));
+
+    size_t taken = 0;
+    const auto slow_until = std::chrono::steady_clock::now() + (3 * allowed);
+    while (std::chrono::steady_clock::now() < slow_until) {
+        taken += peer.read_some();
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+    }
+    EXPECT_EQ(sender_->connections_lost.load(), 0) << "the connection was closed although its peer was still reading";
+    ASSERT_GT(taken, 0U);
+    ASSERT_LT(taken, static_cast<size_t>(count) * 1000 / 2) << "too much was taken for something to have waited throughout, so this shows nothing";
+
+    const auto stopped_at = std::chrono::steady_clock::now();
+    ASSERT_TRUE(wait_for([&]() { return sender_->connections_lost.load() == 1; }, 10'000)) << "the peer took nothing for ten seconds and was not closed";
+    EXPECT_GE(std::chrono::steady_clock::now() - stopped_at, allowed - std::chrono::milliseconds{250}) << "the connection was closed too soon";
+}
+
+// A peer that has stopped reading is kept while nothing waits to be written to it: what it was sent is in the operating
+// system's buffers.
+TEST_F(SlowReaderIntegrationTest, APeerThatReadsNothingIsKeptWhileNothingWaitsForIt) {
+    const uint16_t port = make_sender_for_a_byte_peer(10, std::chrono::milliseconds{300}, IdleTimeoutFlag{IdleTimeoutFlag::UseIdleTimeout});
+    const BytePeer peer(port);
+    ASSERT_TRUE(peer.connected());
+    ASSERT_TRUE(wait_for([&]() { return sender_->all_sent.load(); }));
+    std::this_thread::sleep_for(std::chrono::milliseconds{1500});
+    EXPECT_EQ(sender_->connections_lost.load(), 0);
+}
+
+// A listener for the application's own processes, which is never closed for being idle, is not closed for this either.
+TEST_F(SlowReaderIntegrationTest, AConnectionExemptFromTheIdleTimeoutIsNotClosedForTakingNothing) {
+    const uint16_t port = make_sender_for_a_byte_peer(20'000, std::chrono::milliseconds{300}, IdleTimeoutFlag{IdleTimeoutFlag::BypassIdleTimeout});
+    const BytePeer peer(port);
+    ASSERT_TRUE(peer.connected());
+    ASSERT_TRUE(wait_for([&]() { return sender_->all_sent.load(); }));
+    std::this_thread::sleep_for(std::chrono::milliseconds{1500});
+    EXPECT_EQ(sender_->connections_lost.load(), 0);
 }
 
 // Soak: five receivers stop and start reading over and over, each to its own rhythm, and a sixth stops

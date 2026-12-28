@@ -330,6 +330,14 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
         }
         config.members_reports_waiting_maximum = reports_waiting;
 
+        int64_t taking_nothing_seconds = 0;
+        toml.get_required_except("members.taking_nothing_disconnect_seconds", taking_nothing_seconds);
+        if (taking_nothing_seconds < 1) {
+            throw pubsub_itc_fw::ConfigurationException(fmt::format(
+                "FixOrderGatewayConfigurationLoader: members.taking_nothing_disconnect_seconds must be at least 1, got {}", taking_nothing_seconds));
+        }
+        config.members_taking_nothing_disconnect = std::chrono::seconds{taking_nothing_seconds};
+
     } catch (const pubsub_itc_fw::ConfigurationException&) {
         throw;
     }

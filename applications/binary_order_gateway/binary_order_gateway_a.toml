@@ -178,6 +178,10 @@ messages_waiting_each = 64
 # [reactor] connection_waiting_bytes_maximum. At most half of connection_waiting_sends_maximum, at which the connection is closed.
 reports_waiting_maximum = 32768
 
+# How many seconds a member's connection may take nothing, while more waits to be sent to it, before it is closed. A member that is
+# slow but still reading is never closed for it. One that is closed can log on again, and is sent the rest.
+taking_nothing_disconnect_seconds = 30
+
 # The longest Symbol and OrderQty a member's command may carry, in bytes. A command with a longer
 # value is refused with the limit in its text. The same limits as the FIX gateway's [fix_limits],
 # and at most 35 for Symbol and 24 for OrderQty, the ceilings in applications/fix_common/FixOrderLimits.hpp. ClOrdID's limit,

@@ -63,6 +63,7 @@ FixOrderGateway::FixOrderGateway(const FixOrderGatewayConfiguration& config, std
     if (config_.reactor_connection_waiting_bytes_maximum > 0) {
         reactor_configuration_.connection_waiting_bytes_maximum = static_cast<size_t>(config_.reactor_connection_waiting_bytes_maximum);
     }
+    reactor_configuration_.peer_taking_nothing_maximum = config_.members_taking_nothing_disconnect;
     reactor_configuration_.socket_send_buffer_size = config_.reactor_socket_send_buffer_size;
     reactor_configuration_.command_allocator_configuration_.pool_name = "FixOrderGatewayCommandPool";
     reactor_configuration_.command_allocator_configuration_.objects_per_pool = config_.command_queue_pool_objects_per_slab;

@@ -1929,7 +1929,8 @@ class Scenario(NamedTuple):
     # for it; empty for none. "fix" and "binary" name its gateway; "resend", a FIX member that has just asked for
     # _REPORTS_TO_RESEND reports again; "leader killed", a FIX member that reads only once sequencer_primary, leading, has been
     # killed. The gateway must say that the member fell behind and not disconnect it, and once it reads it must be sent every report
-    # (the same document, section 7). Decided from the members' own messages and test events.
+    # (the same document, section 7). "stops reading", a FIX member that never reads: it must be disconnected for that, and sent
+    # every report once it has logged on again (section 8). Decided from the members' own messages and test events.
     member_falls_behind: str = ""
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
     # _LONG_READ_ORDERS missed reports. The member stays connected, and must be sent the rest, and then the acceptances of the
@@ -6900,6 +6901,20 @@ _SCENARIOS: list[Scenario] = [
         orders_after_override=0,
         steps=[],
     ),
+    Scenario(
+        number=176,
+        short_name="member_that_stops_reading_is_disconnected",
+        description="A trading member stops reading altogether, is disconnected for it, and logs on again",
+        expected_outcome=(
+            "the gateway closes the member's connection once it has taken nothing for the 30 seconds configured, saying why; the member logs "
+            "on again, asks for the messages it did not receive, and is sent the acceptance of each of its 100,000 orders once"
+        ),
+        skip_baseline_orders=True,
+        member_falls_behind="stops reading",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
 
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
@@ -11854,6 +11869,57 @@ def check_fix_member_falls_behind(prefix: Path, scenario: Scenario, leader: subp
     member.client.close()
 
 
+def check_member_that_stops_reading(prefix: Path) -> None:
+    """Scenario 176 (docs/availability/pacing_each_members_reports.md, section 8)."""
+    what = "member that stops reading"
+    allowed = float(read_toml(prefix / "etc" / "fix_order_gateway" / "fix_order_gateway_a.toml")["members"]["taking_nothing_disconnect_seconds"])
+    member = MemberFallingBehind(prefix, what)
+    log(f"  reading nothing, the member places {_ORDERS_BEFORE_FALLING_BEHIND:,} orders")
+    member.place(_ORDERS_BEFORE_FALLING_BEHIND)
+    placed_at = time.monotonic()
+    listener = f"inbound:{gateway_listen_port(prefix, 'a')}"
+    lost = message_of(_TEST_EVENTS.messages.ConnectionChanged, "fix_order_gateway_a", service=listener, made=False)
+    closed = _TEST_EVENTS.wait_for(lost, timeout=allowed + 30.0, since=member.returned_from)
+    if closed is None:
+        member.fail(f"the member took nothing for {allowed + 30.0:.0f} seconds, and its connection was not closed")
+    if "it has taken nothing sent to it" not in closed.message.reason:
+        member.fail(f"the member's connection was closed for another reason: {closed.message.reason}")
+    log(f"  {time.monotonic() - placed_at:.0f} seconds after its last order, the member's connection is closed for taking nothing -- OK")
+    member.client.close()
+
+    returned = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    returned.next_send_seq_num = member.client.next_send_seq_num
+    returned.connect()
+    returned.logon(reset_seq_num=False)
+    answer = returned.receive_until("A", timeout=_RAW_LOGON_TIMEOUT)
+    if answer is None:
+        returned.close()
+        die(f"{what}: the member could not log on again")
+    # It received only the first Logon, number 1, so it asks for everything between that and this one.
+    returned.send("2", [(7, "2"), (16, str(int(answer[34]) - 1))])
+    placed = member.placed
+    member = MemberReadingWhenAsked(returned, what, "returned", 0)
+    last_arrival = time.monotonic()
+    while len(member.reports) + len(member.resent) < len(placed) and time.monotonic() - last_arrival < 10.0:
+        before = len(member.reports) + len(member.resent)
+        member.read_until(len(member.reports) + 1)
+        if len(member.reports) + len(member.resent) > before:
+            last_arrival = time.monotonic()
+    # Any report sent twice at the end arrives now.
+    member.read_until(len(member.reports) + 1)
+    accepted = [cl_ord_id for status, cl_ord_id, _ in member.resent + member.reports if status == "0"]
+    if accepted != placed:
+        member.fail(f"the member was sent {len(accepted):,} acceptances, for {len(set(accepted)):,} different orders, of its {len(placed):,} orders, "
+                    "or they were out of order")
+    if not member.resent or not member.reports:
+        member.fail(f"the member was sent {len(member.resent):,} reports again and {len(member.reports):,} for the first time, so one of the two "
+                    "was not tested")
+    log(f"  logged on again, the member was sent {len(member.resent):,} reports again, as it asked, and the other {len(member.reports):,}: "
+        f"every one of its {len(placed):,} acceptances, once and in order -- OK")
+    member.check_live_again()
+    member.client.close()
+
+
 class HeldBackReplies:
     """A connection passed on to a gateway, whose replies are held back until they are released.
 
@@ -15027,6 +15093,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 time.sleep(_RAW_CLIENT_SETTLE)
             if scenario.member_falls_behind == "binary":
                 check_binary_member_falls_behind(prefix, bin_dir)
+            elif scenario.member_falls_behind == "stops reading":
+                check_member_that_stops_reading(prefix)
             else:
                 check_fix_member_falls_behind(prefix, scenario, proc_by_name["sequencer_primary"])
 

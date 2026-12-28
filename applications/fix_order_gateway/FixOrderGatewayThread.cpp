@@ -1430,6 +1430,8 @@ void FixOrderGatewayThread::send_replay_request(FixSession& session) {
     // middle of a session's history is answered with the most recent reports wearing the
     // numbers asked for -- BUG-0053.
     request.skip_most_recent = fix_common::seq_num_ranges::count_in(session.report_seq_nums, session.layer.resend_end() + 1, session.layer.next_outbound() - 1);
+    // The WAL can hold reports for the member that it has yet to be sent, and that have no number. They are not to be counted.
+    request.numbered_through = session.last_report_delivered;
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionReplayRequest::message_pdu_id, request);
 }
 
