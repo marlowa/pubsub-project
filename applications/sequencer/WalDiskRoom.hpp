@@ -45,15 +45,32 @@ class WalDiskRoom {
         int64_t bytes_needed{0};           ///< what the commands the venue can still take today would add to the WAL
     };
 
+    /// The figures judge() works from, each named, so that two of them cannot be given in each other's place.
+    struct DayFigures {
+        int64_t free_bytes{0};        ///< the bytes free on the WAL's disk for an ordinary user
+        int64_t wal_bytes{0};         ///< the bytes the WAL has written today
+        int64_t commands_recorded{0}; ///< the commands the record of command identifiers holds
+        int64_t command_capacity{0};  ///< the commands it can hold
+    };
+
+    /// The figures judge_at_start_up() works from, each named, so that two of them cannot be given in each other's place.
+    struct StartUpFigures {
+        int64_t free_bytes{0};             ///< the bytes free on the WAL's disk for an ordinary user
+        int64_t wal_bytes{0};              ///< the bytes the WAL holds already
+        int64_t command_capacity{0};       ///< the commands the record of command identifiers is reserved for
+        int64_t bytes_for_each_command{0}; ///< what one command adds to the WAL, from the configuration
+    };
+
     /**
      * @brief Judges the room on the WAL's disk.
-     * @param[in] free_bytes          The bytes free on the WAL's disk for an ordinary user.
-     * @param[in] wal_bytes           The bytes the WAL has written today.
-     * @param[in] commands_recorded   The commands the record of command identifiers holds.
-     * @param[in] command_capacity    The commands it can hold.
+     * @param[in] figures The free space, the WAL's size, and the commands recorded and the most that can be.
      * @return The answer, with the figures it came from.
      */
-    [[nodiscard]] static Judgement judge(int64_t free_bytes, int64_t wal_bytes, int64_t commands_recorded, int64_t command_capacity) {
+    [[nodiscard]] static Judgement judge(const DayFigures& figures) {
+        const int64_t free_bytes = figures.free_bytes;
+        const int64_t wal_bytes = figures.wal_bytes;
+        const int64_t commands_recorded = figures.commands_recorded;
+        const int64_t command_capacity = figures.command_capacity;
         Judgement judgement{};
         if (commands_recorded < commands_before_judging) {
             return judgement;
@@ -72,18 +89,15 @@ class WalDiskRoom {
      * judge() measures them; the measured figure from the configuration is used instead. A sequencer started part way
      * through the day finds its WAL already holding some of the day, which counts toward it.
      *
-     * @param[in] free_bytes              The bytes free on the WAL's disk for an ordinary user.
-     * @param[in] wal_bytes               The bytes the WAL holds already.
-     * @param[in] command_capacity        The commands the record of command identifiers is reserved for.
-     * @param[in] bytes_for_each_command  What one command adds to the WAL, from the configuration.
+     * @param[in] figures The free space, the WAL's size, the commands reserved for, and the configured bytes for each.
      * @return enough or short_of_room, with the figures it came from.
      */
-    [[nodiscard]] static Judgement judge_at_start_up(int64_t free_bytes, int64_t wal_bytes, int64_t command_capacity, int64_t bytes_for_each_command) {
+    [[nodiscard]] static Judgement judge_at_start_up(const StartUpFigures& figures) {
         Judgement judgement{};
-        judgement.bytes_for_each_command = bytes_for_each_command;
-        const int64_t whole_day = command_capacity * bytes_for_each_command;
-        judgement.bytes_needed = whole_day > wal_bytes ? whole_day - wal_bytes : 0;
-        judgement.room = free_bytes >= judgement.bytes_needed ? Room::enough : Room::short_of_room;
+        judgement.bytes_for_each_command = figures.bytes_for_each_command;
+        const int64_t whole_day = figures.command_capacity * figures.bytes_for_each_command;
+        judgement.bytes_needed = whole_day > figures.wal_bytes ? whole_day - figures.wal_bytes : 0;
+        judgement.room = figures.free_bytes >= judgement.bytes_needed ? Room::enough : Room::short_of_room;
         return judgement;
     }
 

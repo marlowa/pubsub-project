@@ -63,7 +63,7 @@ template <typename Value> [[nodiscard]] Value required_value(std::optional<Value
     if (!optional.has_value()) {
         throw PreconditionAssertion(std::string(what) + " is required here and is not there", __FILE__, __LINE__);
     }
-    return std::move(*optional);
+    return *std::move(optional);
 }
 
 } // namespaces

@@ -19,7 +19,7 @@ namespace matching_engine {
 
 EngineCatchUp::EngineCatchUp(int64_t instance_id, bool ha_enabled, const std::unordered_set<pubsub_itc_fw::ConnectionID>& sequencer_order_connections,
                              EngineCatchUpLinksInterface& links, pubsub_itc_fw::QuillLogger& logger)
-    : instance_id_(instance_id), ha_enabled_(ha_enabled), sequencer_order_connections_(sequencer_order_connections), links_(links), logger_(logger) {}
+    : instance_id_(instance_id), sequencer_order_connections_(sequencer_order_connections), links_(links), logger_(logger), ha_enabled_(ha_enabled) {}
 
 bool EngineCatchUp::begin(const RequestContext& context) {
     // The sequencers connect to this engine's order port. If at least one is already connected, the catch-up is asked

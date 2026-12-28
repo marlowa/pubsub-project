@@ -131,6 +131,9 @@ class Reactor;
  *   - No enqueue() will occur after the queue is destroyed, because Reactor
  *     unregisters the thread before destruction.
  */
+// The members are in the order they must be built and destroyed in, which the thread's start and shutdown depend on,
+// so they are not reordered to save the padding the analyser reports. There is one of each thread, so the bytes are few.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 class ApplicationThread {
   public:
     /**

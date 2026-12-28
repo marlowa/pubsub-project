@@ -16,18 +16,19 @@
 #include "WalDiskRoom.hpp"
 
 #include <cerrno>
-#include <cstring>
 #include <sys/statvfs.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -1391,8 +1392,12 @@ void SequencerThread::check_wal_disk_room(const pubsub_itc_fw::Wal& wal) {
     const pubsub_itc_fw::WalPosition reached = wal.write_position();
     const auto wal_bytes = static_cast<int64_t>(reached.segment * config_.wal_segment_size + reached.offset);
     const auto free_bytes = static_cast<int64_t>(disk.f_bavail * disk.f_frsize);
-    const WalDiskRoom::Judgement judgement =
-        WalDiskRoom::judge(free_bytes, wal_bytes, static_cast<int64_t>(record->size()), static_cast<int64_t>(record->capacity()));
+    WalDiskRoom::DayFigures figures;
+    figures.free_bytes = free_bytes;
+    figures.wal_bytes = wal_bytes;
+    figures.commands_recorded = static_cast<int64_t>(record->size());
+    figures.command_capacity = static_cast<int64_t>(record->capacity());
+    const WalDiskRoom::Judgement judgement = WalDiskRoom::judge(figures);
     if (!wal_disk_room_.changed_to(judgement.room)) {
         return;
     }
@@ -1417,14 +1422,18 @@ void SequencerThread::check_wal_disk_room_at_start_up(const pubsub_itc_fw::Wal& 
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "SequencerThread: could not ask how much space is free on the disk holding the WAL at {}, so whether it has room for the trading day "
                    "is not known: {}",
-                   wal.directory(), std::strerror(errno));
+                   wal.directory(), std::error_code(errno, std::generic_category()).message());
         return;
     }
     const pubsub_itc_fw::WalPosition reached = wal.write_position();
     const auto wal_bytes = static_cast<int64_t>(reached.segment * config_.wal_segment_size + reached.offset);
     const auto free_bytes = static_cast<int64_t>(disk.f_bavail * disk.f_frsize);
-    const auto capacity = static_cast<int64_t>(config_.record_entries());
-    const WalDiskRoom::Judgement judgement = WalDiskRoom::judge_at_start_up(free_bytes, wal_bytes, capacity, config_.wal_bytes_for_each_command);
+    WalDiskRoom::StartUpFigures figures;
+    figures.free_bytes = free_bytes;
+    figures.wal_bytes = wal_bytes;
+    figures.command_capacity = static_cast<int64_t>(config_.record_entries());
+    figures.bytes_for_each_command = config_.wal_bytes_for_each_command;
+    const WalDiskRoom::Judgement judgement = WalDiskRoom::judge_at_start_up(figures);
     constexpr double bytes_in_a_megabyte = 1024.0 * 1024.0;
     if (judgement.room == WalDiskRoom::Room::short_of_room) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
@@ -1432,7 +1441,7 @@ void SequencerThread::check_wal_disk_room_at_start_up(const pubsub_itc_fw::Wal& 
                    "{} command(s), twice commands.most_new_orders_in_a_day, at wal.bytes_for_each_command, {} bytes, less the {:.0f} MB the WAL holds "
                    "already. Starting anyway; the WAL is never trimmed, so on a day that busy the disk fills before the day ends",
                    wal.directory(), static_cast<double>(free_bytes) / bytes_in_a_megabyte, static_cast<double>(judgement.bytes_needed) / bytes_in_a_megabyte,
-                   capacity, config_.wal_bytes_for_each_command, static_cast<double>(wal_bytes) / bytes_in_a_megabyte);
+                   figures.command_capacity, config_.wal_bytes_for_each_command, static_cast<double>(wal_bytes) / bytes_in_a_megabyte);
         return;
     }
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,

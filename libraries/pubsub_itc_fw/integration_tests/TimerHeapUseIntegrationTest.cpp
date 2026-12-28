@@ -127,20 +127,21 @@ void* operator new[](size_t bytes, std::align_val_t alignment, const std::nothro
 #pragma clang diagnostic pop
 #endif
 
+// The four no-throw deletes release memory as the ordinary ones below do, by calling them.
 void operator delete(void* memory, const std::nothrow_t& /*tag*/) {
-    std::free(memory);
+    ::operator delete(memory);
 }
 
 void operator delete[](void* memory, const std::nothrow_t& /*tag*/) {
-    std::free(memory);
+    ::operator delete[](memory);
 }
 
-void operator delete(void* memory, std::align_val_t /*alignment*/, const std::nothrow_t& /*tag*/) {
-    std::free(memory);
+void operator delete(void* memory, std::align_val_t alignment, const std::nothrow_t& /*tag*/) {
+    ::operator delete(memory, alignment);
 }
 
-void operator delete[](void* memory, std::align_val_t /*alignment*/, const std::nothrow_t& /*tag*/) {
-    std::free(memory);
+void operator delete[](void* memory, std::align_val_t alignment, const std::nothrow_t& /*tag*/) {
+    ::operator delete[](memory, alignment);
 }
 
 void operator delete(void* memory) {

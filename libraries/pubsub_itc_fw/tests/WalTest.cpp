@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <fcntl.h>
+// NOLINTNEXTLINE(hicpp-deprecated-headers,modernize-deprecated-headers) -- for POSIX's SIGXFSZ, which <csignal> does not declare
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/types.h>
@@ -1030,8 +1031,7 @@ class FileSizeLimit {
         static_cast<void>(::setrlimit(RLIMIT_FSIZE, &previous_limit_));
         static_cast<void>(std::signal(SIGXFSZ, previous_handler_));
     }
-    explicit FileSizeLimit(rlim_t limit_bytes) {
-        previous_handler_ = std::signal(SIGXFSZ, SIG_IGN);
+    explicit FileSizeLimit(rlim_t limit_bytes) : previous_handler_(std::signal(SIGXFSZ, SIG_IGN)) {
         static_cast<void>(::getrlimit(RLIMIT_FSIZE, &previous_limit_));
         rlimit lowered = previous_limit_;
         lowered.rlim_cur = limit_bytes;

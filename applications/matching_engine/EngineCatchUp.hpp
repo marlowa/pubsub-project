@@ -276,8 +276,9 @@ class EngineCatchUp {
     // The request this engine sends, naming it follower_name, which must outlive the request.
     [[nodiscard]] pubsub_itc_fw::WalFollowRequest request(const std::string& follower_name, const RequestContext& context) const;
 
+    // The members are in the order that leaves the least padding between them: the eight-byte ones first, then the
+    // smaller.
     const int64_t instance_id_;
-    const bool ha_enabled_;
     const std::unordered_set<pubsub_itc_fw::ConnectionID>& sequencer_order_connections_;
     EngineCatchUpLinksInterface& links_;
     pubsub_itc_fw::QuillLogger& logger_;
@@ -285,18 +286,10 @@ class EngineCatchUp {
     // The number of the latest request, counting up from 1. The same number is sent on every connection, and the
     // leading sequencer echoes it on WalFollowStarted and WalFollowCaughtUp.
     int64_t request_number_{0};
-    // Whether the present catch-up has been asked for on at least one connection: false from the moment a catch-up
-    // begins until the request is first sent, which is later when no sequencer had connected yet.
-    bool request_sent_{false};
-    // The connection the answer to the latest request started on, or none until it has.
-    pubsub_itc_fw::ConnectionID answer_connection_{};
-    // Accounts for the records of the answer to the latest request, and is set again when that answer starts.
-    pubsub_itc_fw::CatchUpTally tally_{0};
 
-    // For the present catch-up: ticks of the retry timer; records offered, and the figure at the previous tick, so that
-    // a request is repeated only when nothing has arrived since the last; reports sent and left out; and records from
-    // earlier answers ignored.
-    int attempts_{0};
+    // For the present catch-up: records offered, and the figure at the previous tick of the retry timer, so that a
+    // request is repeated only when nothing has arrived since the last; reports sent and left out; the last command
+    // the WAL held every report of when the answer started; and records from earlier answers ignored.
     int64_t records_seen_{0};
     int64_t records_at_last_tick_{0};
     int64_t reports_sent_{0};
@@ -305,13 +298,25 @@ class EngineCatchUp {
     int64_t records_from_earlier_answers_{0};
     int64_t last_records_sent_{0};
 
-    // Whether the engine knows where it had got to: a process that found a region does; one that found none does not,
-    // and must not pretend the answer is zero, which would ask for the whole retained WAL.
-    bool has_position_{false};
+    // Where the engine had got to, when has_position_ says it knows.
     int64_t position_found_{0};
     // While following, after the catch-up: the number the next record must have, or 0 when none is expected.
     int64_t next_followed_seq_no_{0};
 
+    // Accounts for the records of the answer to the latest request, and is set again when that answer starts.
+    pubsub_itc_fw::CatchUpTally tally_{0};
+    // For the present catch-up: ticks of the retry timer.
+    int attempts_{0};
+    // The connection the answer to the latest request started on, or none until it has.
+    pubsub_itc_fw::ConnectionID answer_connection_{};
+
+    const bool ha_enabled_;
+    // Whether the present catch-up has been asked for on at least one connection: false from the moment a catch-up
+    // begins until the request is first sent, which is later when no sequencer had connected yet.
+    bool request_sent_{false};
+    // Whether the engine knows where it had got to: a process that found a region does; one that found none does not,
+    // and must not pretend the answer is zero, which would ask for the whole retained WAL.
+    bool has_position_{false};
     bool region_was_unusable_{false};
 };
 

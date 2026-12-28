@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -56,9 +57,7 @@ std::optional<int32_t> trading_date_of_text(std::string_view text) {
     return value;
 }
 
-} // un-named namespace
-
-int main(int argc, char** argv) {
+int run_program(int argc, char** argv) {
     std::string secret_file;
     std::optional<int32_t> trading_date;
     std::vector<std::string> identifiers_given;
@@ -105,4 +104,18 @@ int main(int argc, char** argv) {
         }
     }
     return exit_status;
+}
+
+} // un-named namespace
+
+int main(int argc, char** argv) {
+    try {
+        return run_program(argc, argv);
+    } catch (const std::exception& error) {
+        fmt::print(stderr, "identifier_to_position: {}\n", error.what());
+        return 2;
+    } catch (...) {
+        fmt::print(stderr, "identifier_to_position: an unknown exception was thrown\n");
+        return 2;
+    }
 }

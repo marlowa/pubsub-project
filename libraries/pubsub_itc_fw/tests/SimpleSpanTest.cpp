@@ -18,6 +18,7 @@ namespace {
 using pubsub_itc_fw::SimpleSpan;
 
 TEST(SimpleSpanTest, ACArrayGivesItsFirstElementAndItsLength) {
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) -- a span made from a C array is what is tested
     char buffer[24]{};
     const SimpleSpan<char> span(buffer);
     EXPECT_EQ(span.data(), &buffer[0]);
@@ -42,6 +43,7 @@ TEST(SimpleSpanTest, AConstStdArrayGivesASpanOfConstElements) {
 }
 
 TEST(SimpleSpanTest, TheElementTypeIsDeducedFromEachKindOfArray) {
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) -- a span made from a C array is what is tested
     char buffer[8]{};
     std::array<int, 2> values{};
     const std::array<int, 2> constant_values{};
@@ -64,6 +66,7 @@ size_t length_seen(SimpleSpan<char> buffer) {
 }
 
 TEST(SimpleSpanTest, AnArrayPassedWhereASpanIsTakenCarriesItsLength) {
+    // NOLINTNEXTLINE(cppcoreguidelines-avoid-c-arrays,hicpp-avoid-c-arrays,modernize-avoid-c-arrays) -- a span made from a C array is what is tested
     char small[4]{};
     std::array<char, 128> large{};
     EXPECT_EQ(length_seen(small), 4U);
