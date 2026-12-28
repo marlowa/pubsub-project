@@ -2661,10 +2661,15 @@ sends the report inside it with `send_pdu_payload`, unchanged. The record's `pos
 gateway. In the FIX protocol PossResend belongs to the message header, which the FIX gateway writes itself; the binary
 protocol has no header of its own beyond the framework's PDU header, whose one free byte, `filler_a`, is reserved.
 
-**What is wanted.** A binary member can tell a report that may be a repeat from a new one. Where the mark goes is for
-Andrew to decide: in a field of the binary execution report, in a binary session message of its own sent with the
-report, or in the PDU header's free byte. A scenario sends a binary member a repeat, as scenario 53 does for a FIX member
-after a change of leader, and checks that it is marked.
+**What is wanted.** A binary member can tell a report that may be a repeat from a new one. **Decided by Andrew on 28
+December 2026: a binary session message of its own**, for example `PossibleRepeat`, that carries the execution report's
+bytes inside it. The gateway sends it only for a report the venue marked as a possible repeat, and sends every other
+report exactly as now, so the ordinary path costs nothing more; neither the FIX dictionary nor the framework's PDU
+header changes. The other two ways considered were a field in the binary execution report, which the gateway would have
+to decode and encode again to set, and which would put a header field into the FIX dictionary's message body; and the
+PDU header's free byte, which would give a header every program reads a meaning only one application uses. A scenario
+sends a binary member a repeat, as scenario 53 does for a FIX member after a change of leader, and checks that it
+arrives in the new message. Andrew confirmed the severity as high on the same day.
 
 **Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
 possible repeat.
