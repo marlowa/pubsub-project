@@ -110,8 +110,13 @@ kernels configured for more randomisation than the Linux default, such as Ubuntu
 Tests whose outcome ThreadSanitizer itself decides skip themselves there, and GoogleTest prints each skip with its
 reason: ThreadSanitizer ignores `mlock`, so the tests that lock memory cannot pass. Tests with limits on time, speed or
 page faults use limits measured under ThreadSanitizer, which makes a program several times slower.
-`libraries/pubsub_itc_fw/tests_common/include/pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp` says whether a
-program was built with ThreadSanitizer.
+`libraries/pubsub_itc_fw/tests_common/include/pubsub_itc_fw/tests_common/SanitizerBuild.hpp` says whether a
+program was built with ThreadSanitizer or with AddressSanitizer.
+
+**What changes when the tests run in the `--asan` build.** AddressSanitizer ignores `mlock` too, so the same tests
+that lock memory skip themselves, with the same reason. GCC's warning that a value "may be used uninitialized" is
+turned off in this build only, because AddressSanitizer's checking code makes GCC 13 give it falsely, in one file
+after another; every other build keeps it as an error.
 
 **`--keep-going`** is not a flavour: it makes the build carry on past a file that does not compile, so that one
 build reports every error. The build still fails at the end if anything did not compile.

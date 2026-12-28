@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 389 |
-| Open | 70 (35 defects, 35 tasks) |
+| Bugs recorded | 390 |
+| Open | 71 (36 defects, 35 tasks) |
 | Closed | 319 |
-| Next id | BUG-0390 |
+| Next id | BUG-0391 |
 
 ## Open bugs by severity
 
-3 high, 27 medium, 40 low.
+3 high, 27 medium, 41 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -83,6 +83,7 @@
 | [BUG-0387](#bug_0387) | low | defect | Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing |
 | [BUG-0388](#bug_0388) | low | defect | The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it |
 | [BUG-0389](#bug_0389) | low | defect | Nothing checks at start-up that a WAL segment can hold the largest record a component writes |
+| [BUG-0390](#bug_0390) | low | defect | An object carried by an inter-thread message is never freed if the message is dropped or is still queued when its thread stops |
 
 ---
 
@@ -2609,6 +2610,31 @@ There are two ways to settle it, and the choice is Andrew's. One is to pass the 
 settings, a segment size that cannot hold its largest record and the WAL entry's own header. The shipped segments are
 far larger than the largest message, so no shipped file is affected.
 
+### BUG-0390: An object carried by an inter-thread message is never freed if the message is dropped or is still queued when its thread stops {#bug_0390}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| How | Running the tests in the AddressSanitizer build for the first time as a release check stage ([BUG-0362](#bug_0362)): `order_activity_recorder_tests` passed all 69 of its tests, and LeakSanitizer then reported 72 bytes never freed, a `ProducerReport` made by `TestProducer::make_report` and sent by `ProducerReportSender::send` |
+| Impact | Only a program that is stopping loses memory this way, a few bytes for each message, so nothing runs short during the day. But the AddressSanitizer build reports the leak and fails, so the release check cannot have an AddressSanitizer stage that passes until it is fixed |
+| Description | `pubsub_itc_fw::carry` gives up ownership of a heap object and puts its address in an inter-thread message; the receiving thread takes ownership back with `take_carried`. If the message never reaches it, nothing frees the object: `Reactor::route_message` drops a message without saying so when the target thread is unknown, not running or shutting down, and a message still in a queue when its thread stops is discarded without its object |
+
+**What happens now.** `carry` (`WalFollowing.hpp`) releases the `std::unique_ptr` and passes the raw address as the
+message's payload. Four places send objects this way: `ProducerReportSender::send` (the Kafka producer's reports, from
+the client library's threads), `WalReadingThread` twice, and `SequencerThread` twice (commands to its WAL reading
+thread). In the run that found it, the test producer sent a report as the test was ending, and the receiving thread had
+stopped taking messages, so the report was never taken.
+
+**What is wanted.** A message that carries an object frees it however the message ends: taken by the receiver, dropped
+by `route_message`, or discarded with its queue. One way is for `route_message` to say whether it queued the message,
+so that a sender can free what it carried, and for a queue being discarded to free each carried object it still holds,
+which needs the message to say how its object is freed. A test that sends a carried object to a thread that has stopped,
+run in the AddressSanitizer build, shows it freed.
+
+**Principle.** None is broken: the memory is lost only as a program stops.
+
 ## Closed
 
 ### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL {#bug_0048}
@@ -3324,7 +3350,7 @@ Linux default. An administrator can change the value in force with `sysctl vm.mm
   "ThreadSanitizer ignores mlock/mlockall/munlock/munlockall", and a page it was asked to lock shows 0 kB in `VmLck`.
   The test of a topic with two partitions skips itself too, because its outcome depends on timing and no limit
   changes that. The constant that says whether a program was built with ThreadSanitizer, and the reasons, are in
-  `tests_common/ThreadSanitizerBuild.hpp`.
+  `tests_common/SanitizerBuild.hpp`.
 - The timing tests keep running under ThreadSanitizer, with limits measured there. The queue's throughput measured
   about 40,000 to 68,000 messages a second, so its minimum is 20,000. The WAL test took about 1,200 to 1,250 page faults
   with the pages made writable beforehand and about 2,730 to 2,790 with that turned off, so its limit is 4 a page.

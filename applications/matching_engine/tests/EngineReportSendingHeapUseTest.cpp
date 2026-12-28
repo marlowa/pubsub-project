@@ -96,6 +96,45 @@ void* operator new[](size_t bytes, std::align_val_t alignment) {
     return allocate(bytes, static_cast<size_t>(alignment));
 }
 
+// The forms that return null instead of throwing are replaced too, so that every allocation in the program comes from the
+// allocate() above and is released by std::free below. Left alone, such an allocation would come from whatever the
+// runtime provides, AddressSanitizer's allocator in that build, and be released here by std::free, which
+// AddressSanitizer reports as memory released by a function that does not match the one that allocated it. They never
+// return null: GCC accepts an operator new that returns null only if it is declared not to throw, which this project's
+// rules forbid, so running out of memory throws std::bad_alloc from allocate() and ends the test program, which is all
+// a test could do then.
+void* operator new(size_t bytes, const std::nothrow_t& /*tag*/) {
+    return allocate(bytes, alignof(std::max_align_t));
+}
+
+void* operator new[](size_t bytes, const std::nothrow_t& /*tag*/) {
+    return allocate(bytes, alignof(std::max_align_t));
+}
+
+void* operator new(size_t bytes, std::align_val_t alignment, const std::nothrow_t& /*tag*/) {
+    return allocate(bytes, static_cast<size_t>(alignment));
+}
+
+void* operator new[](size_t bytes, std::align_val_t alignment, const std::nothrow_t& /*tag*/) {
+    return allocate(bytes, static_cast<size_t>(alignment));
+}
+
+void operator delete(void* memory, const std::nothrow_t& /*tag*/) {
+    std::free(memory);
+}
+
+void operator delete[](void* memory, const std::nothrow_t& /*tag*/) {
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::align_val_t /*alignment*/, const std::nothrow_t& /*tag*/) {
+    std::free(memory);
+}
+
+void operator delete[](void* memory, std::align_val_t /*alignment*/, const std::nothrow_t& /*tag*/) {
+    std::free(memory);
+}
+
 void operator delete(void* memory) {
     std::free(memory);
 }

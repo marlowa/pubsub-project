@@ -23,7 +23,7 @@
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp> // IWYU pragma: keep
 #include <pubsub_itc_fw/tests_common/LockedMemoryForTests.hpp>
-#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
+#include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 
 namespace pubsub_itc_fw::tests {
 
@@ -1033,8 +1033,8 @@ TEST_F(IncrementalRehashMapTest, EntriesMovedByAMigrationAreFoundAndErasedByThei
 }
 
 TEST_F(IncrementalRehashMapTest, HoldingInMemoryLocksEveryPageOfTheTablesAndReleasingUnlocksThem) {
-    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
-        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    if (pubsub_itc_fw::tests_common::memory_locking_does_nothing) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::memory_locking_does_nothing_reason;
     }
     const size_t before = locked_kilobytes();
     {
@@ -1059,8 +1059,8 @@ TEST_F(IncrementalRehashMapTest, HoldingInMemoryLocksEveryPageOfTheTablesAndRele
 // A small table's arrays come from the heap, which keeps the memory when it is freed, so only unlocking it gives the
 // lock back; a large table's arrays are mapped on their own and freeing them unmaps them, which unlocks them anyway.
 TEST_F(IncrementalRehashMapTest, ReleasingASmallLockedTableUnlocksIt) {
-    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
-        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    if (pubsub_itc_fw::tests_common::memory_locking_does_nothing) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::memory_locking_does_nothing_reason;
     }
     const size_t before = locked_kilobytes();
     {
@@ -1073,8 +1073,8 @@ TEST_F(IncrementalRehashMapTest, ReleasingASmallLockedTableUnlocksIt) {
 }
 
 TEST_F(IncrementalRehashMapTest, HoldingInMemoryFailsWithAnErrorWhenTheLimitIsTooLow) {
-    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
-        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    if (pubsub_itc_fw::tests_common::memory_locking_does_nothing) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::memory_locking_does_nothing_reason;
     }
     if (::geteuid() == 0) {
         GTEST_SKIP() << "run as root, the process may lock memory whatever its limit";

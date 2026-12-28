@@ -49,8 +49,8 @@
 #include <pubsub_itc_fw/TimerType.hpp>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
+#include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
-#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 
 #include <replication_messages.hpp>
 

@@ -30,8 +30,8 @@
 #include <pubsub_itc_fw/WalReader.hpp>
 #include <pubsub_itc_fw/WalWriter.hpp>
 
+#include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
-#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
 namespace pubsub_itc_fw::tests {
 
 namespace {

@@ -49,7 +49,7 @@
 #include <order_activity_recorder_test_events.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
-#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
+#include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 
 #include "DayOfRecords.hpp"
 #include "RecorderThread.hpp"

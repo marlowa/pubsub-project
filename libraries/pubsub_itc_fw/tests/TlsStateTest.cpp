@@ -106,6 +106,8 @@ TEST_F(TlsStateTest, MoveConstructorTransfersFields) {
     source.ssl = SSL_new(context_);
     source.rbio = BIO_new(BIO_s_mem());
     source.wbio = BIO_new(BIO_s_mem());
+    // Given to the SSL, as the connection code gives them, so that the SSL frees them when the state is destroyed.
+    SSL_set_bio(source.ssl, source.rbio, source.wbio);
     source.handshake_phase = TlsState::HandshakePhase::Complete;
     source.pending_outbound = {0x01, 0x02, 0x03};
     source.pending_outbound_offset = 1;
@@ -129,6 +131,8 @@ TEST_F(TlsStateTest, MoveConstructorNullsOutSource) {
     source.ssl = SSL_new(context_);
     source.rbio = BIO_new(BIO_s_mem());
     source.wbio = BIO_new(BIO_s_mem());
+    // Given to the SSL, as the connection code gives them, so that the SSL frees them when the state is destroyed.
+    SSL_set_bio(source.ssl, source.rbio, source.wbio);
     source.pending_outbound_offset = 5;
 
     const TlsState dest(std::move(source));

@@ -196,6 +196,14 @@ if(ENABLE_ASAN)
     message(STATUS "AddressSanitizer enabled")
     add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address)
+    # GCC's warning that a value "may be used uninitialized" is not reliable in this build: the checking code
+    # AddressSanitizer adds around each memory access confuses the analysis behind the warning, and GCC 13 reports
+    # members of a std::optional as read uninitialized on paths that never read them, in one file after another. GCC's
+    # manual says the sanitizers can cause such false warnings. The warning stays on, as an error, in every other build,
+    # which compiles the same code, and AddressSanitizer itself reports a real read of memory that was never written.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options(-Wno-maybe-uninitialized)
+    endif()
 endif()
 
 # Thread-confinement checking for the framework's thread-confined containers. Debug, ASan and

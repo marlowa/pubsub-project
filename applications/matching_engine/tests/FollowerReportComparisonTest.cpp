@@ -17,7 +17,7 @@
 #include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
-#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
+#include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 
 #include "FollowerReportComparison.hpp"
 #include "HeldEngineReport.hpp"
@@ -417,8 +417,8 @@ TEST_F(FollowerReportComparisonTest, TheStoreIsLockedIntoMemoryAndStillKeepsRepo
 }
 
 TEST_F(FollowerReportComparisonTest, AStoreLargerThanTheLimitOnLockedMemoryIsNotLocked) {
-    if (pubsub_itc_fw::tests_common::built_with_thread_sanitizer) {
-        GTEST_SKIP() << pubsub_itc_fw::tests_common::thread_sanitizer_ignores_memory_locking;
+    if (pubsub_itc_fw::tests_common::memory_locking_does_nothing) {
+        GTEST_SKIP() << pubsub_itc_fw::tests_common::memory_locking_does_nothing_reason;
     }
     if (::geteuid() == 0) {
         GTEST_SKIP() << "a process running as root may lock memory whatever its limit";

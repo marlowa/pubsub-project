@@ -38,7 +38,7 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
 #include <pubsub_itc_fw/tests_common/LatencyRecorder.hpp>
-#include <pubsub_itc_fw/tests_common/ThreadSanitizerBuild.hpp>
+#include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 
 using pubsub_itc_fw::tests_common::LatencyRecorder;
 namespace pubsub_itc_fw::tests {
