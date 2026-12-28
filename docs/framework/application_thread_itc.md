@@ -39,7 +39,8 @@ and alongside the header:
   been destroyed; empty for every other type
 - `int64_t enqueued_ns_` — the monotonic time at which the message was put on the receiving
   thread's queue, used for the queue-latency histogram
-- `int itc_message_type_` — see section 4
+- `carried_object_destroyer_` — for an `InterthreadCommunication` message made by `carry()`, the
+  function that destroys the object the payload points at; `nullptr` otherwise. See section 4
 
 Because of the `std::string` and the `shared_ptr`, an `EventMessage` is not a small plain
 structure, and it is moved, not copied, into the queue.
@@ -52,7 +53,7 @@ only be used once the event type has been checked.
 | `EventType` | Payload | Who frees it |
 |---|---|---|
 | `Initial`, `AppReady`, `Termination`, `Timer` | None | — |
-| `InterthreadCommunication` | Whatever the sender points at, or nothing | Agreed between sender and receiver; the framework does not free it |
+| `InterthreadCommunication` | Whatever the sender points at, or nothing | A message made by `carry()` points at an object on the heap: the receiver takes it with `take_carried()`, and the framework frees it if the message is dropped (section 4). For any other message, agreed between sender and receiver; the framework does not free it |
 | `FrameworkPdu` | A chunk of the reactor's inbound slab allocator | The receiving thread, by calling `release_pdu_payload(msg)` once it has finished. Not doing so leaks the chunk |
 | `PubSubCommunication` | A view into the slab chunk of the page being delivered | The framework. The view is valid only during the `on_pubsub_message()` call, so the receiver copies anything it needs to keep |
 | `RawSocketCommunication` | A view into the connection's `MirroredBuffer` | Released by the application telling the reactor how many bytes it has consumed (see [Socket Comms](socket_comms.md)) |
@@ -79,7 +80,13 @@ has terminated, or if the originating thread is not registered or not running. I
 `PubSubItcException` if the target is running but not yet `Operational`, and
 `PreconditionAssertion` if any message other than the four events the reactor itself sends
 (`Initial`, `AppReady`, `Timer` and `Termination`) is posted before the reactor has finished
-initialising. Looking up the originating thread takes the reactor's thread-registry mutex.
+initialising. Looking up the threads takes no lock: the reactor's table of threads changes only
+before the reactor runs and after its threads have been joined.
+
+A message can also be dropped after it is on the queue. A thread that is shutting down drops the
+messages it still takes off its queue, a queue that has shut down refuses the messages it is
+given, and a queue that is destroyed drops the messages it still holds. Section 4 says what
+happens to a carried object in each case.
 
 On the receiving side the message is delivered to the pure virtual `on_itc_message()`.
 
@@ -87,38 +94,50 @@ On the receiving side the message is delivered to the pure virtual `on_itc_messa
 
 ## 3. How the Venue Uses It
 
-Every venue component implements `on_itc_message()` with an empty body, and no component calls
-`post_message()` or `create_itc_message()`. A component's application thread exchanges its
-work with other processes as PDUs over TCP, and receives everything else as reactor events.
-Thread-to-thread messages are used today only by the framework's own tests.
+Most venue components implement `on_itc_message()` with an empty body: a component's
+application thread exchanges its work with other processes as PDUs over TCP, and receives
+everything else as reactor events. Three things use thread-to-thread messages, all by carrying
+objects (section 4):
+
+- The sequencer's thread and its WAL reading thread (`WalReadingThread`). The sequencer sends a
+  `WalReadingCommand` asking for part of its WAL to be read; the WAL reading thread answers with
+  `WalReadingReport`s, which the sequencer's `WalFollowerService` takes.
+- The order activity recorder's thread (`RecorderThread`) and the thread that sends its records to
+  the external messaging system. That thread tells the recorder how each record fared with a
+  `ProducerReport`, sent by `ProducerReportSender`.
+- The framework's own tests.
 
 ---
 
-## 4. Message Subtypes: Designed, Not Implemented
+## 4. Carrying an Object to Another Thread
 
-`EventMessage` has an `int itc_message_type_` field, read by `itc_message_type()`, which is
-meant to say which kind of `InterthreadCommunication` message this is. **Nothing can set it**:
-no factory method takes a subtype and there is no setter, so it is always `-1`. A receiver
-that needs to tell message kinds apart has to do it from the payload.
+An `EventMessage` does not own its payload: it holds a pointer and a size. To send an object to
+another thread, the sender makes it on the heap and gives it up to the message with
+`carry(from, std::move(object))` (`WalFollowing.hpp`). The message points at the object, and the
+receiver takes it back into a `std::unique_ptr` with `take_carried<T>(message)`, which checks that
+the message is an `InterthreadCommunication` message of the right size whose payload begins with
+the type's marker, and returns `nullptr` if it is not. A type that is carried this way has a
+`static constexpr uint32_t marker` and a first member `uint32_t identity{marker};`.
 
-The intended design, which is not built, is this.
+Until the receiver takes it, the object belongs to the message. A message can be dropped before
+it is delivered, in the places listed at the end of section 2, and the object would then be
+lost. To prevent that, `carry()` makes the message with `EventMessage::create_carrying_message()`,
+which also records the function that destroys a `T`. `EventMessage::free_carried_object()` calls
+that function and forgets the object, so that a second call does nothing; for a message that
+carries nothing it does nothing. It is called:
 
-**No global enum of message types.** A single enum listing every message any thread can
-receive would keep growing, would couple unrelated components to each other, and would be
-edited by everybody. Instead, each `ApplicationThread` subclass would define its own enum of
-the messages it can receive, and the sender would set `itc_message_type_` to a value of the
-*receiver's* enum.
+- by `Reactor::route_message()`, at each place it drops a message or throws instead of
+  delivering it;
+- by `ApplicationThread::process_message()`, for a message it drops because the thread is
+  shutting down, or refuses because the thread is not yet operational;
+- by `LockFreeMessageQueue`, for a message it is given after it has shut down, and for the
+  messages it still holds when it is destroyed (and, in the build for Valgrind, those it holds
+  when it shuts down). The queue calls `discarded_by_queue(element)` for each such element. Its
+  own version does nothing; the version for `EventMessage`, declared beside it in
+  `EventMessage.hpp` and found by argument-dependent lookup, calls `free_carried_object()`.
 
-**A table of traits per receiving thread.** For each value of its enum, the receiving thread
-would record the C++ type the payload points to, where the memory came from, and how to free
-it. Its `on_itc_message()` would look the subtype up, cast the payload to the recorded type,
-call the handler for that type, and then free the payload as the traits say. This gives typed
-handling without `std::variant`, `std::visit`, RTTI or virtual dispatch on the message.
-
-The design also allowed for payloads allocated outside the framework, such as a message buffer
-owned by a client library that must be freed through that library's own call. Under the
-per-thread traits, only the thread that receives such messages would need to know how to free
-them. The project does not use any such library.
+It is never called for a message that has been delivered: the receiver owns the object from
+then on, and frees it by letting go of the pointer `take_carried()` gave it.
 
 ---
 

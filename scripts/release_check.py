@@ -279,6 +279,22 @@ def stage_tsan(args) -> tuple[bool, str]:
     return code == 0, tail(out, 30)
 
 
+def stage_asan(args) -> tuple[bool, str]:
+    """The memory check: the AddressSanitizer build, with every unit and application test program run in it.
+
+    AddressSanitizer stops a program at its first use of memory it does not own (read or written past its end, or after
+    it is freed), and LeakSanitizer, which comes with it, fails a program that ends with memory it never freed. It
+    builds in build-asan/, apart from the ordinary build. The integration test programs are not built in it: their
+    CMakeLists.txt leaves them out of AddressSanitizer builds. Left out, as in the tsan stage: the Java build, which
+    AddressSanitizer does not instrument; the fix_codec performance tests, which measure speed, which means nothing in
+    an instrumented build; and Doxygen, which the build-local stage builds.
+    """
+    code, out = run([sys.executable, "scripts/build.py", "--asan", "--no-java", "--no-performance-tests", "--no-doxygen",
+                     "-j", str(args.jobs)],
+                    timeout=args.build_timeout)
+    return code == 0, tail(out, 30)
+
+
 def clang_tidy_regressions(comparison: str) -> list[str]:
     """The lines of scripts/sca_diff.py's report that say something got worse.
 
@@ -631,6 +647,7 @@ STAGES = [
     ("rocky", stage_rocky, "build and test under RHEL8's gcc 8.5 in the Rocky container"),
     ("build-local", stage_build_local, "full clean build, nothing skipped"),
     ("tsan", stage_tsan, "the ThreadSanitizer build, every unit, application and integration test program run in it"),
+    ("asan", stage_asan, "the AddressSanitizer build, every unit and application test program run in it, a leak failing it"),
     ("clang-tidy", stage_clang_tidy, "the full clang-tidy analysis; fails on any warning the committed baseline does not have"),
     ("coverage", stage_coverage, "coverage analysis; fails only if the baseline is stale"),
     ("deploy", stage_deploy, "deployment scripts present and runnable"),
@@ -646,9 +663,9 @@ STAGES = [
 _NEEDS_ENVIRONMENT = {"ha", "ha-secondary-first", "perf"}
 
 # The stages --quick leaves out: those that need a deployed environment, the ThreadSanitizer stage, which takes about
-# 15 minutes, and the clang-tidy stage, which takes about 35. A run that leaves out any stage writes no record, so a
-# release cannot be made from it.
-_DROPPED_BY_QUICK = _NEEDS_ENVIRONMENT | {"tsan", "clang-tidy"}
+# 15 minutes, the AddressSanitizer stage, which takes about as long, and the clang-tidy stage, which takes about 35.
+# A run that leaves out any stage writes no record, so a release cannot be made from it.
+_DROPPED_BY_QUICK = _NEEDS_ENVIRONMENT | {"tsan", "asan", "clang-tidy"}
 
 
 def select_stages(args) -> list:
@@ -769,8 +786,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip", metavar="STAGE", action="append", default=[],
                         help="Skip this stage; repeatable.")
     parser.add_argument("--quick", action="store_true",
-                        help="Skip the stages that need a deployed, running environment, and the slow "
-                             f"ThreadSanitizer stage ({', '.join(sorted(_DROPPED_BY_QUICK))}). For a sanity run "
+                        help="Skip the stages that need a deployed, running environment, and the "
+                             f"slow sanitizer and clang-tidy stages ({', '.join(sorted(_DROPPED_BY_QUICK))}). For a sanity run "
                              "mid-work -- NOT sufficient before tagging a release, and it writes no record.")
     # Every stage used to be opt-in behind --all. Kept so an existing habit or script
     # does not fail, but it now describes the default and does nothing.

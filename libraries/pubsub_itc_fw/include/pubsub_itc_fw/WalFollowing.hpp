@@ -297,10 +297,16 @@ template <typename T> [[nodiscard]] std::unique_ptr<T> take_carried(const EventM
     return std::unique_ptr<T>(const_cast<T*>(reinterpret_cast<const T*>(message.payload())));
 }
 
-/// An inter-thread message that carries @p object, giving up ownership of it to the receiver.
+/// Destroys a T that carry() gave to a message which was then dropped without being delivered (EventMessage::free_carried_object()).
+template <typename T> void destroy_carried(const uint8_t* object) {
+    delete reinterpret_cast<const T*>(object);
+}
+
+/// An inter-thread message that carries @p object, giving up ownership of it to the receiver. If the message is
+/// dropped before it is delivered, the framework destroys the object (EventMessage::free_carried_object()).
 template <typename T> [[nodiscard]] EventMessage carry(ThreadID from, std::unique_ptr<T> object) {
     T* raw = object.release();
-    return EventMessage::create_itc_message(from, reinterpret_cast<const uint8_t*>(raw), static_cast<int>(sizeof(T)));
+    return EventMessage::create_carrying_message(from, reinterpret_cast<const uint8_t*>(raw), static_cast<int>(sizeof(T)), &destroy_carried<T>);
 }
 
 } // namespaces

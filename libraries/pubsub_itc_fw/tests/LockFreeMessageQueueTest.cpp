@@ -73,6 +73,7 @@
 #include <fcntl.h> // for F_SETFL
 
 #include <fstream>
+#include <memory>
 #include <pthread.h>
 #include <sched.h>
 #include <set>
@@ -83,10 +84,14 @@
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/BackoffWithYield.hpp>
+#include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/LockFreeMessageQueue.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
+#include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
 #include <pubsub_itc_fw/UseHugePagesFlag.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
+#include <pubsub_itc_fw/tests_common/CountedCarriedObject.hpp>
 #include <pubsub_itc_fw/tests_common/LatencyRecorder.hpp>
 
 using namespace pubsub_itc_fw;
@@ -438,6 +443,39 @@ TEST(LockFreeMessageQueueTest, EveryMessageObjectTheQueueConstructsIsDestroyedOn
         EXPECT_EQ(CountedMessage::alive, 2) << "a message taken from the queue left an object in its node that was never destroyed";
     }
     EXPECT_EQ(CountedMessage::alive, 0) << "a message still in the queue was not destroyed with the queue";
+}
+
+// A message that carries an object (carry()) and that the queue drops frees the object: one given to the queue after it
+// has shut down, which it refuses, and one still in the queue when the queue is destroyed (BUG-0390).
+TEST(LockFreeMessageQueueTest, AMessageGivenToTheQueueAfterItShutsDownFreesWhatItCarries) {
+    using pubsub_itc_fw::tests_common::CountedCarriedObject;
+    CountedCarriedObject::destroyed = 0;
+    LockFreeMessageQueue<EventMessage> queue(make_default_queue_config(), make_default_allocator_config());
+    queue.shutdown();
+    queue.enqueue(pubsub_itc_fw::tests_common::message_carrying_a_counted_object(ThreadID(1)));
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "the message the queue refused did not free what it carried";
+}
+
+TEST(LockFreeMessageQueueTest, MessagesStillInTheQueueWhenItIsDestroyedFreeWhatTheyCarry) {
+    using pubsub_itc_fw::tests_common::CountedCarriedObject;
+    CountedCarriedObject::destroyed = 0;
+    {
+        LockFreeMessageQueue<EventMessage> queue(make_default_queue_config(), make_default_allocator_config());
+        for (int count = 0; count < 3; ++count) {
+            queue.enqueue(pubsub_itc_fw::tests_common::message_carrying_a_counted_object(ThreadID(1)));
+        }
+        {
+            const std::optional<EventMessage> delivered = queue.dequeue();
+            if (delivered.has_value()) {
+                const std::unique_ptr<CountedCarriedObject> taken = take_carried<CountedCarriedObject>(*delivered);
+                EXPECT_NE(taken, nullptr) << "the consumer could not take the object";
+            } else {
+                ADD_FAILURE() << "the queue held no message";
+            }
+        }
+        EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "only the object the consumer took and let go of should be gone";
+    }
+    EXPECT_EQ(CountedCarriedObject::destroyed, 3) << "the two messages left in the destroyed queue did not free what they carried";
 }
 
 // Destructor behavior: ensures that destroying the queue drains

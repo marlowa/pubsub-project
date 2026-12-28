@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 71 open entries, and each is judged below. The figures:
+There are 70 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 71 open entries, and each is judged below. The figures:
 | New requirement | 9 |
 | Investigation | 16 |
 | Test or tool | 20 |
-| Defect that breaks no principle | 14: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389, BUG-0390 |
+| Defect that breaks no principle | 13: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
 
 **The decisions that would unblock the most.**
 
@@ -248,7 +248,6 @@ Sixteen entries.
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and names GenMC as the checker for C++ atomics | Run GenMC on the free list's code and record the result |
 | [BUG-0383](bug_list.md#bug_0383): no test makes the race happen in which `ExpandableSlabAllocator::allocate` itself must put the slab it switches away from on the queue of empty slabs | **Test or tool** | BUG-0361 batch 1c-ii, 26 December 2026: removing the step was caught by no test; reading the code shows it present and correct | A point in `allocate` at which a test can pause it, compiled only into test builds, and a test that makes the race happen there |
-| [BUG-0390](bug_list.md#bug_0390): an object carried by an inter-thread message is never freed if the message is dropped or is still queued when its thread stops | **Defect that breaks no principle** | LeakSanitizer reported a `ProducerReport` never freed at the end of `order_activity_recorder_tests`; `route_message` drops messages without saying so, and a discarded queue does not free what its messages carry | Free the object however the message ends, and a test of a carried object sent to a stopped thread, in the AddressSanitizer build |
 
 **Recommended order in this area.** BUG-0361 first, the review of the framework's tests, agreed with Andrew on 23
 December 2026. BUG-0119 with the shutdown sequence.

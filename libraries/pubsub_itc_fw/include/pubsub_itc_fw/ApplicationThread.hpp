@@ -1012,7 +1012,7 @@ class ApplicationThread {
   protected:
     void run_internal();
 
-    void process_message(const EventMessage& message);
+    void process_message(EventMessage& message);
 
     virtual void on_initial_event() {}
 

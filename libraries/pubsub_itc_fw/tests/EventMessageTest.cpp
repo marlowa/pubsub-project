@@ -1,7 +1,9 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <array>
 #include <cstdint>
+#include <memory>
 #include <utility>
 
 #include <gtest/gtest.h>
@@ -11,8 +13,13 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
+
+#include <pubsub_itc_fw/tests_common/CountedCarriedObject.hpp>
 
 using namespace pubsub_itc_fw;
+using pubsub_itc_fw::tests_common::CountedCarriedObject;
+using pubsub_itc_fw::tests_common::message_carrying_a_counted_object;
 
 namespace {
 
@@ -119,4 +126,39 @@ TEST_F(EventMessageTest, EventTypeToString) {
     EXPECT_EQ(EventType(EventType::Timer).as_string(), "Timer");
     EXPECT_EQ(EventType(EventType::InterthreadCommunication).as_string(), "InterthreadCommunication");
     EXPECT_EQ(EventType(EventType::Termination).as_string(), "Termination");
+}
+
+// A message made by carry() that is dropped without being delivered frees the object it carries, and only once
+// (BUG-0390).
+TEST_F(EventMessageTest, ACarriedObjectIsFreedOnceWhenItsMessageIsDropped) {
+    CountedCarriedObject::destroyed = 0;
+    EventMessage message = message_carrying_a_counted_object(ThreadID(1));
+    EXPECT_EQ(CountedCarriedObject::destroyed, 0) << "making the message destroyed the object";
+
+    message.free_carried_object();
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "the dropped message did not free what it carried";
+    EXPECT_EQ(message.payload(), nullptr) << "the message still points at the object it freed";
+
+    message.free_carried_object();
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "the object was freed twice";
+}
+
+// A message that carries no object, whose payload belongs to whoever made it, frees nothing and keeps its payload.
+TEST_F(EventMessageTest, AMessageThatCarriesNoObjectFreesNothing) {
+    const std::array<uint8_t, 4> payload{1, 2, 3, 4};
+    EventMessage message = EventMessage::create_itc_message(ThreadID(1), payload.data(), static_cast<int>(payload.size()));
+    message.free_carried_object();
+    EXPECT_EQ(message.payload(), payload.data());
+}
+
+// The object of a delivered message belongs to the receiver once it takes it, and the message does nothing more with it.
+TEST_F(EventMessageTest, ACarriedObjectTakenByItsReceiverIsFreedByTheReceiver) {
+    CountedCarriedObject::destroyed = 0;
+    {
+        const EventMessage message = message_carrying_a_counted_object(ThreadID(1));
+        const std::unique_ptr<CountedCarriedObject> taken = take_carried<CountedCarriedObject>(message);
+        ASSERT_NE(taken, nullptr) << "the receiver could not take the object";
+        EXPECT_EQ(CountedCarriedObject::destroyed, 0);
+    }
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "the receiver's pointer should destroy the object, once, and the message never";
 }

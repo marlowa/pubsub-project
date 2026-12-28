@@ -30,6 +30,9 @@ change in any release.
   sequencer compares the free space with the commands the record of command identifiers is reserved for, at the new
   required setting `wal.bytes_for_each_command` (833 bytes, measured), less what the WAL already holds, and logs the
   answer, at Warning when the space is short. It starts either way (BUG-0048).
+- **An `asan` stage in the release check.** It builds with AddressSanitizer and runs every unit and application test
+  program in that build; a program that reads or writes memory it does not own, or ends with memory it never freed,
+  fails it (BUG-0362).
 
 ### Fixed
 
@@ -38,6 +41,11 @@ change in any release.
   first: a new session could wait five seconds for numbering the gateway had given to the old one. It now refuses such a
   Logon with a Logout saying the comp id is already logged on, as the binary gateway does; the binary gateway now also
   refuses a second logon while the first is still being authenticated. Scenario 165 checks both (R-0249; BUG-0365).
+
+- **An object sent to another thread is freed if its message is never delivered.** The sequencer's WAL reading thread
+  and the order activity recorder send objects to another thread in messages that point at them. A message dropped on
+  the way, because its thread had stopped or was stopping, lost the object, and the AddressSanitizer build reported the
+  leak. Every place a message can be dropped now frees what it carries (BUG-0390).
 
 ## [0.8.0] - 2026-12-27
 

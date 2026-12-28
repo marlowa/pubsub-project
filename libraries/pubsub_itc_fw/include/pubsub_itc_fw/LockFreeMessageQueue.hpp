@@ -24,6 +24,18 @@
 
 namespace pubsub_itc_fw {
 
+/**
+ * @brief What a queue does with an element it drops without the consumer taking it: nothing.
+ *
+ * A queue drops the elements it is given while it is shutting down, and those it still holds when it is destroyed (and,
+ * in the Valgrind build, those it holds when it shuts down). An element type that owns something which would then be
+ * lost declares a function of this name for its own type, beside the type, and the queue finds that one by
+ * argument-dependent lookup instead of this. EventMessage does, to free the object a message made by carry() points at.
+ *
+ * @param[in,out] element The element being dropped.
+ */
+template <typename T> void discarded_by_queue([[maybe_unused]] T& element) {}
+
 #ifdef VALGRIND_BUILD
 
 /**
@@ -56,6 +68,9 @@ template <typename T> class LockFreeMessageQueue {
             return;
         }
         shutting_down_ = true;
+        for (T& element : queue_) {
+            discarded_by_queue(element);
+        }
         queue_.clear();
     }
 
@@ -63,6 +78,8 @@ template <typename T> class LockFreeMessageQueue {
         std::lock_guard<std::mutex> lock(mutex_);
 
         if (shutting_down_) {
+            T refused(std::forward<Args>(args)...);
+            discarded_by_queue(refused);
             return;
         }
 
@@ -163,6 +180,7 @@ template <typename T> class LockFreeMessageQueue {
   public:
     ~LockFreeMessageQueue() {
         shutdown();
+        discard_remaining();
     }
 
     LockFreeMessageQueue(const LockFreeMessageQueue&) = delete;
@@ -207,6 +225,8 @@ template <typename T> class LockFreeMessageQueue {
      */
     template <typename... Args> void enqueue(Args&&... args) {
         if (shutting_down_.load(std::memory_order_acquire)) {
+            T refused(std::forward<Args>(args)...);
+            discarded_by_queue(refused);
             return;
         }
 
@@ -343,6 +363,21 @@ template <typename T> class LockFreeMessageQueue {
     }
 
   private:
+    // For the destructor: hands each element still held to discarded_by_queue(). It walks the nodes from the tail,
+    // which holds the oldest element unless it is the stub, along their links; a node holds an element when has_data_
+    // says so. It does not use dequeue(), which calls the watermark handlers, because they belong to the queue's owner,
+    // which may be part way through being destroyed. Only the destructor calls it, when no thread uses the queue.
+    void discard_remaining() {
+        Node* node = tail_;
+        while (node != nullptr) {
+            Node* const next = node->next_.load(std::memory_order_acquire);
+            if (node->has_data_) {
+                discarded_by_queue(node->data());
+            }
+            node = next;
+        }
+    }
+
     void enqueue_stub_() {
         stub_.next_.store(nullptr, std::memory_order_relaxed);
         Node* prev_head = head_.exchange(&stub_, std::memory_order_acq_rel);

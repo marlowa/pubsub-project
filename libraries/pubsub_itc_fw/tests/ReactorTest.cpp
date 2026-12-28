@@ -10,6 +10,7 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -47,7 +48,9 @@
 #include <pubsub_itc_fw/TimerArmingNumber.hpp>
 #include <pubsub_itc_fw/TimerID.hpp>
 #include <pubsub_itc_fw/TimerType.hpp>
+#include <pubsub_itc_fw/WalFollowing.hpp>
 
+#include <pubsub_itc_fw/tests_common/CountedCarriedObject.hpp>
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/MisbehavingThreads.hpp>
 
@@ -310,6 +313,16 @@ class FakeThread : public ApplicationThread {
     }
 
     void on_itc_message([[maybe_unused]] const EventMessage& event_message) override {}
+};
+
+// A FakeThread whose test can hand it a message as its run loop would, after taking it off its queue.
+class MessageHandlingThread : public FakeThread {
+  public:
+    using FakeThread::FakeThread;
+
+    void handle(EventMessage& message) {
+        process_message(message);
+    }
 };
 
 // A thread that either takes a hot-path core of its own or stays on the background cores, as it is told.
@@ -829,6 +842,75 @@ TEST_F(ReactorTest, RouteMessageFromNonRunningOriginIsIgnored) {
     reactor.route_message(ThreadID(1), std::move(message));
 
     EXPECT_TRUE(target_thread->get_queue().empty());
+}
+
+// A message that carries an object (carry()) and that route_message drops frees the object, on each of the ways it can
+// be dropped (BUG-0390). A message it delivers does not: the object waits in the queue for the receiver to take.
+TEST_F(ReactorTest, AMessageRoutedBeforeInitializationFreesWhatItCarries) {
+    CountedCarriedObject::destroyed = 0;
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    EXPECT_THROW(reactor.route_message(ThreadID(1), message_carrying_a_counted_object(ThreadID(1))),
+                 PreconditionAssertion); // NOLINT(cppcoreguidelines-avoid-goto,hicpp-avoid-goto)
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "the refused message did not free what it carried";
+}
+
+TEST_F(ReactorTest, AMessageRoutedToAnUnknownOrStoppedThreadFreesWhatItCarries) {
+    CountedCarriedObject::destroyed = 0;
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    auto target = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "Target", ThreadID(1), make_queue_config(), make_allocator_config());
+    reactor.register_thread(target);
+    reactor.set_lifecycle_state(ReactorLifecycleState::Running);
+    reactor.set_initialization_complete(true);
+
+    reactor.route_message(ThreadID(1), message_carrying_a_counted_object(ThreadID(1)));
+    EXPECT_EQ(CountedCarriedObject::destroyed, 0) << "a delivered message freed what it carried, before its receiver could take it";
+    {
+        const std::optional<EventMessage> delivered = target->get_queue().dequeue();
+        if (delivered.has_value()) {
+            const std::unique_ptr<CountedCarriedObject> taken = take_carried<CountedCarriedObject>(*delivered);
+            EXPECT_NE(taken, nullptr);
+        } else {
+            ADD_FAILURE() << "the message to a running thread was not delivered, so this test can show nothing";
+        }
+    }
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1);
+
+    reactor.route_message(ThreadID(99), message_carrying_a_counted_object(ThreadID(1)));
+    EXPECT_EQ(CountedCarriedObject::destroyed, 2) << "a message to a thread the reactor does not know did not free what it carried";
+
+    target->set_lifecycle_state(ThreadLifecycleState::ShuttingDown);
+    reactor.route_message(ThreadID(1), message_carrying_a_counted_object(ThreadID(1)));
+    EXPECT_EQ(CountedCarriedObject::destroyed, 3) << "a message to a thread that is shutting down did not free what it carried";
+    EXPECT_TRUE(target->get_queue().empty());
+}
+
+TEST_F(ReactorTest, AMessageFromAThreadNoLongerRunningFreesWhatItCarries) {
+    CountedCarriedObject::destroyed = 0;
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    auto target = ApplicationThread::create<FakeThread>(logger_with_sink_.logger, reactor, "Target", ThreadID(1), make_queue_config(), make_allocator_config());
+    reactor.register_thread(target);
+    reactor.set_lifecycle_state(ReactorLifecycleState::Running);
+    reactor.set_initialization_complete(true);
+
+    reactor.route_message(ThreadID(1), message_carrying_a_counted_object(ThreadID(2)));
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "a message from a thread the reactor does not know did not free what it carried";
+    EXPECT_TRUE(target->get_queue().empty());
+}
+
+// A thread that is shutting down drops the messages it still takes off its queue; one that carries an object frees it.
+TEST_F(ReactorTest, AMessageAThreadDropsWhileShuttingDownFreesWhatItCarries) {
+    CountedCarriedObject::destroyed = 0;
+    const ReactorConfiguration configuration;
+    Reactor reactor(configuration, service_registry_, logger_with_sink_.logger);
+    auto thread = ApplicationThread::create<MessageHandlingThread>(logger_with_sink_.logger, reactor, "Handler", ThreadID(1), make_queue_config(),
+                                                                   make_allocator_config());
+    thread->set_lifecycle_state(ThreadLifecycleState::ShuttingDown);
+    EventMessage message = message_carrying_a_counted_object(ThreadID(2));
+    thread->handle(message);
+    EXPECT_EQ(CountedCarriedObject::destroyed, 1) << "the message dropped during shutdown did not free what it carried";
 }
 
 TEST_F(ReactorTest, FinalizePromotesShuttingDownToTerminated) {

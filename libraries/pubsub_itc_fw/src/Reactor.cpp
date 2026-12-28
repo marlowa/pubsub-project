@@ -186,10 +186,13 @@ ApplicationThread* Reactor::get_fast_path_thread(ThreadID id) const {
 }
 
 void Reactor::route_message(ThreadID target_id, EventMessage message) {
+    // A message this does not hand to the target's queue is dropped. One that carries a heap object (carry()) frees the
+    // object first, here, on the sender's thread, so that nothing is lost however the message ends (BUG-0390).
     const auto tag = message.type().as_tag();
     const bool is_reactor_event = (tag == EventType::Initial || tag == EventType::AppReady || tag == EventType::Timer || tag == EventType::Termination);
 
     if (!initialization_complete_.load(std::memory_order_acquire) && !is_reactor_event) {
+        message.free_carried_object();
         throw PreconditionAssertion(fmt::format("Standard message posted before Reactor initialization completed, event type {}", message.type().as_string()),
                                     __FILE__, __LINE__);
     }
@@ -198,26 +201,31 @@ void Reactor::route_message(ThreadID target_id, EventMessage message) {
     {
         auto it = fast_path_threads_.find(target_id);
         if (it == fast_path_threads_.end()) {
+            message.free_carried_object();
             return;
         }
         target = it->second;
     }
 
     if (target == nullptr) {
+        message.free_carried_object();
         return;
     }
 
     if (!target->is_running()) {
+        message.free_carried_object();
         return;
     }
 
     const auto lifecycle_state = target->get_lifecycle_state().as_tag();
     if (!is_reactor_event) {
         if (lifecycle_state == ThreadLifecycleState::ShuttingDown || lifecycle_state == ThreadLifecycleState::Terminated) {
+            message.free_carried_object();
             return;
         }
 
         if (lifecycle_state != ThreadLifecycleState::Operational) {
+            message.free_carried_object();
             throw PubSubItcException(fmt::format("Attempted to route non-reactor event {} to non-operational thread {} state {}", message.type().as_string(),
                                                  target->get_thread_name(), target->get_lifecycle_state().as_string()));
         }
@@ -233,6 +241,7 @@ void Reactor::route_message(ThreadID target_id, EventMessage message) {
         }
 
         if (origin == nullptr || !origin->is_running()) {
+            message.free_carried_object();
             return;
         }
     }

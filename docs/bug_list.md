@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 390 |
-| Open | 71 (36 defects, 35 tasks) |
-| Closed | 319 |
+| Open | 70 (35 defects, 35 tasks) |
+| Closed | 320 |
 | Next id | BUG-0391 |
 
 ## Open bugs by severity
 
-4 high, 26 medium, 41 low.
+4 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -83,7 +83,6 @@
 | [BUG-0387](#bug_0387) | low | defect | Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing |
 | [BUG-0388](#bug_0388) | low | defect | The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it |
 | [BUG-0389](#bug_0389) | low | defect | Nothing checks at start-up that a WAL segment can hold the largest record a component writes |
-| [BUG-0390](#bug_0390) | low | defect | An object carried by an inter-thread message is never freed if the message is dropped or is still queued when its thread stops |
 
 ---
 
@@ -2176,10 +2175,10 @@ and runs `ha_test.py --scenario all --secondary-engine-first`. It is in the reco
 needs it, and `--quick` leaves it out with the other stages that need a deployed venue. It has not yet been run as a
 stage; its clearing was run on its own and removed what it should.
 
-**Stage 2 waits for one problem.** The AddressSanitizer build now compiles, and 15 of its 16 test programs pass with
-nothing reported. The order activity recorder's passes all its tests and LeakSanitizer then reports an object carried
-by an inter-thread message that was never freed, [BUG-0390](#bug_0390). Whether the stage waits for that fix, is added
-with that one leak suppressed until it is fixed, or is added and fails until then, is for Andrew to decide.
+**Done: stage 2, on 28 December 2026.** The `asan` stage, after the `tsan` stage, runs `build.py --asan`, which builds
+with AddressSanitizer and runs every unit and application test program in that build; a leak LeakSanitizer reports
+fails it. It waited for [BUG-0390](#bug_0390), a leak of objects carried by inter-thread messages, which is fixed. It is
+in the record's list of stages, and `--quick` leaves it out.
 
 **Principle.** None is broken; a release can be made without checks the project already has.
 
@@ -2642,6 +2641,8 @@ There are two ways to settle it, and the choice is Andrew's. One is to pass the 
 settings, a segment size that cannot hold its largest record and the WAL entry's own header. The shipped segments are
 far larger than the largest message, so no shipped file is affected.
 
+## Closed
+
 ### BUG-0390: An object carried by an inter-thread message is never freed if the message is dropped or is still queued when its thread stops {#bug_0390}
 
 | | |
@@ -2649,25 +2650,21 @@ far larger than the largest message, so no shipped file is affected.
 | Severity | low |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
+| Fixed | 2026-12-28 -- a message made by `carry` records how its object is destroyed, and every place a message can be dropped frees the object: `Reactor::route_message`, a thread shutting down, and a queue that refuses a message or is destroyed holding some. Eight new tests in `EventMessageTest`, `LockFreeMessageQueueTest` and `ReactorTest` each fail with the freeing switched off; `order_activity_recorder_tests` in the AddressSanitizer build reported no leak in four runs |
 | How | Running the tests in the AddressSanitizer build for the first time as a release check stage ([BUG-0362](#bug_0362)): `order_activity_recorder_tests` passed all 69 of its tests, and LeakSanitizer then reported 72 bytes never freed, a `ProducerReport` made by `TestProducer::make_report` and sent by `ProducerReportSender::send` |
 | Impact | Only a program that is stopping loses memory this way, a few bytes for each message, so nothing runs short during the day. But the AddressSanitizer build reports the leak and fails, so the release check cannot have an AddressSanitizer stage that passes until it is fixed |
 | Description | `pubsub_itc_fw::carry` gives up ownership of a heap object and puts its address in an inter-thread message; the receiving thread takes ownership back with `take_carried`. If the message never reaches it, nothing frees the object: `Reactor::route_message` drops a message without saying so when the target thread is unknown, not running or shutting down, and a message still in a queue when its thread stops is discarded without its object |
 
-**What happens now.** `carry` (`WalFollowing.hpp`) releases the `std::unique_ptr` and passes the raw address as the
-message's payload. Four places send objects this way: `ProducerReportSender::send` (the Kafka producer's reports, from
-the client library's threads), `WalReadingThread` twice, and `SequencerThread` twice (commands to its WAL reading
-thread). In the run that found it, the test producer sent a report as the test was ending, and the receiving thread had
-stopped taking messages, so the report was never taken.
-
-**What is wanted.** A message that carries an object frees it however the message ends: taken by the receiver, dropped
-by `route_message`, or discarded with its queue. One way is for `route_message` to say whether it queued the message,
-so that a sender can free what it carried, and for a queue being discarded to free each carried object it still holds,
-which needs the message to say how its object is freed. A test that sends a carried object to a thread that has stopped,
-run in the AddressSanitizer build, shows it freed.
+**How it is fixed.** `carry` makes its message with `EventMessage::create_carrying_message`, which also records a
+function that destroys the object. `EventMessage::free_carried_object` calls that function once, and does nothing for a
+message that carries nothing. It is called by `Reactor::route_message` wherever it drops a message or throws instead of
+delivering it; by `ApplicationThread::process_message` for a message it drops because its thread is shutting down; and
+by `LockFreeMessageQueue`, for a message it is given after shutting down and for each message it still holds when it is
+destroyed, through a function `discarded_by_queue` that does nothing for other kinds of element. The message subtype
+field, which nothing could set, is removed to make room for the record. `docs/framework/application_thread_itc.md`
+section 4 describes it.
 
 **Principle.** None is broken: the memory is lost only as a program stops.
-
-## Closed
 
 ### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL {#bug_0048}
 

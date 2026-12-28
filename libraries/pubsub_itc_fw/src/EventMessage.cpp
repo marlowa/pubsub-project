@@ -51,6 +51,26 @@ EventMessage EventMessage::create_itc_message(ThreadID originating_thread_id, co
     return message;
 }
 
+EventMessage EventMessage::create_carrying_message(ThreadID originating_thread_id, const uint8_t* object, int size, void (*destroyer)(const uint8_t* object)) {
+    EventMessage message = create_itc_message(originating_thread_id, object, size);
+    message.carried_object_destroyer_ = destroyer;
+    return message;
+}
+
+void EventMessage::free_carried_object() {
+    if (carried_object_destroyer_ == nullptr || payload_ == nullptr) {
+        return;
+    }
+    void (*const destroyer)(const uint8_t* object) = carried_object_destroyer_;
+    carried_object_destroyer_ = nullptr;
+    destroyer(payload_);
+    payload_ = nullptr;
+}
+
+void discarded_by_queue(EventMessage& message) {
+    message.free_carried_object();
+}
+
 EventMessage EventMessage::create_raw_socket_message(const ConnectionID& connection_id, const uint8_t* data, int size, int64_t tail_position,
                                                      std::shared_ptr<MirroredBuffer> buffer_owner) {
     EventMessage message(EventType(EventType::RawSocketCommunication), data, size);

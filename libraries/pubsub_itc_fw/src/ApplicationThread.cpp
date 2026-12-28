@@ -804,7 +804,7 @@ void ApplicationThread::run_internal() {
     set_lifecycle_state(ThreadLifecycleState::ShuttingDown);
 }
 
-void ApplicationThread::process_message(const EventMessage& message) {
+void ApplicationThread::process_message(EventMessage& message) {
     // First act, before any dispatch work, so the reading is the queue wait and the wakeup
     // and nothing of ours. A message with no stamp is counted, not recorded: treating a zero
     // stamp as a real one would record the time since the monotonic epoch and put the whole
@@ -832,10 +832,13 @@ void ApplicationThread::process_message(const EventMessage& message) {
             // Connection teardown and other application events can legitimately
             // arrive while the thread is winding down. Drop them silently --
             // the thread is about to exit and the callbacks are not meaningful.
+            // A message that carries a heap object (carry()) frees it as it is dropped (BUG-0390).
             PUBSUB_LOG(logger_, FwLogLevel::Debug, "Thread {}: dropping {} event during shutdown (expected during connection teardown)", thread_name_,
                        type.as_string());
+            message.free_carried_object();
             return;
         }
+        message.free_carried_object();
         throw PreconditionAssertion("Non-reactor event received before thread is fully operational", __FILE__, __LINE__);
     }
 

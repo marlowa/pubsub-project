@@ -116,6 +116,11 @@ not for every change. To make sure it cannot be left out, the release check writ
 writes the text for the GitHub release after the tag is made, refuses to write anything unless the commit the tag
 names has such a record, listing every stage.
 
+**Every release has a memory check.** The `asan` stage builds with AddressSanitizer and runs every unit and application
+test program in that build; the integration test programs are not built with AddressSanitizer. A program fails if it
+reads or writes memory it does not own, or ends with memory it never freed. Like the `tsan` stage, `--quick` leaves it
+out.
+
 **Every release runs the HA suite twice.** The `ha` stage runs every scenario with the primary matching engine
 started first, and the `ha-secondary-first` stage runs them all again with `--secondary-engine-first`, so that the
 scenarios in which the secondary engine leads have run too. It clears the WALs and the open-order regions first, so that

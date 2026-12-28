@@ -72,7 +72,11 @@ class EventMessage {
   private:
     Header header_;
     const uint8_t* payload_{nullptr};
-    int itc_message_type_{-1};
+    // For an InterthreadCommunication message made by carry() (WalFollowing.hpp): the function that destroys the heap
+    // object its payload points at, used only when the message is dropped without being delivered
+    // (free_carried_object()). The receiver of a delivered message takes the object with take_carried() and this is
+    // not used. nullptr for every other message.
+    void (*carried_object_destroyer_)(const uint8_t* object){nullptr};
     int16_t pdu_id_{-1};
     // Whether the reactor counted this FrameworkPdu message against its connection's limit on the messages waiting
     // (docs/framework/bounding_messages_waiting.md). Messages queued before the limit took effect were not counted, and
@@ -110,17 +114,19 @@ class EventMessage {
     EventMessage& operator=(EventMessage&& other) = default;
 
     /**
-     * @brief Gets the ITC message subtype.
+     * @brief Frees the heap object this message carries, if it carries one, for a message that is being dropped
+     *        without being delivered.
      *
-     * Meaningful only when the event type is EventType::InterthreadCommunication.
-     * Identifies the specific ITC message variant as defined by the receiving
-     * thread's local ITC type registry.
+     * A message made by create_carrying_message() points at an object its sender made on the heap and gave up, for
+     * the receiver to take with take_carried(). A message that never reaches its receiver would lose the object:
+     * Reactor::route_message drops a message for a thread that is unknown, not running or shutting down, and a queue
+     * drops the messages it holds when it is destroyed and those it is given while shutting down. Each of those calls
+     * this. It must not be called for a message that has been delivered, whose object belongs to the receiver.
      *
-     * @return The ITC message subtype as a signed integer.
+     * Does nothing for a message that carries no object. Clears the record of the object, so that calling it a second
+     * time does nothing.
      */
-    [[nodiscard]] int itc_message_type() const {
-        return itc_message_type_;
-    }
+    void free_carried_object();
 
     /// Marks a FrameworkPdu message as counted against its connection's limit on the messages waiting. Reactor thread.
     void mark_counted_for_messages_waiting() {
@@ -217,6 +223,21 @@ class EventMessage {
      * @return EventMessage instance.
      */
     [[nodiscard]] static EventMessage create_itc_message(ThreadID originating_thread_id, const uint8_t* data, int size);
+
+    /**
+     * @brief Factory method for an inter-thread message that carries a heap object to its receiver (carry()).
+     *
+     * As create_itc_message(), with the function that destroys the object, so that a message dropped before it is
+     * delivered frees what it carries (free_carried_object()).
+     *
+     * @param[in] originating_thread_id The ID of the thread that created the message.
+     * @param[in] object                The object, which the sender made on the heap and gives up.
+     * @param[in] size                  The size of the object in bytes.
+     * @param[in] destroyer             Destroys the object; it must be the deletion that matches how it was made.
+     * @return EventMessage instance.
+     */
+    [[nodiscard]] static EventMessage create_carrying_message(ThreadID originating_thread_id, const uint8_t* object, int size,
+                                                              void (*destroyer)(const uint8_t* object));
 
     /**
      * @brief Factory method for raw socket data (e.g. for foreign protocols).
@@ -412,5 +433,16 @@ class EventMessage {
         return *reinterpret_cast<const T*>(payload_);
     }
 };
+
+/**
+ * @brief What a LockFreeMessageQueue of EventMessage does with a message it drops without it being taken: frees the
+ *        object the message carries, if it carries one (EventMessage::free_carried_object()).
+ *
+ * Declared here, beside EventMessage, so that every file that uses such a queue sees it, and found by the queue by
+ * argument-dependent lookup; the queue's own version, for any other element, does nothing.
+ *
+ * @param[in,out] message The message being dropped.
+ */
+void discarded_by_queue(EventMessage& message);
 
 } // namespaces
