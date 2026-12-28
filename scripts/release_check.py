@@ -59,6 +59,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import devenv
 import check_bug_list
 import build
 
@@ -511,6 +512,23 @@ def stage_ha(args) -> tuple[bool, str]:
     return code == 0, tail(out, 30)
 
 
+def stage_ha_secondary_first(args) -> tuple[bool, str]:
+    """Every high-availability scenario again, with the matching engine configured as secondary started first.
+
+    The suite ordinarily starts the primary matching engine first, so the scenarios in which the secondary engine leads
+    are run only with this flag. It runs after the ha stage, on the same ordinary build, and starts from cleared state:
+    the WALs and the matching engines' open-order regions are removed first, as devenv.py --fresh-wal --fresh-book
+    removes them, so that nothing the first suite left decides what this one finds. The order activity recorder's topic
+    is left alone, as ha_test.py leaves it: the suite runs a Kafka of its own and empties that topic itself.
+    """
+    environment = devenv.load_env(devenv.DEFAULT_ENV_FILE)
+    environment.setdefault("oar", {})["enabled"] = False
+    devenv.clear_durable_state(environment, PROJECT_ROOT / "installed", fresh_book=True, fresh_wal=True)
+    code, out = run([sys.executable, "scripts/ha_test.py", "--scenario", "all", "--secondary-engine-first"],
+                    timeout=args.test_timeout)
+    return code == 0, tail(out, 30)
+
+
 def stage_perf(args) -> tuple[bool, str]:
     """A performance smoke run through both gateways -- proves the pipeline carries
     load, not a benchmark.
@@ -618,13 +636,14 @@ STAGES = [
     ("deploy", stage_deploy, "deployment scripts present and runnable"),
     ("runnable", stage_runnable, "installed binaries resolve their shared libraries"),
     ("ha", stage_ha, "every ha_test scenario"),
+    ("ha-secondary-first", stage_ha_secondary_first, "every ha_test scenario again, the secondary matching engine started first, from cleared state"),
     ("perf", stage_perf, "performance smoke run"),
 ]
 
 # Stages that need a deployed, running environment rather than just a source tree.
 # They are part of a release check, not an optional extra: --quick drops them for a
 # mid-work sanity run, and a release is expected to run everything.
-_NEEDS_ENVIRONMENT = {"ha", "perf"}
+_NEEDS_ENVIRONMENT = {"ha", "ha-secondary-first", "perf"}
 
 # The stages --quick leaves out: those that need a deployed environment, the ThreadSanitizer stage, which takes about
 # 15 minutes, and the clang-tidy stage, which takes about 35. A run that leaves out any stage writes no record, so a
@@ -737,7 +756,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Pre-release verification. Not a normal build -- run this before tagging.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="Stages:\n" + "\n".join(f"  {name:<14} {desc}" for name, _, desc in STAGES),
+        epilog="Stages:\n" + "\n".join(f"  {name:<20} {desc}" for name, _, desc in STAGES),
     )
     parser.add_argument("--thirdparty", metavar="DIR",
                         help="Host third-party tree, mounted so the header-only deps resolve. "
@@ -810,7 +829,7 @@ def main() -> int:
                 note = " (slow; dropped by --quick)"
             else:
                 note = ""
-            print(f"  {name:<14} {desc}{note}")
+            print(f"  {name:<20} {desc}{note}")
         return 0
 
     selected = select_stages(args)

@@ -2168,8 +2168,18 @@ need a deployed venue are, if they take more than a few minutes.
 unit, application and integration test program under ThreadSanitizer. Andrew asked that the race check cannot be
 forgotten again, as it was for release 0.7.0, so a release check that ran every stage and passed them all writes a
 record of its commit in `tmp/release_checks/`, and `release_notes_for_github.py` will not write a release's text unless
-the tagged commit has that record, listing every stage. Stages 2 and 3 are still to be added; once they are stages of
-the release check, the record requires them too.
+the tagged commit has that record, listing every stage.
+
+**Done: stage 3, on 28 December 2026.** The `ha-secondary-first` stage, after the `ha` stage, removes the WALs and the
+matching engines' open-order regions with `devenv.clear_durable_state`, as `devenv.py --fresh-wal --fresh-book` does,
+and runs `ha_test.py --scenario all --secondary-engine-first`. It is in the record's list of stages, so a release now
+needs it, and `--quick` leaves it out with the other stages that need a deployed venue. It has not yet been run as a
+stage; its clearing was run on its own and removed what it should.
+
+**Stage 2 waits for one problem.** The AddressSanitizer build now compiles, and 15 of its 16 test programs pass with
+nothing reported. The order activity recorder's passes all its tests and LeakSanitizer then reports an object carried
+by an inter-thread message that was never freed, [BUG-0390](#bug_0390). Whether the stage waits for that fix, is added
+with that one leak suppressed until it is fixed, or is added and fails until then, is for Andrew to decide.
 
 **Principle.** None is broken; a release can be made without checks the project already has.
 

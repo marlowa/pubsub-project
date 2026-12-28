@@ -116,6 +116,11 @@ not for every change. To make sure it cannot be left out, the release check writ
 writes the text for the GitHub release after the tag is made, refuses to write anything unless the commit the tag
 names has such a record, listing every stage.
 
+**Every release runs the HA suite twice.** The `ha` stage runs every scenario with the primary matching engine
+started first, and the `ha-secondary-first` stage runs them all again with `--secondary-engine-first`, so that the
+scenarios in which the secondary engine leads have run too. It clears the WALs and the open-order regions first, so that
+nothing the first suite left decides what the second finds. Both need a deployed venue, and `--quick` leaves both out.
+
 The stages need not all pass in one run. Each stage that passes is noted for the commit it ran on, in
 `tmp/release_checks/passes/`, so when a stage fails for a reason outside the code, such as the time limit, only that
 stage and the ones after it are run again, with `--only`, on the same commit. A stage that fails on a commit removes
