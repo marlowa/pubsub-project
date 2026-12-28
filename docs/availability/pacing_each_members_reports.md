@@ -211,8 +211,20 @@ Each step leaves the venue working, and passes the developer loop on its own.
 | 4 | A live member that falls behind (section 7) | In each scenario a member stays connected and reads nothing while it places 100,000 orders, and is sent every report without being disconnected. Scenario 172: a FIX member. Scenario 173: a binary member. Scenario 174: a FIX member that has asked for 40,000 messages again. Scenario 175: the leading sequencer is killed after the member fell behind, and before it reads. Each was seen to fail with a fault put in the code on purpose |
 | 5 | The test for a member that has stopped reading (section 8) | Framework tests: a peer that takes a little at a time is kept, and is closed once it takes nothing; one for which nothing waits is kept, and so is one of the venue's own components. Scenario 176: a FIX member stops reading while it places 100,000 orders, is disconnected, logs on again and is sent every report once. Each was seen to fail with a fault put in the code on purpose |
 
-Every new scenario is made to fail on purpose before it is trusted. The time an order takes is measured before and after
-steps 3 and 4, three runs each, because those two touch the ordinary path.
+Every new scenario is made to fail on purpose before it is trusted.
+
+**The ordinary path is no slower.** Steps 3, 4 and 5 touch the path of an ordinary order, so three versions of the venue were
+timed on 28 December 2026: before step 3, before step 4, and with all five steps. Each was run six times, in a varied order, each
+time on a fresh venue, with 10,000 orders from one member at 1,000 a second through each gateway. The figures are the median of
+the six runs' average round trips, as the gateway measures them, with the lowest and highest run in brackets:
+
+| Gateway | Before step 3 | Before step 4 | All five steps |
+|---|---|---|---|
+| Binary | 109.5 µs (108.4 to 110.2) | 109.6 µs (108.3 to 112.8) | 109.8 µs (107.7 to 112.3) |
+| FIX | 108.8 µs (108.4 to 109.9) | 108.8 µs (107.5 to 112.9) | 109.0 µs (108.4 to 109.9) |
+
+The largest difference between versions, 0.3 µs, is smaller than the difference between two runs of the same version. The 99th
+percentiles, about 141 µs and 130 µs, do not differ either. A cost of less than about half a microsecond would not show in these runs.
 
 ## See also
 
