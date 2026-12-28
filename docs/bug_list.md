@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 399 |
+| Bugs recorded | 400 |
 | Open | 71 (36 defects, 35 tasks) |
-| Closed | 328 |
-| Next id | BUG-0400 |
+| Closed | 329 |
+| Next id | BUG-0401 |
 
 ## Open bugs by severity
 
@@ -2639,6 +2639,21 @@ handles no orders, so it can wait there. A scenario makes the write slow at a ch
 **Principle.** Breaks F4: no order-handling thread waits for the disk.
 
 ## Closed
+
+### BUG-0400: Four scenarios cannot pass, because each logs a member on while the client that placed its first orders still has that comp id's session {#bug_0400}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| Fixed | 2026-12-28 -- scenarios 85, 94, 95 and 164 of `ha_test.py` end the first client's session before they log the member on, as the other scenarios do. Each now passes. Every scenario was searched for the same mistake, and only these four had it |
+| How | Running scenario 95 to check the renaming of a file of message definitions |
+| Impact | On the venue, none. The four scenarios test an operator's halt and its lift, orders held when a halt cancels the book, and many members logging on at once, and none of that was tested until this was found |
+| Description | These four scenarios first have a client log on as `CLIENT` and place 1,000 orders, and leave it logged on. Each then logs a second client on under the same comp id. The FIX gateway refuses that logon, because a comp id has one session at a time on a gateway ([BUG-0365](#bug_0365)), so the scenario stops there |
+
+The gateway has refused a second logon since [BUG-0365](#bug_0365) was fixed on 27 December 2026. The whole set of scenarios had last been
+run earlier the same day.
 
 ### BUG-0397: A FIX member that asks for messages again while it has reports still to come is sent the wrong reports on the numbers it asked for, and never the right ones {#bug_0397}
 

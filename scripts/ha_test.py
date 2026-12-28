@@ -13990,6 +13990,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # orders, cancels the book and halts. The engine started afterwards must reject each held order, as the first and
         # only report of it, carry out the held cancel, and cancel the other order with the rest of the book.
         if scenario.assert_halt_voids_held_orders:
+            # The gateway lets a comp id have one session at a time, and the client that placed the baseline orders is logged on as this one.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
 
             gateway_port = gateway_listen_port(prefix, "a")
             member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
@@ -14151,6 +14156,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # automatic recovery. A lift asked for while no engine leads must be declined. Once an engine leads, trading stays
         # halted, with new orders refused at the gateway, until the operator lifts it; then a new order is accepted.
         if scenario.assert_operator_lift:
+            # The gateway lets a comp id have one session at a time, and the client that placed the baseline orders is logged on as this one.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
 
             gateway_port = gateway_listen_port(prefix, "a")
             member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
@@ -15535,6 +15545,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # Section 6.2. An operator halts trading while an engine leads, and later lifts the halt. Nothing may be cancelled
         # by the halt: an order placed before it must still be on the book after the lift.
         if scenario.assert_operator_halt:
+            # The gateway lets a comp id have one session at a time, and the client that placed the baseline orders is logged on as this one.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
 
             gateway_port = gateway_listen_port(prefix, "a")
             member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
@@ -19089,6 +19104,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── Simultaneous logons ───────────────────────────────────────────────
         if scenario.assert_simultaneous_logons_admitted:
             log("=== Simultaneous logons ===")
+            # The gateway lets a comp id have one session at a time, and the client that placed the baseline orders is logged on as this one.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
             check_simultaneous_logons(prefix, bin_dir, args)
 
         # ── Binary checks ─────────────────────────────────────────────────────
