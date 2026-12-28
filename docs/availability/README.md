@@ -7,6 +7,7 @@ different time budgets, and conflating them is the subject of a bug entry ([BUG-
 - [wal_and_ha.md](wal_and_ha.md) — How the log and the HA model fit together
 - [gateway_ha.md](gateway_ha.md) — Session identity, cancel-on-disconnect, and what a member sees across a failover
 - [session_binding.md](session_binding.md) — how a session outlives its connection: the gateway/sequencer protocol, and what each message is for
+- [a_binary_member_names_the_last_report_it_received.md](a_binary_member_names_the_last_report_it_received.md) — a design, not yet built: a binary member names the last report it received when it logs on, so that no report lost on the way is missed
 - [resend_provenance.md](resend_provenance.md) — which outbound number carried each execution report, and how a resend uses that to send reports again and gap-fill the rest
 - [order_acceptance.md](order_acceptance.md) — refusing orders the venue cannot process, and telling the member so
 - [matching_engine_presence.md](matching_engine_presence.md) — a design, not built: asking the arbiter whether any matching engine exists, rather than waiting on a timer to guess

@@ -188,7 +188,8 @@ rather than specify a second one.
 message, session-level ones included, so a venue answering a resend must know a numbering it does not
 otherwise keep. A binary recovery built on a cursor, "every report after this one", has no numbering
 laid over the stream. If a proposed binary mechanism could reproduce the problem, it has copied FIX's
-difficulty without FIX's reason for it.
+difficulty without FIX's reason for it. The design is
+[A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md).
 
 For testing, a binary client can exercise the shared machinery precisely, but not the FIX-specific
 behaviour: where `PossDupFlag` goes, `OrigSendingTime`, gap-fill rules, and how the member's engine
