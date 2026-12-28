@@ -28,6 +28,7 @@ add_executable(pubsub_itc_fw_tests
     InetAddressTest.cpp
     LockFreeMessageQueueTest.cpp
     LoggingConfigurationLoaderTest.cpp
+    MappedRecordRingTest.cpp
     MappedSlotStoreTest.cpp
     MemoryLockingAllocatorTest.cpp
     MillisecondClockTest.cpp

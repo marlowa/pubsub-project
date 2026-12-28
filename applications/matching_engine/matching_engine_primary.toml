@@ -157,6 +157,14 @@ region_path = "${matching_engine_order_book_region_path}"
 # different book from the one members were told of.
 region_capacity = ${matching_engine_order_book_region_capacity}
 
+# How many bytes of this engine's most recent reports are kept, in a file beside the region with
+# ".reports" added to its name, so that an engine started again after its process died can send the
+# reports that were on their way to the write-ahead log and never reached it. It must hold every report
+# that can be on its way at once; 64 MB holds about 200,000 reports of the usual size, against the
+# engine's own limit of 4,096 sent and not yet written. At least 1 MB, and a whole number of 32 bytes.
+# See docs/availability/reports_kept_in_the_region.md.
+reports_kept_bytes = 67108864
+
 
 [identifiers]
 # The file holding the secret the keys of this engine's OrderID and ExecID values are derived

@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
+#include <pubsub_itc_fw/MappedRecordRing.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 
@@ -337,6 +338,18 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // How many reports this instance produced while following that differ from the leader's of the same command.
     pubsub_itc_fw::CounterHandle follower_report_differences_counter_;
 
+    // The engine's most recent reports, each copied here before it is sent, in a file beside the region that outlives the
+    // process, so that an engine started again can send the ones the WAL never received
+    // (docs/availability/reports_kept_in_the_region.md). Its header keeps, as the owner's values, the trading day it
+    // belongs to and the first command whose reports it holds whole, as recent_reports_complete_from_value says.
+    pubsub_itc_fw::MappedRecordRing recent_reports_;
+    // The last command the region said this engine had applied, when this process started; zero for a new region.
+    int64_t region_current_to_at_start_{0};
+    // Whether this process has sent the reports the WAL lacked, which it does once.
+    bool recent_reports_sent_{false};
+    // How many reports could not be copied into the ring, because each was larger than a quarter of it; said at Error.
+    int64_t recent_reports_too_large_{0};
+
     // What makes the OrderID and ExecID values, from the secret in identifiers.secret_file. Read when the thread is
     // constructed, so that an engine whose secret cannot be read does not start.
     ReportIdentifiers report_identifiers_{ReportIdentifiers::read_secret_file(config_.identifier_secret_file)};
@@ -592,6 +605,28 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     /// Taking the lead: sends the kept reports of every command after @p reported_through, the last command the WAL holds
     /// every report of, and drops the rest.
     void send_kept_reports_after(int64_t reported_through);
+
+    /**
+     * @brief Opens the ring of the engine's most recent reports, in the file beside the region, after the region is open.
+     * @param[in] region_existed Whether the region was there already. A ring is only of use with the region it was
+     *                           written beside, so a new region is given a new ring.
+     *
+     * See docs/availability/reports_kept_in_the_region.md.
+     */
+    void open_recent_reports(bool region_existed);
+
+    /// Copies a report about to be sent into the ring of recent reports.
+    void keep_recent_report(const EngineReportSending::Report& report);
+
+    /**
+     * @brief Once in a process, at its first catch-up that leads or, with high availability off, its first catch-up:
+     *        sends from the ring the reports of the commands after @p reports_in_wal_through, the last command the WAL
+     *        holds every report of, up to the last command the region said this engine had applied when it started.
+     *
+     * Those are the reports that may have been on their way to the WAL when the process before this one died. Each is
+     * sent marked as a possible repeat. When some of them are no longer in the ring, it says so at Critical.
+     */
+    void send_recent_reports_the_wal_lacks(int64_t reports_in_wal_through);
 
     /// While following, checks that the record numbered @p seq_no is the next one; if it is not, says so and asks to be
     /// caught up again. Returns whether the record is to be acted on.

@@ -42,6 +42,11 @@ change in any release.
   Logon with a Logout saying the comp id is already logged on, as the binary gateway does; the binary gateway now also
   refuses a second logon while the first is still being authenticated. Scenario 165 checks both (R-0249; BUG-0365).
 
+- **A matching engine started again sends the reports that had not reached the WAL when it was killed.** The engine keeps
+  each report it sends in a file beside its open-order region, and on starting again sends those the WAL lacks, marked as
+  possible repeats. Without this a member was never told that such an order was on the book. The new setting
+  `[order_book] reports_kept_bytes`, the size of that file, is required in every matching engine configuration.
+  Scenario 167 checks it (BUG-0378).
 - **A member of the binary gateway is sent the reports produced while it had no connection.** As a FIX member already
   was: the binary gateway tells the sequencers the last report it sent each member, and asks for the rest when the member
   logs on again (R-0005). The sequencer also now writes a member's protocol into the WAL with each of its reports,

@@ -658,6 +658,11 @@ its record, so size it to the most orders open at one time, not to the day's ord
 $2^{28}-1$, because a cancel of every order numbers its reports in 28 bits. Change it only between
 trading days, with the region deleted: an engine whose region was made with a different capacity
 refuses to start. Both engines must have the same value. \\
+\texttt{order\_book.reports\_kept\_bytes} & How many bytes of the engine's most recent execution
+reports are kept, in a file beside the region with \texttt{.reports} added to its name, so that an
+engine started again after its process died can send the reports that were on their way to the
+write-ahead log and never reached it. It must hold every report that can be on its way at once. At
+least 1 MiB (1048576), and a whole number of 32 bytes. \\
 \texttt{order\_book.initial\_capacity} & How many open orders the table that finds an order's record
 is sized for at start-up. Set to \texttt{region\_capacity}, the table never grows during the day. At
 least 1. \\

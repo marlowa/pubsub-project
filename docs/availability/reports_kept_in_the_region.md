@@ -1,6 +1,6 @@
 # A restarted matching engine sends the reports the WAL never received {#reports_kept_in_the_region}
 
-**Status: a design, not yet built.** It answers [BUG-0378](../bug_list.md#bug_0378). Andrew decided on 28
+**Status: built.** It answers [BUG-0378](../bug_list.md#bug_0378). Andrew decided on 28
 December 2026 that the region is to hold each report until the WAL has it, and on the same day that the
 ring described here is sized by a setting rather than freed by an acknowledgement (section 5).
 
@@ -36,64 +36,84 @@ process.
 
 ## 3. The design
 
-**A second mapped region holds the engine's most recent reports**, in a ring of fixed-size slots, kept
-beside the open-order region and surviving the process in the same way.
+**A second mapped file holds the engine's most recent reports**, beside the open-order region, with
+`.reports` added to the region's name, and surviving the process in the same way. It is a ring of records
+of any length (`pubsub_itc_fw::MappedRecordRing`), because a report can be as large as the order it
+answers, up to 32 KiB, which a ring of fixed-size slots could hold only by giving every slot that size.
 
-- **Writing.** Each report the engine sends is copied into the next slot of the ring before it is handed
-  to the connection: the encoded report, the command that produced it, the command it answers, and the
-  session it is for. When the ring is full, the oldest slot is written over. The ring's header records the
-  lowest command all of whose reports are still in the ring: when a slot is written over, that figure
-  moves past the command whose report it held.
+- **Writing.** Each report the engine sends is copied into the ring before it is handed to the
+  connection: the encoded report, keyed by the command that produced it, with the command it answers and
+  the session it is for. When the ring is full, each record written takes the place of the oldest. The
+  writer never reads the oldest record to make room: each record is followed by its own length, so a
+  process opening the ring again finds the records by walking back from the newest. A death part way
+  through writing a record loses that record and nothing else: before writing, the writer records how far
+  its writing is about to reach, and a reader trusts no record those bytes may have written over.
 - **The order of steps** for a command becomes: change the order in the open-order region, copy the
   report into the ring, hand the report to the connection, publish the position. A death before the
-  publish is handled as now, by the command being applied again. A death after it finds the report in
+  publish is handled as before, by the command being applied again. A death after it finds the report in
   the ring.
-- **Recovery.** When the catch-up starts and R is known, the engine sends, before any report its catch-up
-  produces, every report in the ring whose command is after R and at or before N, oldest first, each marked
-  as a possible repeat, exactly as a promoted engine sends the reports it kept. A report whose command is
-  after R may already be in the WAL, because R is the last command of which the WAL holds every report,
-  not the last of which it holds any. Such a report is sent twice, marked as a possible repeat, which is
-  the safe direction: a member can recognise a repeat, but cannot recover a report it is never sent.
-- **When the ring has not held enough.** If the lowest command the ring still holds every report of is
-  more than one after R, some reports the WAL lacks have been written over and cannot be sent. The engine
-  says so in one line at Critical, which reaches syslog and so an operator, naming R and that command,
-  and carries on: the reports it does hold are still sent. It also sends a test event saying so, so that
-  a test can see it without reading the Quill log.
+- **Recovery.** The engine that is to send reports, which is one catching up to lead or, with high
+  availability off, the one instance, sends at the first catch-up of its process, once R is known and
+  before any report the catch-up produces, every report in the ring whose command is after R and at or
+  before N, oldest first, each marked as a possible repeat, as a promoted engine sends the reports it
+  kept. A restarted engine that follows its peer sends none: the peer took the lead with the reports it
+  kept while following. A report whose command is after R may already be in the WAL, because R is the
+  last command of which the WAL holds every report, not the last of which it holds any. Such a report is
+  sent twice, marked as a possible repeat, which is the safe direction: a member can recognise a repeat,
+  but cannot recover a report it is never sent.
+- **Which commands the ring holds every report of.** A new region is given a new ring, which holds every
+  report from the first command. A ring that cannot be used, or that belongs to another trading day, is
+  replaced by a new one, with a warning, and holds every report only of the commands after N. Once the
+  ring has written over a record, it holds every report only of the commands after the oldest it still
+  holds a report of, because that command's earlier reports may be among those written over.
+- **When the ring has not held enough.** If a command after R and at or before N comes before the first
+  command the ring holds every report of, its reports may never have reached the WAL and cannot be sent.
+  The engine says so in one line at Critical, which reaches syslog and so an operator, naming the
+  commands, and carries on: the reports it does hold are still sent. It also sends the test event
+  `RecentReportsSent`, saying so, which it sends in every case with the number of reports sent.
 
-**The size of the ring is a required setting**, `[order_book] reports_kept_after_a_restart`, as every
-setting is. It must hold the reports of every command whose reports can be on their way at once. The
-engine already limits that: it stops reading commands when 4,096 of its reports have been sent and not
-yet handed to the kernel ([pacing_the_engines_reports.md](pacing_the_engines_reports.md)). The proposed
-setting is 65,536 reports, sixteen times that, which also covers the kernel's buffers and the sequencer's
-queue. A slot holds the largest encoded report the venue can produce, so at about 512 bytes a slot the
-ring takes 32 MB, locked in memory with the open-order region.
+**The size of the ring is a required setting**, `[order_book] reports_kept_bytes`, as every setting is:
+at least 1 MiB, so that a quarter of the ring holds the largest report, and a whole number of 32 bytes.
+It must hold the reports of every command whose reports can be on their way at once. The engine already
+limits that: it stops reading commands when 4,096 of its reports have been sent and not yet handed to
+the kernel ([pacing_the_engines_reports.md](pacing_the_engines_reports.md)). The shipped files set 64 MB,
+which holds about 200,000 reports of the usual size, some fifty times that limit, and so also covers the
+kernel's buffers and the sequencer's queue. The ring is locked in memory with the open-order region, and
+is removed with it: by `devenv.py --fresh-book`, by `ha_test.py` before each scenario, and at the end of
+the day, when it is archived with the region.
 
 ## 4. What it costs, and how it is tested
 
 **The ordinary path does one more copy for each report**: a few hundred bytes into memory already
-mapped, locked and touched, and two stores to the ring's header. The normal path must not get slower, so
-the cost is measured with the matching engine's benchmark before and after, three runs each. A
-difference under 10 ns does not matter.
+mapped, locked and touched, a 24-byte header before them and their length after them, and two stores to
+the ring's header. `mapped_record_ring_bench` measures this for a record of 300 bytes, about the size of a
+usual report, in a ring of 64 MB that is locked in memory and already full. Pinned to one core, each of
+three runs gives a median of 19 ns for each report, and 23 to 24 ns at the 90th percentile. In a ring of
+1 MB, which fits in the processor's caches, the median is 14 to 15 ns, so the rest is the cost of writing
+to main memory. An order takes about 98 microseconds to cross the venue, so this adds about one part in
+five thousand.
 
 **Tests.**
 
 | What | What it requires |
 |---|---|
-| Unit tests of the ring | written over oldest first; the lowest command fully held moves as slots are written over; readable by a new process after the old one is killed; refused when written by another build or with another slot size, as the open-order region is |
-| Unit tests of recovery | the reports of the commands after R and at or before N are sent, oldest first, marked; none at or before R; a ring that has not held enough says so and still sends what it holds |
-| A scenario that kills the engine inside the window | a test event stops the engine sending reports after it has published a command's position. The engine is killed, started again, and the member must be sent that command's report, marked as a possible repeat. The scenario's check that replaying the WAL produces the reports the WAL holds must pass |
+| Unit tests of the ring, `MappedRecordRingTest` | records of any length survive the ring being opened again, oldest first; a full ring holds the newest records with none missing between them; a record too large is refused; a ring of another capacity or format, or a file that is not a ring, is refused and left as it was; a record left unfinished by a death is not held, nor is an older record it may have written over, even after a smaller record is written |
+| Scenario 167, `reports_kept_through_a_restart` | with one engine, `[test_events] stop_sending_reports_after_cl_ord_id` makes it hold every report after a named order, so that three orders are applied, and their positions published, with their reports never reaching the WAL. The engine is killed and started again, must say in `RecentReportsSent` that it sent at least the three and that none may be lost, and the member must be sent each order's acceptance once, marked PossResend. The scenario's check that replaying the WAL produces the reports the WAL holds must pass |
+
+The engine's part, which reports it sends from the ring, is tested by the scenario and not by unit tests:
+the matching engine's thread is not built in the unit tests.
 
 ## 5. Why a ring of fixed size, and not an acknowledgement
 
 The ring frees nothing when the WAL takes a report: it relies on its size to hold every report that can
 be on its way, and it says so when that was not enough. The alternative is for the leading sequencer to
 tell the leading engine, as it writes the engine's reports, the last command whose reports the WAL now
-holds. The engine would then free each slot exactly when it is no longer needed, and could never lose a
+holds. The engine would then free each record exactly when it is no longer needed, and could never lose a
 report to the ring being too small. But it adds a message from the sequencer to the engine on the
 ordinary path, and a ring is still needed to hold the reports until that message arrives.
 
 **Andrew chose the ring sized by a setting, with a line at Critical when it was not enough**, because it adds
-nothing to the messages of the ordinary path, and a ring sixteen times the engine's own limit on reports in
+nothing to the messages of the ordinary path, and a ring some fifty times the engine's own limit on reports in
 flight is not expected ever to be too small.
 
 ## See also

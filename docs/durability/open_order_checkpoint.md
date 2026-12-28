@@ -142,18 +142,25 @@ engine also refuses a repeated identifier while the first order is still on its 
 
 1. write the slot's contents
 2. set the live flag
-3. emit the execution report
+3. copy the execution report into the ring of recent reports beside the region, and emit it
 4. publish "this region is current to sequence N"
 
-**remove**: clear the live flag, emit the report, publish.
+**remove**: clear the live flag, copy and emit the report, publish.
 
-Both are constant time: one copy of an order's terms and two stores. Nothing
+Both are constant time: one copy of an order's terms, one copy of its report, and a few stores. Nothing
 walks, nothing waits, nothing locks.
 
-**The publish comes last, and that ordering is the whole of the safety.** A death
-anywhere before step 4 leaves the order above the published position, so recovery
-discards the slot and the sequencer's tail re-runs the accept — rebuilding the
-slot and emitting the report. Nothing is lost.
+**The publish comes last.** A death anywhere before step 4 leaves the order above
+the published position, so recovery discards the slot and the sequencer's tail
+re-runs the accept — rebuilding the slot and emitting the report.
+
+**A report emitted is not yet a report the WAL holds.** After step 4 the report
+can still be waiting to be written, in the kernel's buffers, or in the sequencer's
+hands, and a death then loses it, while the published position says the command is
+applied and so is not run again. That is what the ring of recent reports is for:
+the engine started again sends from it the reports of the commands after the last
+whose reports the WAL holds, up to the published position, marked as possible
+repeats ([reports_kept_in_the_region.md](../availability/reports_kept_in_the_region.md)).
 
 The price is that a death between 3 and 4 sends the report twice. That is the
 right way round: a report a member never receives cannot be recovered by the

@@ -37,6 +37,16 @@ endif()
 message(STATUS "  Added performance harness: fixed_pool_bench")
 
 # -----------------------------------------------------------------------------
+# mapped_record_ring_bench: what keeping one execution report in the matching engine's ring of recent reports costs.
+add_executable(mapped_record_ring_bench
+    src/MappedRecordRingBench.cpp
+)
+target_link_libraries(mapped_record_ring_bench PRIVATE pubsub_itc_fw)
+target_include_directories(mapped_record_ring_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
+target_compile_options(mapped_record_ring_bench PRIVATE -g -fno-omit-frame-pointer)
+message(STATUS "  Added performance harness: mapped_record_ring_bench")
+
+# -----------------------------------------------------------------------------
 # spin_wait_bench: what a spin loop costs, and what PAUSE in it is worth.
 #
 # Deliberately links nothing of this project: it measures the processor, not the framework,

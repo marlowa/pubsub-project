@@ -3,20 +3,19 @@
 | | |
 |---|---|
 | Bugs recorded | 392 |
-| Open | 71 (36 defects, 35 tasks) |
-| Closed | 321 |
+| Open | 70 (35 defects, 35 tasks) |
+| Closed | 322 |
 | Next id | BUG-0393 |
 
 ## Open bugs by severity
 
-5 high, 26 medium, 40 low.
+4 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0046](#bug_0046) | high | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
-| [BUG-0378](#bug_0378) | high | defect | A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted |
 | [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
@@ -2430,48 +2429,6 @@ The scenario must assert what the requirement states, not merely name it: a scen
 the cancel it expects. Then either correct its description and what it asserts, or record why a cancel is right in its
 case.
 
-### BUG-0378: A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted {#bug_0378}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-25 |
-| Recorded | 2026-12-26 |
-| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360: scenario 10's check that replaying the WAL produces the reports the WAL holds failed once. The cause was found on 28 December 2026 in the logs the suite kept of that run |
-| Impact | A member is never told that an order it sent is on the book. The order can trade, and the member is then sent a fill for an order it was never told was accepted |
-| Description | When a matching engine is killed after it has put an order on its book in its open-order region but before that order's report has reached the WAL, the engine started again takes its book from the region, asks to be caught up only from the commands after the region's, and so never sends the missing report. Nothing else sends it either |
-
-**What was seen, 25 December 2026, at 21:36.** Scenario 10 kills the matching engine with SIGKILL while orders are in
-flight and starts it again. The engine started again said "recovered 1004 open order(s) from the region at
-seq_no=2009", and, when its catch-up began, "the WAL holds every report up to command 2007". It asked for the commands
-after 2009. Command 2009 was the new order `ord1004`. The member `CLIENT` was sent acknowledgements of `ord1001`,
-`ord1002` and `ord1003` as its messages 1003, 1004 and 1005, the rejection of `ord1005` (command 2010, which the engine
-had died applying, voided) as message 1006, and nothing at any time for `ord1004`. The scenario's last check replays
-the WAL through a matching engine; the replay produced the acknowledgement of `ord1004`, as it should, and the WAL holds
-no such report, which is how the failure showed. The logs are kept in
-`tmp/ha_test_failures/20261225-213657-scenario-10-me_death_restart`.
-
-**What is known.**
-
-- The window is the time between the engine writing an order into its region and the order's report being written to
-  the WAL by the leading sequencer. A kill inside it is rare, which is why five runs of the scenario on its own passed.
-- `EngineCatchUp::started` records the last command the WAL holds every report of (`reports_in_wal_through_`, 2007
-  here) and sends no report again for a command at or before it. The commands after it and up to the region's last
-  (2008 and 2009 here) are neither sent again nor asked for, because the catch-up starts after the region's last.
-  `ord1003`, command 2008, was reported before the kill; `ord1004`, command 2009, was not.
-- The scenario's own checks of what the member was sent did not catch it; only the replay check did.
-
-**What is wanted.** A matching engine started again sends the report of every command after the last whose report the
-WAL holds, up to the last its region holds, unless the WAL holds that report by then. That needs a decision on how: the
-region could hold each command's report until the WAL does, the engine could be caught up from the last command whose
-report the WAL holds and rebuild those reports, or the region could be written only after the report is in the WAL. A
-test kills the engine inside that window, which a test event can make certain, and shows the member is sent the report.
-Andrew decided on 28 December 2026 that the region holds each report until the WAL has it. The design is
-[A restarted matching engine sends the reports the WAL never received](availability/reports_kept_in_the_region.md).
-
-**Principle.** V6 and V8 of the [design principles](design_principles.md): a command the gateway accepted is not
-answered, and a report the engine produced never reaches the member.
-
 ### BUG-0379: In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent {#bug_0379}
 
 | | |
@@ -2682,6 +2639,46 @@ arrives in the new message. Andrew confirmed the severity as high on the same da
 possible repeat.
 
 ## Closed
+
+### BUG-0378: A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reported that order once restarted {#bug_0378}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-26 |
+| Fixed | 2026-12-28 -- a matching engine keeps each report it sends in a ring of recent reports, in a file beside its open-order region, before sending it. Started again, it sends from the ring every report of a command after the last the WAL holds every report of, up to the last its region holds, marked as a possible repeat. If the ring did not hold enough, it says at Critical which commands may have lost a report. Scenario 167 kills the engine with three reports held, and checks that the member is sent each once |
+| How | The whole high availability suite, run with the primary matching engine first, while checking BUG-0360: scenario 10's check that replaying the WAL produces the reports the WAL holds failed once. The cause was found on 28 December 2026 in the logs the suite kept of that run |
+| Impact | A member is never told that an order it sent is on the book. The order can trade, and the member is then sent a fill for an order it was never told was accepted |
+| Description | When a matching engine is killed after it has put an order on its book in its open-order region but before that order's report has reached the WAL, the engine started again takes its book from the region, asks to be caught up only from the commands after the region's, and so never sends the missing report. Nothing else sends it either |
+
+**What was seen, 25 December 2026, at 21:36.** Scenario 10 kills the matching engine with SIGKILL while orders are in
+flight and starts it again. The engine started again said "recovered 1004 open order(s) from the region at
+seq_no=2009", and, when its catch-up began, "the WAL holds every report up to command 2007". It asked for the commands
+after 2009. Command 2009 was the new order `ord1004`. The member `CLIENT` was sent acknowledgements of `ord1001`,
+`ord1002` and `ord1003` as its messages 1003, 1004 and 1005, the rejection of `ord1005` (command 2010, which the engine
+had died applying, voided) as message 1006, and nothing at any time for `ord1004`. The scenario's last check replays
+the WAL through a matching engine; the replay produced the acknowledgement of `ord1004`, as it should, and the WAL holds
+no such report, which is how the failure showed. The logs are kept in
+`tmp/ha_test_failures/20261225-213657-scenario-10-me_death_restart`.
+
+**What is known.**
+
+- The window is the time between the engine writing an order into its region and the order's report being written to
+  the WAL by the leading sequencer. A kill inside it is rare, which is why five runs of the scenario on its own passed.
+- `EngineCatchUp::started` records the last command the WAL holds every report of (`reports_in_wal_through_`, 2007
+  here) and sends no report again for a command at or before it. The commands after it and up to the region's last
+  (2008 and 2009 here) are neither sent again nor asked for, because the catch-up starts after the region's last.
+  `ord1003`, command 2008, was reported before the kill; `ord1004`, command 2009, was not.
+- The scenario's own checks of what the member was sent did not catch it; only the replay check did.
+
+**How it is fixed.** `MappedRecordRing` is a file mapped into memory that holds the newest records written to it, in the
+order they were written, and survives the process that wrote them being killed. The size of the engine's ring is the
+required setting `[order_book] reports_kept_bytes`, 64 MB in the shipped files. The design is
+[A restarted matching engine sends the reports the WAL never received](availability/reports_kept_in_the_region.md).
+
+**Principle.** V6 and V8 of the [design principles](design_principles.md): a command the gateway accepted is not
+answered, and a report the engine produced never reaches the member.
 
 ### BUG-0391: A member of the binary gateway was not sent the reports produced while it had no connection {#bug_0391}
 

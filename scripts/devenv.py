@@ -930,12 +930,14 @@ def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh
             else:
                 print(f"  {path} (absent already)")
             # A region the engine found damaged at start-up is moved aside with ".unusable" added, and belongs to the
-            # same day as the region (docs/venue/start_and_end_of_day.md, section 2.1).
-            unusable = Path(f"{path}.unusable")
-            if section == _REGION[0] and unusable.exists():
-                size = unusable.stat().st_size
-                unusable.unlink()
-                print(f"  removed {unusable} ({size / 1e6:.0f} MB)")
+            # same day as the region (docs/venue/start_and_end_of_day.md, section 2.1). The recent reports the engine
+            # keeps beside its region, in the file with ".reports" added, go with the region
+            # (docs/availability/reports_kept_in_the_region.md).
+            for beside in (Path(f"{path}.unusable"), Path(f"{path}.reports")):
+                if section == _REGION[0] and beside.exists():
+                    size = beside.stat().st_size
+                    beside.unlink()
+                    print(f"  removed {beside} ({size / 1e6:.0f} MB)")
     # A fresh write-ahead log starts a new trading day, and the epochs start again with it. Records
     # of lease promises and of statements kept from the earlier day would outlive it: an arbiter
     # holding a statement from a higher epoch of that day treats every statement of the new day as

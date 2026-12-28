@@ -21,6 +21,11 @@
 
 namespace matching_engine {
 
+namespace {
+// The fewest bytes of recent reports an engine may keep: a quarter of the ring must hold the largest report.
+constexpr int64_t reports_kept_bytes_minimum = 1024L * 1024;
+} // namespaces
+
 MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::string& file_path) {
     pubsub_itc_fw::TomlConfiguration toml;
 
@@ -227,6 +232,14 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
         toml.get_required_except("order_book.growth_report_threshold_bytes", config.order_book_growth_report_threshold_bytes);
         toml.get_required_except("order_book.region_path", config.order_book_region_path);
         toml.get_required_except("order_book.region_capacity", config.order_book_region_capacity);
+        toml.get_required_except("order_book.reports_kept_bytes", config.order_book_reports_kept_bytes);
+        // A quarter of the ring must hold the largest report, which can be as large as the largest order, 32 KiB, and the ring
+        // keeps its records in whole numbers of 32 bytes.
+        if (config.order_book_reports_kept_bytes < reports_kept_bytes_minimum || config.order_book_reports_kept_bytes % 32 != 0) {
+            throw pubsub_itc_fw::ConfigurationException("MatchingEngineConfigurationLoader: order_book.reports_kept_bytes must be at least " +
+                                                        std::to_string(reports_kept_bytes_minimum) + " and a whole number of 32 bytes, got " +
+                                                        std::to_string(config.order_book_reports_kept_bytes));
+        }
         if (config.order_book_region_path.empty()) {
             throw pubsub_itc_fw::ConfigurationException("MatchingEngineConfigurationLoader: order_book.region_path must name a file");
         }

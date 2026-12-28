@@ -281,3 +281,21 @@ message StoppingBecauseBarred (id=245, version=1)
     i32 statement_epoch     # the epoch of the sequencer leadership that made the statement
     i64 statement_number    # the statement's number within that leadership
 end
+
+# ------------------------------------------------------------
+#  255 -- RecentReportsSent
+#  The engine, started again after its process died, has sent from the
+#  reports it keeps beside its region those of the commands after the last
+#  one the WAL holds every report of, up to the last command its region
+#  says it applied: the reports that may have been on their way to the WAL
+#  when the process died (docs/availability/reports_kept_in_the_region.md).
+#  Sent once in a process, at its first catch-up that leads or, with high
+#  availability off, at its first catch-up.
+# ------------------------------------------------------------
+message RecentReportsSent (id=255, version=1)
+    i64  count                   # how many reports were sent
+    i64  reports_in_wal_through  # the last command the WAL held every report of
+    i64  region_current_to       # the last command the region said this engine had applied
+    i64  complete_from           # the first command all of whose reports were still kept
+    bool some_may_be_lost        # true when a command after reports_in_wal_through came before complete_from, so its reports may be lost
+end

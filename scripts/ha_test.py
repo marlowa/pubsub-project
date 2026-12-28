@@ -1616,6 +1616,11 @@ class Scenario(NamedTuple):
     # while it is away, and when it logs on again it must be sent the cancel report, and not the acceptance it had already
     # been sent. See run_scenario's "binary reports produced while unbound" block, R-0005, and BUG-0391.
     assert_binary_unbound_reports_delivered: bool = False
+    # When True, with one matching engine, the engine holds every report after a named order, as one whose reports are on
+    # their way to the WAL does, and is killed with three orders applied and their reports never sent. Started again, it
+    # must send each of the three from the recent reports it keeps beside its region, marked as a possible repeat, and the
+    # member must be sent each once. See run_scenario's "reports on their way when the engine dies" block and BUG-0378.
+    assert_reports_kept_through_a_restart: bool = False
     # When True, gateway a is started with a small queue of waiting sends, the leading sequencer is
     # stopped while a member sends orders until the gateway closes its connection to it, and every
     # order must be accepted exactly once after the sequencer runs again. See run_scenario's
@@ -6697,6 +6702,25 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 167 -- reports on their way to the WAL when the matching engine dies are sent by the engine started again (BUG-0378).
+    #
+    # docs/availability/reports_kept_in_the_region.md. The one matching engine holds every report after a named order, so
+    # that three orders are applied, and their positions published in the region, with their reports never reaching the
+    # WAL. It is killed and started again, and must send those three reports from the ones it keeps beside its region.
+    Scenario(
+        number=167,
+        short_name="reports_kept_through_a_restart",
+        description="Reports on their way to the WAL when the matching engine dies are sent by the engine started again",
+        expected_outcome=(
+            "the engine started again says it sent the three reports the WAL lacked from the recent reports kept beside its "
+            "region, none of them lost; the member is sent each of the three orders' acceptance once, marked PossResend"
+        ),
+        orders_during_override=0,
+        orders_after_override=0,
+        assert_reports_kept_through_a_restart=True,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -8844,6 +8868,7 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
             if Path(f"/proc/{process.pid}").exists():
                 die(f"engines on the WAL: {engine} (PID {process.pid}) is still running after it was stopped")
             region.unlink(missing_ok=True)
+            Path(str(region) + ".reports").unlink(missing_ok=True)
             Path(str(region) + ".unusable").unlink(missing_ok=True)
     finally:
         for _, process in processes:
@@ -9240,6 +9265,9 @@ _ENGINE_HELD_REPORTS_AT_MOST = 50_000
 _RESTART_REPEATS_AT_MOST = 1_000
 _RESTART_CATCH_UP_SECONDS_AT_MOST = 5.0
 _STOP_APPLYING_CL_ORD_ID = "stop-applying-1"
+# The order after which the one engine of scenario 167 holds every report, and the three whose reports it then holds.
+_KEPT_THROUGH_RESTART_CL_ORD_ID = "kept-through-restart-stop"
+_KEPT_THROUGH_RESTART_HELD = ("kept-through-restart-1", "kept-through-restart-2", "kept-through-restart-3")
 _STOP_APPLYING_NOW: dict[str, str] = {}
 # The same for the engine that is to stop sending its reports ([test_events] stop_sending_reports_after_cl_ord_id).
 _STOP_SENDING_NOW: dict[str, str] = {}
@@ -10014,12 +10042,13 @@ def clear_open_order_regions(prefix: Path) -> None:
     session store, because in a deployment finding the previous process's region is the whole
     point.
 
-    The engine creates the region again at startup when it finds none.
+    The engine creates the region again at startup when it finds none. The recent reports the engine keeps beside its
+    region, in the file with ".reports" added to the region's name, go with it.
     """
     var_dir = venue_state_dir(prefix)
     if not var_dir.is_dir():
         return
-    for path in sorted(var_dir.glob("*open_orders.region")):
+    for path in sorted([*var_dir.glob("*open_orders.region"), *var_dir.glob("*open_orders.region.reports")]):
         try:
             path.unlink()
         except OSError as error:
@@ -11752,6 +11781,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         _READ_REPORTS_SLOWLY_US_NOW = scenario.sequencer_reads_reports_slowly_us
         if scenario.assert_engine_stops_working and scenario.engine_stops_by == "sending":
             _STOP_SENDING_NOW = {stops_working: "stop-sending-1"}
+        elif scenario.assert_reports_kept_through_a_restart:
+            _STOP_SENDING_NOW = {"matching_engine": _KEPT_THROUGH_RESTART_CL_ORD_ID}
         elif scenario.assert_engine_stops_working:
             _STOP_APPLYING_NOW = {stops_working: _STOP_APPLYING_CL_ORD_ID}
             if scenario.assert_both_engines_stop:
@@ -15547,6 +15578,76 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     f"{sent.reported_through}")
             log(f"  kept reports: {follower} sent {sent.count} report(s) it kept of commands after {sent.reported_through}, and the member "
                 f"was sent a New report for every one of the {ORDERS_PER_BURST} orders within {took:.2f}s -- OK")
+
+        # ── Reports on their way when the engine dies (BUG-0378, docs/availability/reports_kept_in_the_region.md) ──
+        if scenario.assert_reports_kept_through_a_restart:
+            what = "reports on their way when the engine dies"
+            log(f"=== {what.capitalize()} ===")
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+            time.sleep(_RAW_CLIENT_SETTLE)
+            member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+            member.connect()
+            member.logon(reset_seq_num=True)
+            if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+                member.close()
+                die(f"{what}: the raw client could not log on")
+
+            def give_up(reason: str) -> None:
+                member.close()
+                die(f"{what}: {reason}")
+
+            member.new_order_single(_KEPT_THROUGH_RESTART_CL_ORD_ID)
+            deadline = time.monotonic() + _RAW_REPLY_TIMEOUT
+            accepted = False
+            while time.monotonic() < deadline and not accepted:
+                reply = member.receive_until("8", timeout=1.0)
+                accepted = reply is not None and reply.get(11) == _KEPT_THROUGH_RESTART_CL_ORD_ID and reply.get(39) == "0"
+            if not accepted:
+                give_up(f"{_KEPT_THROUGH_RESTART_CL_ORD_ID}, after which the engine holds every report, was not accepted")
+            for cl_ord_id in _KEPT_THROUGH_RESTART_HELD:
+                member.new_order_single(cl_ord_id)
+            # Long enough for the engine to apply the three, and short of the time after which the sequencer would judge an
+            # engine that sends no report to have stopped working.
+            quiet_until = time.monotonic() + 1.5
+            while time.monotonic() < quiet_until:
+                reply = member.receive_until("8", timeout=0.25)
+                if reply is not None and reply.get(11) in _KEPT_THROUGH_RESTART_HELD:
+                    give_up(f"{reply.get(11)} was answered before the engine was killed, so its report was not held and the scenario "
+                         "tests nothing")
+            log(f"  the engine applied {_KEPT_THROUGH_RESTART_CL_ORD_ID} and holds every report after it; "
+                f"{len(_KEPT_THROUGH_RESTART_HELD)} orders sent to it, none answered")
+            kill_mark = _TEST_EVENTS.mark()
+            do_restart_step(RestartStep(proc_name="matching_engine", ready_log_name="matching_engine.log", ready=expect_started("matching_engine"),
+                                        ready_timeout=_ME_READY_TIMEOUT, resets_me_counter=True, settle_secs=0.0),
+                            proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
+            sent = engine_event("matching_engine", "RecentReportsSent", kill_mark, 60.0)
+            if sent is None:
+                give_up("the engine started again never said it sent the reports the WAL lacked from the recent reports beside its region")
+            if sent.some_may_be_lost:
+                give_up(f"the engine started again said reports may be lost: the WAL held every report up to command {sent.reports_in_wal_through}, "
+                     f"the region was current to {sent.region_current_to}, and the recent reports were whole only from {sent.complete_from}")
+            if sent.count < len(_KEPT_THROUGH_RESTART_HELD):
+                give_up(f"the engine started again sent {sent.count} report(s) from the recent reports beside its region, fewer than the "
+                     f"{len(_KEPT_THROUGH_RESTART_HELD)} orders whose reports it held when it was killed")
+            log(f"  the engine started again sent {sent.count} report(s) of the commands after {sent.reports_in_wal_through} up to "
+                f"{sent.region_current_to} from the recent reports beside its region -- OK")
+            answers: dict[str, list[tuple[str | None, str | None]]] = {cl_ord_id: [] for cl_ord_id in _KEPT_THROUGH_RESTART_HELD}
+            answer_deadline = time.monotonic() + 30.0
+            settle_until: float | None = None
+            while time.monotonic() < (settle_until if settle_until is not None else answer_deadline):
+                reply = member.receive_until("8", timeout=0.5)
+                if reply is not None and reply.get(11) in answers:
+                    answers[reply.get(11)].append((reply.get(39), reply.get(97)))
+                if settle_until is None and all(answers.values()):
+                    settle_until = time.monotonic() + 2.0
+            for cl_ord_id, statuses in answers.items():
+                if statuses != [("0", "Y")]:
+                    give_up(f"{cl_ord_id} was answered {len(statuses)} time(s), as (OrdStatus, PossResend) {statuses}, where it must be answered "
+                         "once, as accepted and marked PossResend (97=Y)")
+            log(f"  the member was sent each of the {len(_KEPT_THROUGH_RESTART_HELD)} orders' acceptance once, marked PossResend -- OK")
+            member.close()
 
         # ── Reports that differ: the follower finds it cannot lead ──
         if scenario.assert_follower_finds_reports_differ:

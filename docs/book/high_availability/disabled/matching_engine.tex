@@ -56,6 +56,13 @@ open, and the sequence number those orders are current to. The region is that
 checkpoint. It is the copy that outlives the process, and the log supplies only
 what has happened since.
 
+\textbf{The engine's most recent reports are kept beside the region.} An order is in
+the region before its execution report has reached the sequencer's log, so an
+engine that dies in between leaves an order that is open and that its member has
+not been told of. The engine therefore writes each report to a second file before
+sending it. That file has a fixed size, and the newest reports replace the oldest.
+See \texttt{docs/availability/reports\_kept\_in\_the\_region.md}.
+
 \subsubsection{How a restarted instance becomes current}
 \label{sec:ha:disabled:me:recovery}
 
@@ -64,6 +71,11 @@ number the checkpoint records. It then asks the sequencer for everything
 committed after that number. It applies what comes back without issuing execution
 reports, because those reports were issued the first time. It begins accepting
 orders once it has caught up.
+
+The sequencer tells the engine the last command whose reports its log holds in
+full. The engine sends the reports it kept for the commands after that one, up to
+the one its region is current to, and marks each as a report the member may
+already have seen, which is \reqref{R-0122}.
 
 \textbf{A promoted instance performs the same operation.} A follower that is
 promoted already holds a replica of the set and the sequence number that replica
@@ -88,8 +100,10 @@ exercised continually rather than only when a test produces a failover.
   \rationale{Catching up after a restart applies orders without issuing reports,
   on the ground that the reports were issued the first time. An order accepted
   whose report never left the engine is exactly the case where that ground does
-  not hold, so something must be able to tell the two apart.}
-  \uncovered{no scenario restarts the engine between acceptance and delivery}
+  not hold, so something must be able to tell the two apart. The last command whose
+  reports the sequencer's log holds in full is what tells them apart, and the
+  reports kept beside the region are what the engine sends.}
+  \covers{ha_test:167}
 \end{requirement}
 
 \begin{requirement}{R-0029}{A cancel request is always answered}

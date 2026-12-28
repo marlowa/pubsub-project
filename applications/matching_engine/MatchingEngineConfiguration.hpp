@@ -246,6 +246,14 @@ struct MatchingEngineConfiguration {
      *  A million costs roughly 320 MB of address space, which is not resident until touched. */
     int32_t order_book_region_capacity{1'000'000};
 
+    /** @brief How many bytes of the engine's most recent reports are kept beside the region, `[order_book] reports_kept_bytes`.
+     *
+     *  Every report the engine sends is copied into a ring of this size, in a file beside the region with ".reports" added
+     *  to its name, before it is sent. An engine started again after its process died sends from it the reports the WAL
+     *  never received (docs/availability/reports_kept_in_the_region.md). It must hold every report that can be on its way
+     *  to the WAL at once. At least 1 MiB, and a whole number of 32 bytes. */
+    int64_t order_book_reports_kept_bytes{64L * 1024 * 1024};
+
     /** @brief The file holding the secret the engine's OrderID and ExecID keys are derived from, as 64 hexadecimal digits.
      *
      *  Both engines of a pair must hold the same secret, or they would name the same report

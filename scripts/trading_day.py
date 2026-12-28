@@ -194,7 +194,7 @@ class DayFile:
     (the component that uses it does), zero when it records none.
 
     read_at_start says whether a component reads the file when it starts, and so could take it for the new day's: the
-    WALs and the files beside them, the open-order regions, the epoch files, the lease promise records and the arbiters'
+    WALs and the files beside them, the open-order regions and the recent reports beside them, the epoch files, the lease promise records and the arbiters'
     statements. Only those, and a run manifest of another day, stop a day from starting. The others cannot be taken for
     the new day's: a Quill log or captured output has its day in its name, the credentials file is exported again before
     any component starts, a FIX capture file is emptied as its gateway starts, and a region set aside as unusable is never
@@ -266,6 +266,9 @@ def files_of_the_day(env: dict, install_dir: Path, logs_of_day: Optional[int] = 
                 add(path, _recorded_by_text_file(path) if text else None)
     for region in devenv.durable_paths(env, install_dir, "order_book", "region_path"):
         add(region, None)
+        # The engine's recent reports, kept beside the region and read at start as the region is
+        # (docs/availability/reports_kept_in_the_region.md).
+        add(Path(f"{region}.reports"), None)
         add(Path(f"{region}.unusable"), None, read_at_start=False)
     for record in devenv.lease_records(env, install_dir):
         for path in (record, Path(f"{record}.tmp")):

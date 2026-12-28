@@ -65,6 +65,23 @@ namespace {
 
 // The arbiter pool's identity as a voter in deciding which matching engine leads. The engines are 1 and 2.
 constexpr int64_t arbiter_pool_voter_id = 3;
+
+// What a record in the ring of recent reports means, as MappedRecordRing::open() asks. Raised whenever
+// RecentReportHeader or what follows it changes.
+constexpr uint32_t recent_report_record_format = 1;
+
+// The owner's values in the ring of recent reports: the trading day it belongs to, and the first command whose reports
+// it holds whole. The ring holds every report of the commands from that one on, until it first writes over a report.
+constexpr size_t recent_reports_trading_day_value = 0;
+constexpr size_t recent_reports_complete_from_value = 1;
+
+// Before each report in the ring of recent reports, the rest of what sending it again needs; the encoded report follows.
+// The command that produced it is the record's key.
+struct RecentReportHeader {
+    int64_t answers;
+    fix_common::SessionIdentity session;
+    bool poss_resend;
+};
 constexpr char promise_recorder_thread_name[] = "mePromiseRec";
 
 // Which session an inbound envelope belongs to.
@@ -196,6 +213,7 @@ MatchingEngineThread::MatchingEngineThread(pubsub_itc_fw::ApplicationThread::Con
         throw pubsub_itc_fw::ConfigurationException(problem);
     }
     order_book_.set_trading_day(config_.trading_day);
+    open_recent_reports(region_existed);
 
     hold_memory_from_the_start();
     recover_open_orders(region_existed);
@@ -1085,6 +1103,8 @@ void MatchingEngineThread::send_er_to_sequencer(const pubsub_itc_fw_app::Executi
                                              repeat == ReportIsRepeat::yes,
                                              has_current_order_ingress_ns_,
                                              current_order_ingress_ns_};
+    // Kept before it is sent, so that it is there for an engine started again if this process dies before the WAL has it.
+    keep_recent_report(report);
     if (!report_sending_.send(report, epoch_, holding_reports_until_entitled())) {
         return;
     }
@@ -1667,6 +1687,117 @@ void MatchingEngineThread::keep_report(const pubsub_itc_fw_app::ExecutionReport&
     });
 }
 
+void MatchingEngineThread::open_recent_reports(bool region_existed) {
+    const std::string path = config_.order_book_region_path + ".reports";
+    const auto capacity = static_cast<size_t>(config_.order_book_reports_kept_bytes);
+    region_current_to_at_start_ = region_existed ? order_book_.published() : 0;
+    // A ring is only of use beside the region it was written with. With a new region, every report the engine is to send
+    // again comes from its catch-up, so the ring starts empty, holding every report from the first command.
+    if (!region_existed) {
+        static_cast<void>(std::remove(path.c_str()));
+        static_cast<void>(recent_reports_.open(path, capacity, recent_report_record_format));
+        recent_reports_.set_owner_value(recent_reports_trading_day_value, config_.trading_day);
+        recent_reports_.set_owner_value(recent_reports_complete_from_value, 0);
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: recent reports are kept at {}, {} MB, new with the region", path,
+                   capacity / pubsub_itc_fw::bytes_in_a_megabyte);
+        return;
+    }
+    // The region was there, so the ring beside it holds the reports the process before this one sent. One that cannot be
+    // used, or belongs to another day, is replaced by a new one, which holds no report of any command the region has
+    // already applied: if one of those never reached the WAL, it cannot be sent again, and the catch-up says so.
+    std::string replaced_because;
+    try {
+        if (!recent_reports_.open(path, capacity, recent_report_record_format)) {
+            replaced_because = "there was none";
+        } else if (recent_reports_.owner_value(recent_reports_trading_day_value) != config_.trading_day) {
+            replaced_because = "it belongs to trading day " + std::to_string(recent_reports_.owner_value(recent_reports_trading_day_value));
+        }
+    } catch (const pubsub_itc_fw::PubSubItcException& error) {
+        replaced_because = error.what();
+    }
+    if (replaced_because.empty()) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: recent reports are kept at {}, {} MB, as the process before left them",
+                   path, capacity / pubsub_itc_fw::bytes_in_a_megabyte);
+        return;
+    }
+    recent_reports_.close();
+    static_cast<void>(std::remove(path.c_str()));
+    static_cast<void>(recent_reports_.open(path, capacity, recent_report_record_format));
+    recent_reports_.set_owner_value(recent_reports_trading_day_value, config_.trading_day);
+    recent_reports_.set_owner_value(recent_reports_complete_from_value, region_current_to_at_start_ + 1);
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+               "MatchingEngineThread: the recent reports beside the region at {} could not be used ({}); a new ring is started, and a report of a command "
+               "up to {} that the WAL lacks cannot be sent again",
+               path, replaced_because, region_current_to_at_start_);
+}
+
+void MatchingEngineThread::keep_recent_report(const EngineReportSending::Report& report) {
+    RecentReportHeader header{};
+    header.answers = report.seq_no;
+    header.session = *report.session;
+    header.poss_resend = report.poss_resend;
+    if (!recent_reports_.append(report.produced_by_seq_no, reinterpret_cast<const uint8_t*>(&header), sizeof(header), report.bytes, report.size)) {
+        // Cannot happen with a ring of the size the configuration allows, a quarter of which holds the largest report.
+        ++recent_reports_too_large_;
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Error,
+                   "MatchingEngineThread: a report of command {}, {} bytes, is larger than a quarter of the recent reports kept, {} bytes, and is not kept "
+                   "({} so far)",
+                   report.produced_by_seq_no, report.size, recent_reports_.capacity_bytes(), recent_reports_too_large_);
+    }
+}
+
+void MatchingEngineThread::send_recent_reports_the_wal_lacks(int64_t reports_in_wal_through) {
+    recent_reports_sent_ = true;
+    const std::vector<pubsub_itc_fw::MappedRecordRing::HeldRecord> held = recent_reports_.held_records();
+    // The ring holds every report of the commands from complete_from on. Once it has written over a report, that is the
+    // command after the oldest it still holds a report of, whose earlier reports may be among those written over.
+    int64_t complete_from = recent_reports_.owner_value(recent_reports_complete_from_value);
+    if (recent_reports_.has_written_over()) {
+        complete_from = std::max(complete_from, held.empty() ? region_current_to_at_start_ + 1 : held.front().key + 1);
+    }
+    int64_t sent = 0;
+    for (const pubsub_itc_fw::MappedRecordRing::HeldRecord& record : held) {
+        if (record.key <= reports_in_wal_through || record.key > region_current_to_at_start_ || record.size < sizeof(RecentReportHeader)) {
+            continue;
+        }
+        RecentReportHeader header{};
+        std::memcpy(&header, record.bytes, sizeof(header));
+        HeldEngineReport report;
+        report.bytes = record.bytes + sizeof(header);
+        report.size = record.size - sizeof(header);
+        report.seq_no = header.answers;
+        report.produced_by_seq_no = record.key;
+        report.session = header.session;
+        report.poss_resend = true;
+        report_sending_.hold(report);
+        ++sent;
+    }
+    if (!stopped_sending_reports_by_test_) {
+        report_sending_.send_held_on_the_connections_up(epoch_);
+    }
+    // A command after the last the WAL holds every report of, and before the first the ring holds whole, may have had a
+    // report the WAL never received and that cannot be sent again.
+    const bool some_may_be_lost = reports_in_wal_through < region_current_to_at_start_ && reports_in_wal_through + 1 < complete_from;
+    if (some_may_be_lost) {
+        // TEST CONTRACT -- the scenario of BUG-0378 reads the test event below, not this line.
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                   "MatchingEngineThread: a report of a command from {} to {} may never reach its member: the WAL holds every report only up to command {}, "
+                   "this engine had applied up to command {}, and the recent reports kept beside the region hold every report only from command {}. "
+                   "Make [order_book] reports_kept_bytes larger",
+                   reports_in_wal_through + 1, std::min(complete_from - 1, region_current_to_at_start_), reports_in_wal_through, region_current_to_at_start_,
+                   complete_from);
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "MatchingEngineThread: sent {} report(s) of the commands after {}, the last the WAL holds every report of, up to {}, from the recent reports "
+               "kept beside the region",
+               sent, reports_in_wal_through, region_current_to_at_start_);
+    if (test_events_.has_value()) {
+        test_events_->send_event(
+            pubsub_itc_fw_app::RecentReportsSent::message_pdu_id,
+            pubsub_itc_fw_app::RecentReportsSent{sent, reports_in_wal_through, region_current_to_at_start_, complete_from, some_may_be_lost});
+    }
+}
+
 void MatchingEngineThread::send_kept_reports_after(int64_t reported_through) {
     static_cast<void>(report_comparison_.take_reports_after(reported_through, [this](const HeldEngineReport& kept) { report_sending_.hold(kept); }));
     if (!stopped_sending_reports_by_test_) {
@@ -1781,14 +1912,14 @@ void MatchingEngineThread::announce_role() {
 void MatchingEngineThread::hold_memory_from_the_start() {
     const size_t map_bytes = order_book_.map_bytes_to_hold();
     const size_t region_bytes = order_book_.region_bytes_to_hold();
-    const size_t kept_report_bytes = report_comparison_.bytes_to_hold_in_memory();
+    const size_t kept_report_bytes = report_comparison_.bytes_to_hold_in_memory() + recent_reports_.mapped_bytes();
     const size_t wanted = map_bytes + region_bytes + kept_report_bytes;
     using pubsub_itc_fw::bytes_in_a_megabyte;
     const pubsub_itc_fw::LockedMemoryLimit limit = pubsub_itc_fw::LockedMemoryLimit::current();
     const std::string limit_text = limit.text();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MatchingEngineThread: locking its memory -- {} MB for the order book's map, {} MB for its region and {} MB for the reports kept while "
-               "following, {} MB in all, against a limit on locked memory of {}",
+               "following and the recent reports kept beside the region, {} MB in all, against a limit on locked memory of {}",
                map_bytes / bytes_in_a_megabyte, region_bytes / bytes_in_a_megabyte, kept_report_bytes / bytes_in_a_megabyte, wanted / bytes_in_a_megabyte,
                limit_text);
 
@@ -1823,6 +1954,11 @@ void MatchingEngineThread::hold_memory_from_the_start() {
     if (kept_reports_error != 0) {
         refuse("the store of reports kept while following", kept_reports_error);
     }
+    const int recent_reports_error = recent_reports_.lock_in_memory();
+    if (recent_reports_error != 0) {
+        refuse("the recent reports kept beside the region", recent_reports_error);
+    }
+    recent_reports_.warm();
     const int64_t elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: its memory is locked, {} MB, in {} ms", wanted / bytes_in_a_megabyte,
                elapsed_ms);
@@ -2070,6 +2206,12 @@ void MatchingEngineThread::handle_follow_started(const pubsub_itc_fw::EventMessa
     }
     if (role_.latest_request_asked_to_follow()) {
         report_comparison_.start_keeping_after(started.after_seq_no);
+    }
+    // The reports on their way to the WAL when the process before this one died are sent by the engine that is to send
+    // reports: one catching up to lead, or, with high availability off, the one instance. They come before the reports
+    // kept while following, which are of later commands.
+    if (!recent_reports_sent_ && (role_.catching_up_to_lead() || !ha_enabled_)) {
+        send_recent_reports_the_wal_lacks(catch_up_.reports_in_wal_through());
     }
     if (role_.catching_up_to_lead()) {
         send_kept_reports_after(catch_up_.reports_in_wal_through());

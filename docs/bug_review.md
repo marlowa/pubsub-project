@@ -8,11 +8,11 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 71 open entries, and each is judged below. The figures:
+There are 70 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 4: BUG-0119, BUG-0363, BUG-0378, BUG-0392; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 3: BUG-0119, BUG-0363, BUG-0392; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0379, pacing each member's missed reports |
@@ -185,13 +185,12 @@ BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 n
 
 ## 3. The matching engine
 
-Three entries.
+Two entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0216](bug_list.md#bug_0216): sending every record to the follower engine adds about 2 microseconds at the median | **Investigation** | One run of each build was compared; the spread between runs of one build is not measured | Measure that spread first; only then decide whether to reduce it |
 | [BUG-0352](bug_list.md#bug_0352): a standby engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second | **Investigation** | One run, on 21 Dec 2026; the Quill log was written over, so only the progress figures remain. The slow part follows the cancels of four sessions' orders, which is what BUG-0287, closed, produced | Make the run again, now with BUG-0287's change, and find what the catch-up waits on in any slow part left |
-| [BUG-0378](bug_list.md#bug_0378): a matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted | **Breach of a named principle** | Scenario 10, 25 December 2026, in the logs the suite kept: the engine recovered its book to command 2009, the WAL held reports to 2007, the catch-up started after 2009, and `ord1004`, command 2009, was never reported | Decide how a restarted engine sends those reports, then a test that kills it inside the window |
 
 **Recommended order in this area.** BUG-0352 first: the run made again shows whether BUG-0287's change was the whole
 of it. BUG-0216 is a measurement.

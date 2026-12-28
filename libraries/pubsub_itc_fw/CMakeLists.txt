@@ -92,6 +92,7 @@ set(PUBSUB_ITC_FW_SRC
         src/MirroredBuffer.cpp
         src/LockedMemory.cpp
         src/MappedSlotStore.cpp
+        src/MappedRecordRing.cpp
         src/PduProtocolHandler.cpp
         src/InboundConnectionManager.cpp
         src/OutboundConnectionManager.cpp
