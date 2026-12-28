@@ -641,8 +641,9 @@ gateway the member's session is connected through at the moment it sends, so a m
 reconnects, to the same gateway or its backup, still receives reports for orders placed before. A
 report that must wait for the follower (V5) waits in the leader. A follower keeps a copy of every
 report for about the last 4.25 seconds (`KeptReportStore`), and on taking over forwards them all, each
-marked as a possible repeat, because it cannot tell which the old leader forwarded. A member that
-missed reports while disconnected asks for them with a FIX resend request.
+marked as a possible repeat, because it cannot tell which the old leader forwarded. A member that logs
+on again is sent, unasked, the reports produced for it while it had no connection (R-0005); a FIX member
+that misses reports on a connection asks for them again with a resend request.
 
 **Why.** The member's record of its orders is built from these reports: a missing fill means it does
 not know it has traded, and a missing cancel confirmation means it believes an order is in the market
@@ -659,13 +660,16 @@ leader forwarded, and the session state.
 **What checks it.** `ha_test.py` scenario 65, in which reports the leader received but never forwarded
 reach the member from the new leader, and the session scenarios.
 
-**Today: holds on the paths tested, with three known gaps.**
+**Today: holds on the paths tested, with four known gaps.**
 
 - A report that reached neither sequencer, for example because the matching engine's connection to the
   follower was down when the leader died, can be recovered only by an order status enquiry (R-0002),
   which the venue does not answer: [BUG-0089](bug_list.md#bug_0089).
-- The binary order gateway cannot recover the reports a member missed while disconnected:
+- The binary order gateway does not recover the reports in flight when one of its instances dies:
   [BUG-0046](bug_list.md#bug_0046).
+- A binary member is never told that a report may be a repeat, because the binary execution report has
+  no field for the mark, so the repeats a new leader or a restarted engine sends it look like new
+  events: [BUG-0392](bug_list.md#bug_0392).
 - A resend from far back, or a member logging on after being away most of the day, makes the sequencer
   read much of the day's WAL on the thread that sequences orders, so late in a busy day one member's
   request could stop the sequencer taking orders for minutes:

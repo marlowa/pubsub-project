@@ -67,6 +67,19 @@ struct BinarySession {
     int64_t order_id_counter{1};
     int64_t exec_id_counter{1};
 
+    /**
+     * @brief The WAL sequence number of the last execution report sent to this session's member; zero before the first.
+     *
+     * Reported to the sequencers when the session ends (SessionUnbound) and every two seconds while it is open
+     * (SessionSequenceUpdate). When the member logs on again, the leading sequencer sends it every report for it the WAL
+     * holds after this one, which are the reports produced while it had no connection (R-0005).
+     */
+    int64_t last_report_delivered{0};
+
+    /// The value of last_report_delivered last sent to the sequencers in a SessionSequenceUpdate, so that an update is
+    /// sent only when it has moved.
+    int64_t last_report_delivered_reported{0};
+
     /** @brief True between sending the AuthenticationRequest and the result arriving. */
     bool auth_pending{false};
 

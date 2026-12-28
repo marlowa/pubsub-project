@@ -332,6 +332,16 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void announce_session_bound(const BinarySession& session);
     void announce_session_unbound(const BinarySession& session);
 
+    // Asks the sequencers, once a member has logged on, for the reports produced for it while it had no connection
+    // (UndeliveredReportsRequest). The leading sequencer sends them as ordinary reports, oldest first, before any newer
+    // report for the member (R-0005).
+    void ask_for_undelivered_reports(const BinarySession& session);
+
+    // Tells the sequencers, for each open session whose figure has moved since it was last told, the last report its
+    // member was sent (SessionSequenceUpdate). Run every two seconds, so that if this gateway dies without unbinding a
+    // session, the reports sent again when the member logs on are at most those of the last two seconds.
+    void report_reports_delivered();
+
     // Announce, down a sequencer link that has just come up, every session logged on here, as still
     // connected (SessionBound.still_connected). The sequencer keeps where each session is connected
     // only in memory, so one that has restarted knows of none, and drops every report for a session
@@ -389,6 +399,8 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     fix_common::AuthenticationServiceLink auth_service_primary_{config_.authentication_heartbeat_interval};
     fix_common::AuthenticationServiceLink auth_service_secondary_{config_.authentication_heartbeat_interval};
     pubsub_itc_fw::TimerID authentication_heartbeat_timer_id_{};
+    // Recurring, every two seconds: report_reports_delivered().
+    pubsub_itc_fw::TimerID reports_delivered_timer_id_{};
     // How many AuthenticationHeartbeats this gateway has sent; the number of the last one.
     int64_t authentication_heartbeats_sent_{0};
     pubsub_itc_fw::ConnectionID sequencer_primary_connection_id_{};

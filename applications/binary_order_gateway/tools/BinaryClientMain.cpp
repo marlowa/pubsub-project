@@ -17,6 +17,7 @@
 #include <endian.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -30,7 +31,6 @@
 #include <iostream>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include <fmt/format.h> // IWYU pragma: keep
@@ -149,7 +149,8 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("               give up waiting for a reply after this many seconds and\n");
             fmt::print("               exit with status 3 (default: wait for ever)\n");
             fmt::print("  --stay-seconds\n");
-            fmt::print("               stay logged on this many seconds, sending nothing, and then\n");
+            fmt::print("               stay logged on this many seconds, sending nothing and printing\n");
+            fmt::print("               every report the gateway sends meanwhile, and then\n");
             fmt::print("               leave, rather than placing orders\n");
             return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
@@ -353,6 +354,52 @@ bool print_if_session_status(int16_t pdu_id, int64_t seq_no, const std::vector<u
     return true;
 }
 
+/**
+ * @brief Stays logged on for @p seconds, sending nothing, and prints every message the gateway sends meanwhile: the
+ *        reports a member is sent unasked when it logs on, those produced while it had no connection among them.
+ *
+ * Each message is waited for with poll() first, so that the time running out can never leave a message half read.
+ * @return 0 when the time is up, 1 if the connection closed or a message could not be read.
+ */
+int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffer) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    std::vector<uint8_t> payload;
+    int16_t pdu_id = 0;
+    int64_t seq_no = 0;
+    std::string request_id;
+    while (true) {
+        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        if (remaining.count() <= 0) {
+            return 0;
+        }
+        pollfd readable{socket_fd, POLLIN, 0};
+        const int ready = ::poll(&readable, 1, static_cast<int>(remaining.count()));
+        if (ready == 0) {
+            return 0;
+        }
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            std::perror("poll");
+            return 1;
+        }
+        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload)) {
+            fmt::print("connection closed while staying logged on\n");
+            return 1;
+        }
+        if (print_if_logout(pdu_id, seq_no, payload, arena_buffer) || print_if_session_status(pdu_id, seq_no, payload, arena_buffer, request_id)) {
+            continue;
+        }
+        if (pdu_id == pubsub_itc_fw_app::ExecutionReport::message_pdu_id || pdu_id == pubsub_itc_fw_app::OrderCancelReject::message_pdu_id ||
+            pdu_id == pubsub_itc_fw_app::RequestRefused::message_pdu_id) {
+            static_cast<void>(print_cancel_reply(pdu_id, seq_no, payload, arena_buffer));
+            continue;
+        }
+        fmt::print("unexpected PDU id {}\n", pdu_id);
+    }
+}
+
 int64_t now_nanoseconds() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
@@ -416,14 +463,15 @@ int run_program(int argc, char** argv) {
     fmt::print("logged on as '{}'\n", options.comp_id);
     std::string session_status_request_id;
 
-    // Stay mode: hold the logon for a while, sending nothing, and leave. What has been printed is flushed first, so that
-    // a program reading this one's output through a pipe learns at once that it has logged on, not when it leaves.
+    // Stay mode: hold the logon for a while, sending nothing, printing what the gateway sends, and leave. What has been
+    // printed is flushed first, so that a program reading this one's output through a pipe learns at once that it has
+    // logged on, not when it leaves.
     if (options.stay_seconds > 0) {
         std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
-        std::this_thread::sleep_for(std::chrono::seconds(options.stay_seconds));
+        const int stayed = stay_and_print(socket_fd, options.stay_seconds, arena_buffer);
         ::close(socket_fd);
         fmt::print("done\n");
-        return 0;
+        return stayed;
     }
 
     // Session status mode: ask what the venue is doing, print every TradingSessionStatus until the answer, and exit.

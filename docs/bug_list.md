@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 390 |
-| Open | 70 (35 defects, 35 tasks) |
-| Closed | 320 |
-| Next id | BUG-0391 |
+| Bugs recorded | 392 |
+| Open | 71 (36 defects, 35 tasks) |
+| Closed | 321 |
+| Next id | BUG-0393 |
 
 ## Open bugs by severity
 
-4 high, 26 medium, 40 low.
+5 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -17,6 +17,7 @@
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0378](#bug_0378) | high | defect | A matching engine killed after putting an order on its book, before the order's report reached the WAL, never reports that order once restarted |
+| [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -1516,10 +1517,13 @@ than assumed, which was right, and it has stayed open since.
 Until it is answered, a binary member and a FIX member get materially different guarantees from
 the same venue across the same failure.
 
-The same is true of a report produced while a member had no connection (R-0005). The FIX gateway asks
-the leading sequencer for such reports with `UndeliveredReportsRequest` once a session is established,
-and is sent them ([BUG-0088](#bug_0088)). The binary order gateway does not ask, and records no
-`last_report_delivered` for a session, so a binary member is not sent them.
+A report produced while a member had no connection (R-0005) is a different case, and is no longer part of
+this entry: a binary member is now sent those when it logs on again, as a FIX member is
+([BUG-0391](#bug_0391)). What is left here is the report in flight when a binary gateway instance dies,
+which no figure the gateway reported can account for. The way agreed with Andrew on 28 December 2026 is a
+cursor: each binary execution report carries its WAL sequence number, and a member's Logon carries the
+last one it received, so that the sequencer sends what came after it. Changing the binary protocol to do
+so is no concern before release 1.0.0.
 
 **Design it with [Resend provenance](availability/resend_provenance.md), added 2026-08-27.** That
 design changes the sequencer's replay contract, and this task will consume the same contract, so
@@ -2641,7 +2645,58 @@ There are two ways to settle it, and the choice is Andrew's. One is to pass the 
 settings, a segment size that cannot hold its largest record and the WAL entry's own header. The shipped segments are
 far larger than the largest message, so no shipped file is affected.
 
+### BUG-0392: A binary member is never told that a report may be a repeat {#bug_0392}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| How | Fixing [BUG-0391](#bug_0391): checking how a report the sequencer sends again as a possible repeat reaches a binary member |
+| Impact | A binary member sent a report twice cannot tell the second from a new event: after a change of sequencer leader, a restarted matching engine catching up, or a gateway dying without saying how far it had served a member, a binary member can see an acceptance or a fill twice and take it for a second order or a second trade |
+| Description | The venue marks every report it sends that may be a repeat (the WAL record's `poss_resend`), and the FIX gateway passes the mark on as PossResend (97). The binary gateway relays the execution report's bytes as they arrived, and the binary execution report, generated from the FIX dictionary's message body, has no field for the mark, so a binary member is never shown it |
+
+**What happens now.** `BinaryOrderGatewayThread::handle_execution_report` decodes the WAL record around a report and
+sends the report inside it with `send_pdu_payload`, unchanged. The record's `poss_resend` is read nowhere in the binary
+gateway. In the FIX protocol PossResend belongs to the message header, which the FIX gateway writes itself; the binary
+protocol has no header of its own beyond the framework's PDU header, whose one free byte, `filler_a`, is reserved.
+
+**What is wanted.** A binary member can tell a report that may be a repeat from a new one. Where the mark goes is for
+Andrew to decide: in a field of the binary execution report, in a binary session message of its own sent with the
+report, or in the PDU header's free byte. A scenario sends a binary member a repeat, as scenario 53 does for a FIX member
+after a change of leader, and checks that it is marked.
+
+**Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
+possible repeat.
+
 ## Closed
+
+### BUG-0391: A member of the binary gateway was not sent the reports produced while it had no connection {#bug_0391}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-08-24, as part of [BUG-0046](#bug_0046) |
+| Recorded | 2026-12-28, split out of BUG-0046 |
+| Fixed | 2026-12-28 -- the binary gateway records the WAL sequence number of the last report it sent each session, tells the sequencers when the session ends and every two seconds while it is open, and asks for the reports produced since once a logon is accepted, as the FIX gateway does; the sequencer writes the member's protocol into the WAL with each of its reports, connected or not, so that they are found again; and it no longer sends a binary session its held reports when it binds, because they come in the answer. Scenario 166 cancels a binary member's order while it is away, and checks that on logging on again it is sent the cancel and not the acceptance it had already been sent |
+| How | Reading the gateway HA design against the bug list, for BUG-0046 |
+| Impact | A binary member that logged on again was never told what had happened to its orders while it was away, such as an order cancelled for it or filled |
+| Description | A report produced while a session has no connection is delivered when it next binds (R-0005). The FIX gateway asked the leading sequencer for such reports after its members logged on (`UndeliveredReportsRequest`); the binary gateway did not ask, and did not tell the sequencer how far each member had been served, so a binary member was never sent them |
+
+**How it is fixed.** `BinarySession::last_report_delivered` holds the WAL sequence number of the last report sent to the
+session. The gateway sends it in `SessionUnbound`, and in a `SessionSequenceUpdate` every two seconds for each open
+session whose figure has moved. Once the logon is accepted, after the `SessionBound`, the gateway sends
+`UndeliveredReportsRequest`, and the leading sequencer sends the session's reports logged after that figure and before
+it bound again, oldest first, holding its live reports until they have gone. `binary_client --stay-seconds` now prints
+what it is sent while it waits, so that the scenario can see them.
+
+A second cause was found by scenario 166's first run. The sequencer wrote a report's `origin_gateway_id`, the member's
+protocol, into the WAL only when the member was connected, and the WAL reader takes a record without one to be a FIX
+member's. So the reports produced while a binary member was away were read back as a FIX member's of the same comp id,
+and none was found for the binary member. The protocol is now written whenever the member is known. A FIX member was
+unaffected only because FIX is what a record without the field is taken to be.
+
+**Principle.** It broke R-0005 for binary members.
 
 ### BUG-0390: An object carried by an inter-thread message is never freed if the message is dropped or is still queued when its thread stops {#bug_0390}
 

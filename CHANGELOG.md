@@ -42,6 +42,11 @@ change in any release.
   Logon with a Logout saying the comp id is already logged on, as the binary gateway does; the binary gateway now also
   refuses a second logon while the first is still being authenticated. Scenario 165 checks both (R-0249; BUG-0365).
 
+- **A member of the binary gateway is sent the reports produced while it had no connection.** As a FIX member already
+  was: the binary gateway tells the sequencers the last report it sent each member, and asks for the rest when the member
+  logs on again (R-0005). The sequencer also now writes a member's protocol into the WAL with each of its reports,
+  connected or not; without it, the reports produced while a binary member was away were read back as a FIX member's.
+  `binary_client --stay-seconds` prints what it is sent while it waits. Scenario 166 checks it (BUG-0391).
 - **An object sent to another thread is freed if its message is never delivered.** The sequencer's WAL reading thread
   and the order activity recorder send objects to another thread in messages that point at them. A message dropped on
   the way, because its thread had stopped or was stopping, lost the object, and the AddressSanitizer build reported the

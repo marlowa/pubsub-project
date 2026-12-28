@@ -1194,8 +1194,12 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     envelope.leader_epoch = current_epoch();
     envelope.has_gateway_session_connection_id = has_routing_connection;
     envelope.gateway_session_connection_id = routing_connection_id;
-    envelope.has_origin_gateway_id = has_routing_connection;
-    envelope.origin_gateway_id = routing_gateway_id;
+    // The member's protocol is part of whose report it is, with the comp id below, so it is written whenever the member
+    // is known, connected or not. A WAL reader looking for a session's reports matches both; written only while the
+    // session was connected, the reports produced while a binary member was away would be read back as a FIX member's,
+    // and never sent to it when it logs on again (BUG-0391).
+    envelope.has_origin_gateway_id = !routing_identity.empty();
+    envelope.origin_gateway_id = routing_identity.empty() ? routing_gateway_id : routing_identity.protocol;
     envelope.has_gateway_instance_id = has_routing_connection;
     envelope.gateway_instance_id = routing_gateway_instance;
     envelope.has_gateway_ingress_ns = has_routing_ingress_ns;
@@ -3603,15 +3607,12 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
         reports_.send_held_for_session(identity);
         return;
     }
-    // Reports held for this session until it was announced. A FIX member that logs on asks, once its numbering is
-    // settled, for every report produced since the last it was delivered (UndeliveredReportsRequest), and those are
-    // sent from the WAL; the held ones are among them, so sending them here as well would give the member each one
-    // twice. The binary gateway asks for no such thing, so a binary member is sent them here.
-    if (identity.protocol == gateway_ids::fix_order_gateway) {
-        static_cast<void>(reports_.release_held_for_session(identity));
-    } else {
-        reports_.send_held_for_session(identity);
-    }
+    // Reports held for this session until it was announced. A member that logs on, through either order gateway, is
+    // asked for by its gateway for every report produced since the last it was delivered (UndeliveredReportsRequest):
+    // the FIX gateway asks once the session's numbering is settled, the binary gateway once the logon is accepted. Those
+    // are sent from the WAL, and the held ones are among them, so sending them here as well would give the member each
+    // one twice.
+    static_cast<void>(reports_.release_held_for_session(identity));
     const std::optional<MemberSessions::Resume> resumed =
         sessions_.resume(identity, view.reset_seq_nums, bound.previous_session_died, role_ == pubsub_itc_fw_app::Role::leader, replicated_wal().last_seq_no());
     if (!resumed.has_value()) {

@@ -198,14 +198,24 @@ connected means the member was never told.
 ## Reports produced while the session had no connection
 
 A report produced while a session is bound nowhere cannot be delivered, and is dropped at the time.
-Once the session's numbering has been restored and the session is established again, the FIX gateway
-sends `UndeliveredReportsRequest`, and the leading sequencer sends each report for that session after
-its `last_report_delivered` from the log, as an ordinary report, to wherever the session is now
-bound. The member is told what became of its orders without having to ask
-([BUG-0088](../bug_list.md#bug_0088), fixed). The gateway asks, rather than the sequencer sending
-the reports when the session binds, because the reports travel on a different connection from the
-`SessionBoundAck` that restores the numbering, and sent unasked they could arrive first and be
-numbered wrongly.
+When the session is established again, its gateway sends `UndeliveredReportsRequest`: the FIX
+gateway once the session's numbering has been restored, the binary gateway once it has accepted the
+logon. The leading sequencer sends each report for that session after its `last_report_delivered`
+from the log, as an ordinary report, to wherever the session is now bound. The member is told what
+became of its orders without having to ask ([BUG-0088](../bug_list.md#bug_0088) for FIX and
+[BUG-0391](../bug_list.md#bug_0391) for the binary gateway, both fixed). The FIX gateway asks, rather
+than the sequencer sending the reports when the session binds, because the reports travel on a
+different connection from the `SessionBoundAck` that restores the numbering, and sent unasked they
+could arrive first and be numbered wrongly.
+
+Each gateway tells the sequencers its sessions' `last_report_delivered`: the WAL sequence number of
+the last report it sent the member. It sends it when the session ends (`SessionUnbound`) and every
+two seconds while the session is open (`SessionSequenceUpdate`; the binary gateway sends one only
+when the figure has moved, with no sequence numbers, because its protocol numbers no messages). The
+regular update matters when a gateway dies without unbinding its sessions: the reports sent after
+the last update are then sent again, marked as possible repeats, when the member logs on. A binary
+member is not shown the mark, because the binary execution report has no field for it
+([BUG-0392](../bug_list.md#bug_0392)).
 
 ## Answering a resend
 

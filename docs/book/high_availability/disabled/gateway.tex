@@ -242,15 +242,8 @@ reach the member leaves a gap in the member's numbering.
   \rationale{The venue allocated no outbound sequence number for such a report, so it leaves
   no gap in the member's numbering. The member has nothing to notice and nothing to
   request, and a resend cannot reach it.}
-  \covers{ha_test:70}
+  \covers{ha_test:70, ha_test:166}
 \end{requirement}
-
-\begin{gap}{BUG-0046}
-  The FIX gateway asks for these reports once a session is established, and the
-  leading sequencer sends them. The binary order gateway does not ask, so a
-  member using the binary protocol is not sent the reports produced while it had
-  no connection.
-\end{gap}
 
 \begin{requirement}{R-0009}{A gap that cannot be filled is reported as such}
   Where the venue cannot supply a report the member has asked for, it shall say

@@ -70,15 +70,11 @@ When a session is announced with `still_connected`, every report held for it is 
 oldest first, before anything else is sent for it. Because everything here runs on the sequencer's own thread, no
 report for the session can overtake the held ones.
 
-When a session is bound by a logon instead, what happens depends on the protocol:
-
-- **A FIX session.** Once its numbering is settled, the gateway asks for every report produced since the last one
-  the member was delivered (`UndeliveredReportsRequest`), and the sequencer sends those from the WAL
-  ([session_binding.md](session_binding.md), "Reports produced while the session had no connection"). The held
-  reports are among them, so the held copies are discarded; sending them as well would give the member each one
-  twice.
-- **A binary session.** The binary gateway makes no such request, so the held reports are sent, as for an
-  announcement.
+When a session is bound by a logon instead, through either order gateway, the gateway asks for every report produced
+since the last one the member was delivered (`UndeliveredReportsRequest`): the FIX gateway once the session's numbering
+is settled, the binary gateway once it has accepted the logon. The sequencer sends those from the WAL
+([session_binding.md](session_binding.md), "Reports produced while the session had no connection"). The held reports
+are among them, so the held copies are discarded; sending them as well would give the member each one twice.
 
 When the sessions become known (the last configured instance announces), every report still held is for a session
 that is connected nowhere, and is dropped as in 3.2.

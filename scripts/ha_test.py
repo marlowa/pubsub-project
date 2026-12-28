@@ -1612,6 +1612,10 @@ class Scenario(NamedTuple):
     # and the member must be sent the cancel report when it reconnects. See run_scenario's "reports
     # produced while unbound" block, R-0005, and BUG-0088.
     assert_unbound_reports_delivered: bool = False
+    # When True, the same for a member of the binary gateway: it places an order and disconnects, the order is cancelled
+    # while it is away, and when it logs on again it must be sent the cancel report, and not the acceptance it had already
+    # been sent. See run_scenario's "binary reports produced while unbound" block, R-0005, and BUG-0391.
+    assert_binary_unbound_reports_delivered: bool = False
     # When True, gateway a is started with a small queue of waiting sends, the leading sequencer is
     # stopped while a member sends orders until the gateway closes its connection to it, and every
     # order must be accepted exactly once after the sequencer runs again. See run_scenario's
@@ -6668,6 +6672,28 @@ _SCENARIOS: list[Scenario] = [
         assert_second_logon_of_a_comp_id_refused=True,
         orders_during_override=0,
         orders_after_override=0,
+        steps=[],
+    ),
+
+    # 166 -- a report produced while a binary member is disconnected is delivered when it logs on again.
+    #
+    # Scenario 70 for the binary gateway. A member places an order and disconnects. While it is away, the order is
+    # cancelled, by a cancel inject_order hands the leading sequencer in the member's name, so the engine produces a cancel
+    # report for a session that has no connection. The member logs on again, sends nothing, and must be sent the cancel
+    # report, and only that: the acceptance it was sent before it left must not be sent again (R-0005, BUG-0391).
+    Scenario(
+        number=166,
+        short_name="binary_unbound_reports_delivered",
+        description="A report produced while a binary member is disconnected is delivered when it logs on again",
+        expected_outcome=(
+            "after the binary member logs on again it receives the report cancelling its order, produced while it was away, and not "
+            "the acceptance it had already been sent; the sequencer says it sent the one report produced while the session had no "
+            "connection"
+        ),
+        binary_gateway=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        assert_binary_unbound_reports_delivered=True,
         steps=[],
     ),
 
@@ -11744,7 +11770,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # The scenarios that check a refused command never reached the matching engine read the engine's outcomes for the
         # comp ids that send it.
         if (scenario.assert_identifier_reuse_refused or scenario.assert_held_identifier_refused_by_gateway
-                or scenario.assert_resubmission_after_gateway_restart_refused or scenario.assert_answered_from_wal):
+                or scenario.assert_resubmission_after_gateway_restart_refused or scenario.assert_answered_from_wal
+                or scenario.assert_binary_unbound_reports_delivered):
             _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + (MEMBER_COMP_ID, RECOVERY_COMP_ID, _BINARY_COMP_ID)
         # The previous scenario's listener; its components have all been stopped by now.
         if _TEST_EVENTS is not None:
@@ -17839,6 +17866,65 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 2.0, delivered_from)[0]:
                 die("unbound reports: the sequencer did not report sending the one report produced while the session had no connection.")
             log("  the sequencer sent exactly the one report produced while the member was away -- OK")
+
+        # ── Binary reports produced while unbound ─────────────────────────────
+        if scenario.assert_binary_unbound_reports_delivered:
+            log("=== A report produced while a binary member is disconnected is delivered when it logs on again ===")
+            what = "binary unbound reports"
+            if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
+                die(f"{what}: sequencer_primary is not leading.")
+            primary_config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
+            order_port = installed_toml_section_value(primary_config, "network", "listen_port")
+            binary_port = binary_gateway_listen_port(prefix)
+            run_tag = datetime.now().strftime("%H%M%S")
+            resting = f"bunbound-{run_tag}-order"
+            cancel = f"bunbound-{run_tag}-cancel"
+
+            # binary_client places the order, prints its acceptance and leaves, which unbinds the session.
+            unbound_from = _TEST_EVENTS.mark()
+            status, replies, output = run_binary_client(bin_dir, binary_port, "--cl-ord-id", resting, "--symbol", _REUSE_SYMBOL, "--price", "9.00")
+            if status != 0 or not replies or replies[0]["ord_status"] != "New":
+                die(f"{what}: the binary member's order {resting} was not accepted:\n{output}")
+            if not await_expectation(
+                expect_message("sequencer_primary", "the binary member's session recorded as unbound",
+                               "SessionUnboundRecorded", "sequencer_test_events",
+                               fields=lambda m: {"comp_id": _BINARY_COMP_ID}),
+                _RAW_REPLY_TIMEOUT, unbound_from)[0]:
+                die(f"{what}: the sequencer never recorded the binary member's session as unbound.")
+            log("  the binary member placed an order, was sent its acceptance, and disconnected; its session is unbound")
+
+            # The order is cancelled while the member is away: the engine's report has no connection to go to.
+            cancelled_from = _TEST_EVENTS.mark()
+            result = subprocess.run([str(bin_dir / "inject_order"), "--port", order_port, "--comp-id", _BINARY_COMP_ID, "--protocol", "2",
+                                     "--cl-ord-id", cancel, "--cancel", resting, "--symbol", _REUSE_SYMBOL],
+                                    capture_output=True, text=True, check=False, timeout=30)
+            if result.returncode != 0:
+                die(f"{what}: inject_order failed (exit {result.returncode}):\n{result.stdout}{result.stderr}")
+            if not await_order_outcome(me_log.stem, cancel, "Cancelled", _RAW_REPLY_TIMEOUT, cancelled_from):
+                die(f"{what}: the matching engine did not cancel the order, so there is no report to deliver.")
+            log("  the order was cancelled while the member was away")
+
+            # The member logs on again and sends nothing; it must be told without asking.
+            delivered_from = _TEST_EVENTS.mark()
+            status, replies, output = run_binary_client(bin_dir, binary_port, "--stay-seconds", "5")
+            if status != 0 or "logged on as" not in output:
+                die(f"{what}: the binary member could not log on again:\n{output}")
+            cancelled = [r for r in replies if r["kind"] == "ExecutionReport" and r["cl_ord_id"] == cancel]
+            repeated = [r for r in replies if r["kind"] == "ExecutionReport" and r["cl_ord_id"] == resting]
+            if not cancelled:
+                die(f"{what}: the binary member logged on again and was never sent the report cancelling its order, produced while it "
+                    f"was away. R-0005 requires it to be delivered when the session binds again (BUG-0391).\n{output}")
+            log(f"  on logging on again the member was sent the cancel report: OrdStatus={cancelled[0]['ord_status']}")
+            if repeated:
+                die(f"{what}: the binary member was sent again the acceptance of {resting}, which it had been sent before it left: the "
+                    f"gateway did not tell the sequencer how far the member was served.\n{output}")
+            if not await_expectation(
+                expect_message("sequencer_primary", "the one report produced while the binary member was away sent",
+                               "UndeliveredReportsSent", "sequencer_test_events",
+                               fields=lambda m: {"comp_id": _BINARY_COMP_ID, "count": 1}),
+                2.0, delivered_from)[0]:
+                die(f"{what}: the sequencer did not report sending the one report produced while the session had no connection.")
+            log("  the sequencer sent exactly the one report produced while the member was away, and not the acceptance again -- OK")
 
         # ── Commands sent again after a reconnection ──────────────────────────
         if scenario.assert_commands_resent_after_reconnection:

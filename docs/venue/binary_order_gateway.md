@@ -332,5 +332,11 @@ cannot read a message has no business withholding it.
   is itself sensitive -- is an open question; see the transport encryption item in the
   [roadmap](../roadmap.md).
 - **No resend.** The binary protocol has no session layer and no message numbering, so a member
-  that reconnects is not sent the reports it missed ([BUG-0046](../bug_list.md#bug_0046)). It does
-  receive, on its new connection, the reports produced after it is bound again.
+  cannot ask for reports again. A member that logs on again is sent, unasked, the reports produced
+  for it while it had no connection, as a FIX member is: the gateway records the WAL sequence number
+  of the last report it sent each session, tells the sequencers, and asks for the rest after the
+  logon ([session_binding.md](../availability/session_binding.md), "Reports produced while the
+  session had no connection"). Two things are still missing. The reports in flight when a gateway
+  instance dies are not recovered ([BUG-0046](../bug_list.md#bug_0046)); and a report sent again
+  that may be a repeat is not marked as one, because the binary execution report has no field for
+  the mark ([BUG-0392](../bug_list.md#bug_0392)).
