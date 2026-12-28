@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 392 |
-| Open | 70 (35 defects, 35 tasks) |
+| Bugs recorded | 394 |
+| Open | 72 (37 defects, 35 tasks) |
 | Closed | 322 |
-| Next id | BUG-0393 |
+| Next id | BUG-0395 |
 
 ## Open bugs by severity
 
-4 high, 26 medium, 40 low.
+5 high, 27 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -17,6 +17,7 @@
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
+| [BUG-0393](#bug_0393) | high | defect | A member still connected loses the rest of its missed reports if the leading sequencer dies while they are being sent |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -43,6 +44,7 @@
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
 | [BUG-0379](#bug_0379) | medium | defect | In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent |
 | [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
+| [BUG-0394](#bug_0394) | medium | defect | Reports held for a member while it is sent its missed ones are dropped, and never sent, when the room for held reports is full |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -2470,7 +2472,8 @@ things change.
 3. **A member that is slow but still reading carries on**, however long it takes. It costs the venue one connection and
    a place in the WAL.
 
-The design is to be written and agreed before it is built. A test has a member read slowly while another member logs on
+The design is [Sending each member its missed reports only as fast as it reads
+them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. A test has a member read slowly while another member logs on
 again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
 every one of its own.
 
@@ -2637,6 +2640,55 @@ arrives in the new message. Andrew confirmed the severity as high on the same da
 
 **Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
 possible repeat.
+
+### BUG-0393: A member still connected loses the rest of its missed reports if the leading sequencer dies while they are being sent {#bug_0393}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| How | Reading the code for the design of [BUG-0379](#bug_0379). It has not been reproduced |
+| Impact | A member that stays connected is never told what happened to some of its orders, such as a fill or a cancel. Nothing tells the member or an operator |
+| Description | A gateway asks the leading sequencer for a member's missed reports once, when the member's session opens. If that sequencer dies before it has sent them all, the member's session is still open in the gateway, so the gateway does not ask the new leader for the rest |
+
+**What the code does.** `FixOrderGatewayThread::on_session_open` and
+`BinaryOrderGatewayThread::ask_for_undelivered_reports` send `UndeliveredReportsRequest`, once, after a logon. When a new
+sequencer leads, `send_waiting_replay_requests_again` asks it again for a FIX resend in progress, and nothing does the same
+for missed reports. A session announced again to the new leader as still connected is bound without being resumed, so
+the new leader does not know it was behind. A new leader sends the reports of about the last 4.25 seconds again, so what is lost
+is the older ones. A FIX member sees no gap in its sequence numbers, because the gateway numbers only what it is given.
+
+**What is wanted.** The gateway asks a new leader for the rest, from the last report it passed to the member. The design is in
+section 7 of [Sending each member its missed reports only as fast as it reads
+them](availability/pacing_each_members_reports.md). A scenario kills the leading sequencer while a member is part way through its
+missed reports, and checks that the member is sent every one.
+
+**Principle.** Breaks V8 of the [design principles](design_principles.md): every report the matching engine produces
+reaches the member.
+
+### BUG-0394: Reports held for a member while it is sent its missed ones are dropped, and never sent, when the room for held reports is full {#bug_0394}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| How | Reading the code for the design of [BUG-0379](#bug_0379). It has not been reproduced |
+| Impact | A member is never sent some of its reports. A Warning in the leading sequencer's Quill log and a metric say that reports were dropped, and the member is not told |
+| Description | While a member is sent the reports it missed, the leading sequencer holds its new ones in a room of 32,768 reports, or 16 MB, shared by every member. When the room is full, the oldest report in it is dropped, whichever member it is for. The report is in the WAL, but nothing sends it from there |
+
+**When it can happen.** More than 32,768 reports must be produced, for members being sent their missed reports, before
+those are finished. That takes a long catch-up or many members returning at once, such as after a gateway instance dies.
+`ReportForwarding::store_held` drops the oldest, and later reports sent to the member move the figure for the last one it was delivered past
+those dropped, so they are not sent when the member next logs on either.
+
+**What is wanted.** A report for a member that is catching up is never dropped: the member is sent it from the WAL instead. The design
+is in section 6 of [Sending each member its missed reports only as fast as it reads
+them](availability/pacing_each_members_reports.md). A scenario produces more reports than the room holds for members that are
+catching up, and checks that every one arrives.
+
+**Principle.** Breaks V8 of the [design principles](design_principles.md).
 
 ## Closed
 

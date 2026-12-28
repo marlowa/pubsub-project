@@ -74,8 +74,9 @@ A resend needs no such holding: the gateway itself holds the session's live traf
   `max_records + skip_most_recent` reports in memory; but on the reading thread, which sequences nothing. Bounding
   that work is the recovery service's (item 4 of what BUG-0113 says its design must settle).
 - **A change of leader during an answer.** The reading thread stops answering when its sequencer stops leading, as
-  it stops serving followers. The gateway asks the new leader again for a resend, as now. A session's undelivered
-  reports are asked for again when it binds to the new leader, as now.
+  it stops serving followers. The gateway asks the new leader again for a resend, as now. It does not ask again for a
+  session's undelivered reports while the session stays open, so the rest of them are lost
+  ([BUG-0393](../bug_list.md#bug_0393)).
 
 ## 5. How it is shown to work
 
