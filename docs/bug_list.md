@@ -1147,9 +1147,9 @@ Andrew on 23 November 2026 with each of its four decisions answered yes.
 **The first step, built 23 November 2026.** Both reads of the WAL that answer a member are made by the sequencer's
 reading thread (`WalReadingThread`, `WalReadingCommand::Kind::Answer`): the sequencer's thread checks it leads, fixes
 what is to be read and hands over a `WalAnswerer` made for the request, and the reading thread reads the WAL's segments
-from the newest back, one segment at a time, keeps the session's reports, and sends them oldest first, a batch at a
-time as the connection takes them, then the closing message. It answers one request at a time, in the order asked, and
-reads every written record, as the sequencer did. While a returning member is sent its undelivered reports, the
+from the newest back to find where the answer starts, then reads forwards and sends the session's reports oldest first,
+a batch at a time as the connection takes them, then the closing message. It answers one request at a time for each
+member, in the order asked, works on different members' requests in turn, and reads every written record, as the sequencer did. While a returning member is sent its undelivered reports, the
 sequencer holds its live reports (`ReportForwarding::hold_while_undelivered_reports_sent`) and sends them after.
 `scripts/check_standards.py` no longer permits either read on the sequencer's thread. Scenarios 22, 23, 40, 69 and 70
 pass; running them found [BUG-0290](#bug_0290). **Its two scenarios, 23 November 2026.** `ha_test.py` scenario 131: a member owed 2,000 undelivered reports logs on and
@@ -2476,6 +2476,12 @@ The design is [Sending each member its missed reports only as fast as it reads
 them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. A test has a member read slowly while another member logs on
 again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
 every one of its own.
+
+**The first of the design's five steps is built, 28 December 2026.** The WAL reading thread works on the requests of
+different members in turn, a batch of each, and reads an answer forwards from the WAL as it sends it instead of holding it in
+memory. Two answers for one member are still sent one after the other. The framework's tests cover both, and were seen to fail
+with faults put in the code on purpose. Scenarios 22, 23, 40, 69, 70, 131, 132 and 134 pass. Reports are not yet paced by how fast
+the member reads, so the fault can still happen.
 
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 

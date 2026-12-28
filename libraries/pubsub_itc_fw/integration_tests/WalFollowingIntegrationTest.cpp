@@ -14,11 +14,13 @@
  * docs/availability/following_the_wal.md.
  */
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -853,6 +855,15 @@ class AnsweringOwnerThread : public ApplicationThread {
         , second_through_(second_through)
         , second_answer_id_(second_answer_id) {}
 
+    // Answers for this many other recipients, asked for at once after the rest, each for the records after others_after up
+    // to others_through. Set before the thread is started.
+    static constexpr uint64_t first_other_answer_id = 100;
+    static constexpr int64_t others_after = 59'000;
+    static constexpr int64_t others_through = 59'500;
+    void ask_for_other_recipients(int count) {
+        other_recipients_ = count;
+    }
+
   protected:
     void on_initial_event() override {
         wal_.open(directory_, segment_size);
@@ -870,6 +881,9 @@ class AnsweringOwnerThread : public ApplicationThread {
         if (second_after_ >= 0) {
             ask(id, second_answer_id_, second_after_, second_through_, 0, 0);
         }
+        for (int other = 0; other < other_recipients_; ++other) {
+            ask(id, first_other_answer_id + static_cast<uint64_t>(other), others_after, others_through, 0, 0, "other recipient " + std::to_string(other));
+        }
     }
 
     void on_itc_message(const EventMessage& message) override {
@@ -880,7 +894,8 @@ class AnsweringOwnerThread : public ApplicationThread {
     }
 
   private:
-    void ask(ConnectionID id, uint64_t answer_id, int64_t after, int64_t through, int64_t keep_newest, int64_t skip_newest) {
+    void ask(ConnectionID id, uint64_t answer_id, int64_t after, int64_t through, int64_t keep_newest, int64_t skip_newest,
+             const std::string& recipient = "first recipient") {
         auto answerer = std::make_shared<WalAnswerer>();
         answerer->select = [](int64_t /*seq_no*/, const WalEntryContents& entry, std::vector<uint8_t>& kept) {
             kept.clear();
@@ -903,6 +918,7 @@ class AnsweringOwnerThread : public ApplicationThread {
         command->keep_newest = keep_newest;
         command->skip_newest = skip_newest;
         command->answer_id = answer_id;
+        command->recipient = recipient;
         command->answerer = std::move(answerer);
         command->limit = FollowerLimit::LastCommitted;
         post_message(reading_thread_id, carry(get_thread_id(), std::move(command)));
@@ -916,6 +932,7 @@ class AnsweringOwnerThread : public ApplicationThread {
     int64_t second_after_;
     int64_t second_through_;
     uint64_t second_answer_id_;
+    int other_recipients_{0};
     Wal wal_;
 };
 
@@ -924,7 +941,8 @@ class RequesterThread : public ApplicationThread {
   public:
     std::atomic<bool> closed{false};
     std::atomic<int64_t> close_count{-1};
-    std::vector<int64_t> received; // read only once closed is true
+    std::vector<int64_t> received;     // read only once closed is true
+    std::vector<int64_t> close_counts; // the count each closing message gave, in the order they came; read only once closed is true
 
     // closed becomes true once @p answers closing messages have arrived; close_count is the first one's count.
     RequesterThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, int answers = 1)
@@ -949,8 +967,12 @@ class RequesterThread : public ApplicationThread {
         size_t consumed = 0;
         size_t arena_needed = 0;
         WalAckView close{};
-        if (++closes_ == 1 && decode(close, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-            close_count.store(close.seq_no, std::memory_order_release);
+        ++closes_;
+        if (decode(close, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
+            close_counts.push_back(close.seq_no);
+            if (closes_ == 1) {
+                close_count.store(close.seq_no, std::memory_order_release);
+            }
         }
         if (closes_ == answers_) {
             closed.store(true, std::memory_order_release);
@@ -1070,6 +1092,72 @@ void the_reading_thread_refuses_a_repeated_answer_number() {
     tests_common::remove_scratch_directory(directory);
 }
 
+// Asks for the whole day for one recipient, then for a short range for each of @p others other recipients. The others must
+// not wait for the first: every one of them is closed before it is. Everyone must be sent every record chosen for it.
+void answers_for_other_recipients_do_not_wait(int others, const std::vector<int64_t>& whole_day, const std::vector<int64_t>& short_range) {
+    const std::chrono::milliseconds timeout{30'000};
+    LoggerWithSink logger(FwLogLevel::Info);
+    const std::string directory = tests_common::make_scratch_directory("wal_following_other_recipients");
+    WalFollowingPositions positions;
+
+    const ServiceRegistry owner_registry;
+    auto owner_reactor = std::make_unique<Reactor>(reactor_configuration(), owner_registry, logger.logger);
+    owner_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, owner_thread_id);
+    constexpr int64_t after_none = 0;
+    constexpr int64_t through_the_newest = 0;
+    constexpr int64_t keep_every_one = 0;
+    constexpr int64_t skip_none = 0;
+    auto owner = ApplicationThread::create<AnsweringOwnerThread>(logger.logger, *owner_reactor, directory, positions, after_none, through_the_newest,
+                                                                 keep_every_one, skip_none);
+    owner->ask_for_other_recipients(others);
+    auto reading = ApplicationThread::create<WalReadingThread>(logger.logger, *owner_reactor, "WalReadingThread", reading_thread_id, make_queue_config(),
+                                                               make_allocator_config("ReadingPool"), owner_thread_id, directory, positions,
+                                                               std::vector<WalRecordConverter>{record_converter()}, WalApplicationValueReader{});
+    owner_reactor->register_thread(owner);
+    owner_reactor->register_thread(reading);
+    ThreadWithJoinTimeout owner_reactor_thread([&]() { owner_reactor->run(); });
+    ASSERT_TRUE(wait_for([&]() { return owner_reactor->is_initialized(); }, timeout));
+    ASSERT_TRUE(wait_for([&]() { return owner->ready.load(std::memory_order_acquire); }, timeout));
+    const uint16_t port = owner_reactor->get_inbound_listener_port(0);
+
+    ServiceRegistry requester_registry;
+    requester_registry.add("owner", NetworkEndpointConfiguration{"127.0.0.1", port}, NetworkEndpointConfiguration{});
+    auto requester_reactor = std::make_unique<Reactor>(reactor_configuration(), requester_registry, logger.logger);
+    auto requester = ApplicationThread::create<RequesterThread>(logger.logger, *requester_reactor, others + 1);
+    requester_reactor->register_thread(requester);
+    ThreadWithJoinTimeout requester_reactor_thread([&]() { requester_reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return requester->closed.load(std::memory_order_acquire); }, timeout)) << "not every answer was closed";
+    if (requester->closed.load(std::memory_order_acquire)) {
+        std::vector<int64_t> closes_expected(static_cast<size_t>(others), static_cast<int64_t>(short_range.size()));
+        closes_expected.push_back(static_cast<int64_t>(whole_day.size()));
+        EXPECT_TRUE(requester->close_counts == closes_expected) << "the long answer, asked for first, was not the last to be closed, or one was not whole";
+        std::vector<int64_t> all = whole_day;
+        for (int other = 0; other < others; ++other) {
+            all.insert(all.end(), short_range.begin(), short_range.end());
+        }
+        std::sort(all.begin(), all.end());
+        std::vector<int64_t> received = requester->received;
+        std::sort(received.begin(), received.end());
+        EXPECT_TRUE(received == all) << "a record was missing, or sent too often";
+        // The records only the long answer sends still came oldest first.
+        std::vector<int64_t> only_long;
+        std::copy_if(requester->received.begin(), requester->received.end(), std::back_inserter(only_long),
+                     [&short_range](int64_t seq_no) { return seq_no < short_range.front(); });
+        EXPECT_TRUE(std::is_sorted(only_long.begin(), only_long.end()));
+    }
+
+    requester_reactor->shutdown("test complete");
+    owner_reactor->shutdown("test complete");
+    if (requester_reactor_thread.joinable()) {
+        requester_reactor_thread.join();
+    }
+    if (owner_reactor_thread.joinable()) {
+        owner_reactor_thread.join();
+    }
+    tests_common::remove_scratch_directory(directory);
+}
+
 // Every fifth record from @p first to @p last.
 std::vector<int64_t> fifths(int64_t first, int64_t last) {
     std::vector<int64_t> numbers;
@@ -1096,6 +1184,16 @@ TEST(WalFollowingIntegrationTest, AnAnswerKeepsTheNewestAskedForAndLeavesOutTheN
 // in many batches, then a small one from the newest segment, which, if the two were answered together, would arrive first.
 TEST(WalFollowingIntegrationTest, TwoAnswersAreSentOneAfterTheOtherInTheOrderAskedNeverMixed) {
     the_reading_thread_answers(0, 0, 0, 0, fifths(5, 59'975), 59'000, 59'500, fifths(59'005, 59'500));
+}
+
+// A short answer for another recipient, asked for after a long one, does not wait for it.
+TEST(WalFollowingIntegrationTest, AnAnswerForAnotherRecipientDoesNotWaitForALongOneAskedForFirst) {
+    answers_for_other_recipients_do_not_wait(1, fifths(5, 59'975), fifths(59'005, 59'500));
+}
+
+// More recipients than are sent a batch in one turn, as when a gateway dies and all its members log on again at once.
+TEST(WalFollowingIntegrationTest, AnswersForManyRecipientsAreAllSentWholeAndNoneWaitsForALongOne) {
+    answers_for_other_recipients_do_not_wait(40, fifths(5, 59'975), fifths(59'005, 59'500));
 }
 
 // As a returning member's undelivered reports are: a fixed range in the middle of the day, with no limit on how many.

@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
@@ -153,7 +154,7 @@ using WalRecordConverter = std::function<ConvertedRecord(int64_t seq_no, const W
  */
 using WalApplicationValueReader = std::function<std::optional<int64_t>(int64_t seq_no, const WalEntryContents& entry)>;
 
-/// One record chosen for the answer to a request (WalAnswerer), as the reading thread keeps it until it is sent.
+/// One record chosen for the answer to a request (WalAnswerer), as the reading thread gives it to be encoded.
 struct WalAnswerRecord {
     int64_t seq_no{0};
     int64_t wall_time_ns{0};
@@ -217,8 +218,8 @@ struct WalReadingCommand {
         /// chooses, the newest keep_newest of them less the newest skip_newest, oldest first; then close the answer.
         /// Answered with an Answered report.
         Answer,
-        /// From the reading thread to itself: read the next segment for the answer answer_id.
-        GatherMore,
+        /// From the reading thread to itself: carry on with the answer answer_id, which gave way to other work.
+        CarryOnAnswering,
     };
 
     uint32_t identity{marker};
@@ -241,10 +242,13 @@ struct WalReadingCommand {
     int64_t keep_newest{0};
     /// Answer: how many of the newest records kept are then left out.
     int64_t skip_newest{0};
-    /// Answer and GatherMore: the application's number for the answer, echoed on its Answered report.
+    /// Answer and CarryOnAnswering: the application's number for the answer, echoed on its Answered report.
     uint64_t answer_id{0};
     /// Answer: how to choose, send and close it.
     std::shared_ptr<const WalAnswerer> answerer;
+    /// Answer: whom the answer is for, in the application's own terms, such as a member's session. Answers for the same
+    /// recipient are sent whole, one after another, in the order asked; answers for different ones are worked on in turn.
+    std::string recipient;
 };
 
 /**

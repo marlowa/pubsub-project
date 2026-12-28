@@ -1,9 +1,8 @@
 # Sending each member its missed reports only as fast as it reads them {#pacing_each_members_reports}
 
-**Status: a design agreed by Andrew on 28 December 2026, not yet built.** It answers
+**Status: a design agreed by Andrew on 28 December 2026. Step 1 of section 10 is built; steps 2 to 5 are not.** It answers
 [BUG-0379](../bug_list.md#bug_0379), and also [BUG-0393](../bug_list.md#bug_0393) and
-[BUG-0394](../bug_list.md#bug_0394). Nothing here is in the code yet, except where a section describes what the venue
-does now.
+[BUG-0394](../bug_list.md#bug_0394). Section 5 is in the code. Sections 4, 6, 7 and 8 are not.
 
 A member that logs on again is sent the execution reports it missed. A member that asks for a resend is sent earlier
 messages again. This document says how the venue sends each member those messages only as fast as that member reads
@@ -26,12 +25,10 @@ On 28 December 2026:
 The WAL reading thread, in the leading sequencer, reads a member's missed reports from the WAL and sends them to the
 member's gateway, 256 at a time. It waits after each batch until its connection **to the gateway** has taken the
 batch. The gateway reads quickly, so the reading thread never waits for the member. Every report goes to the gateway as
-fast as the gateway can take it, and waits there in the queue of the member's connection. Four things go wrong.
+fast as the gateway can take it, and waits there in the queue of the member's connection. Three things go wrong.
 
 - **A slow member is disconnected.** When 65,536 messages are waiting for one connection, the framework closes it
   (BUG-0379).
-- **One member waits for another.** The reading thread answers one request at a time, whoever it is for. It is quick now
-  only because it never waits for a member. If it waited for a slow member as it is, every other member would wait too.
 - **New reports can be dropped.** While a member is sent its missed reports, the sequencer holds the member's new
   reports, so that a newer report never arrives before an older one. It holds them in a room of 32,768 reports, shared
   by every member. When the room is full, the oldest report in it is dropped, whoever it belongs to, and the member is
@@ -84,8 +81,8 @@ batch, or after reading 4,096 records, it turns to the next. It still answers on
 member**, because the gateway numbers a member's messages in the order they arrive, and two mixed answers would be
 numbered wrongly.
 
-**It no longer gathers a whole answer in memory before sending it.** Today it does, so a member with 100,000 missed
-reports takes tens of megabytes, and working on hundreds of members at once would multiply that. Instead:
+**It does not gather an answer in memory before sending it.** The reports of a member that missed 100,000 would take tens
+of megabytes, and working on hundreds of members at once would multiply that. Instead:
 
 - **For missed reports**, it finds the segment that holds the first record wanted, and reads forwards from there,
   sending as it goes.

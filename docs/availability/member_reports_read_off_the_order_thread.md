@@ -1,6 +1,6 @@
 # A member's reports read off the thread that sequences orders {#member_reports_read_off_the_order_thread}
 
-**Status: agreed by Andrew on 23 November 2026, each decision in section 6 answered yes; built, with the new scenarios of section 5: `ha_test.py` scenario 132 for a returning member's reports, scenario 131 for their order, and scenario 134 for a FIX resend.** The reading thread answers one request at a time, in the order asked, so that two answers for one member never reach its gateway mixed. The design for
+**Status: agreed by Andrew on 23 November 2026, each decision in section 6 answered yes; built, with the new scenarios of section 5: `ha_test.py` scenario 132 for a returning member's reports, scenario 131 for their order, and scenario 134 for a FIX resend.** The reading thread answers one request at a time for each member, in the order asked, so that two answers for one member never reach its gateway mixed, and works on the requests of different members in turn ([Sending each member its missed reports only as fast as it reads them](pacing_each_members_reports.md), section 5). The design for
 the first step of [BUG-0113](../bug_list.md#bug_0113),
 chosen on 22 November 2026: move the two reads of the WAL that answer a member onto the sequencer's existing reading
 thread, before the recovery service is built. The recovery service remains the design for the 100,000 messages kept
@@ -42,8 +42,9 @@ a second kind of work, *answering a member*, beside *serving a follower*:
 1. The sequencer's thread receives the request, checks it leads (declining as now if it does not), fixes the range
    to read, and hands the reading thread one command: the session's identity, the range, the most records, the
    number to pass over, and the connection to answer on. It reads nothing.
-2. The reading thread reads the range backwards from the newest segment, as the handlers do now, keeps the
-   session's execution reports, and sends them oldest first, a batch at a time, on the given connection.
+2. The reading thread looks back from the newest segment for where the answer starts, then reads forwards from
+   there and sends the session's execution reports oldest first, a batch at a time, on the given connection. It keeps
+   none of them in memory.
 3. When it has sent the last, it sends the closing message (for a resend, `SessionReplayComplete`) and reports to
    the sequencer's thread that the answer is done, for its log and test events.
 
@@ -70,8 +71,8 @@ A resend needs no such holding: the gateway itself holds the session's live traf
   scenarios 22, 23 and 40 check it.
 - **The range fixed when a session binds,** which keeps a report sent live from being sent again among the
   undelivered ones.
-- **How much is read.** A request reaching far back still reads far back, and holds its window of
-  `max_records + skip_most_recent` reports in memory; but on the reading thread, which sequences nothing. Bounding
+- **How much is read.** A request reaching far back still reads far back, but on the reading thread, which
+  sequences nothing. Bounding
   that work is the recovery service's (item 4 of what BUG-0113 says its design must settle).
 - **A change of leader during an answer.** The reading thread stops answering when its sequencer stops leading, as
   it stops serving followers. The gateway asks the new leader again for a resend, as now. It does not ask again for a
@@ -102,6 +103,5 @@ Each was a separate yes-or-no question, and each was answered yes on 23 November
    put a copy of every report through the thread that sequences orders, which is what this step removes.
 3. **A session's live reports are held while its undelivered reports are sent (section 3).** Decided yes:
    without it a member can see its reports out of order.
-4. **The window held in memory for a resend from far back stays as it is until the recovery service,** on the
-   reading thread. Decided yes: bounding it is part of the recovery service's design, and on the reading thread
-   it costs memory, not orders.
+4. **How far back a resend may reach is not bounded until the recovery service.** Decided yes: bounding it is part of the
+   recovery service's design, and on the reading thread a long read holds up no orders.

@@ -21,6 +21,7 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 
 namespace pubsub_itc_fw {
 
@@ -50,17 +51,23 @@ namespace pubsub_itc_fw {
  * owning thread and sends nothing more to that follower until told to carry on.
  *
  * **It also answers requests** (WalReadingCommand::Kind::Answer), so that the owning thread never reads
- * the WAL to answer one either (docs/availability/member_reports_read_off_the_order_thread.md). It reads the
- * WAL's segments from the newest back, one segment at a time, keeping the records the request's
- * WalAnswerer chooses, until it has as many as asked for or has reached a segment that begins at or before
- * the first record wanted. Then it sends them oldest first, a batch at a time, as the connection takes
- * them, closes the answer and reports it. Between segments and between batches it turns to its other work,
- * so that a long answer does not stop a follower being caught up, nor the reverse. It reads records up to the
+ * the WAL to answer one either (docs/availability/member_reports_read_off_the_order_thread.md). An answer is the
+ * records in a range that the request's WalAnswerer chooses, sent oldest first. It is made in two steps:
+ *
+ * - **Finding where to start.** The segments are looked at from the newest back. A request for every record in its range
+ *   needs only the first record of each segment, until one begins at or before the first record wanted. A request for the
+ *   newest so many has the chosen records of each segment counted, until there are as many as asked for.
+ * - **Sending.** The records are read forwards from there and each chosen one is sent, a batch at a time, as the connection
+ *   takes them. Then the answer is closed and reported.
+ *
+ * So an answer takes the same memory however many records it sends: a place in the WAL and some counts. It reads records up to the
  * limit the request names, the last written or the last committed, and only bytes completely written.
  *
- * It answers one request at a time, in the order it was asked, and starts the next only once the one before
- * is closed. Two answers for one member therefore reach its gateway one after the other, never mixed: a
- * gateway sent a member's undelivered reports in the middle of its resend would number them wrongly.
+ * **Answers for one recipient are sent one after another, in the order asked, and never mixed**: a gateway sent a
+ * member's undelivered reports in the middle of its resend would number them wrongly. Answers for different recipients are worked on in
+ * turn, a batch of each, so that a long one does not keep the others waiting. After each batch, and each time it has
+ * looked at many records without filling one, the thread turns to its other work, so that answers do not stop a follower
+ * being caught up, nor the reverse.
  *
  * It owns no connection and takes no lock. It stays on the component's background cores, so it needs
  * no core of its own, and between catch-ups it is blocked on its queue.
@@ -74,6 +81,11 @@ class WalReadingThread : public ApplicationThread {
     static constexpr int records_per_batch = 256;
     /// The most records read for one follower in one batch, sent or passed over by its converter.
     static constexpr int records_examined_per_batch = 4096;
+    /// The most answers sent a batch each on one connection before waiting to be told it can take more. With
+    /// records_per_batch, it keeps what waits on the connection far below the most the framework lets wait on one.
+    static constexpr int answers_per_turn = 16;
+    /// The most segments looked at in one turn for an answer that needs only the first record of each.
+    static constexpr int segments_per_turn = 64;
     /// How often the owning thread is told how far a follower being caught up has been sent.
     static constexpr std::chrono::milliseconds progress_interval{100};
     /// The most segments read back from the newest to find the application's value for WalFollowStarted.
@@ -135,8 +147,14 @@ class WalReadingThread : public ApplicationThread {
 
     // A request being answered (WalReadingCommand::Kind::Answer).
     struct Answer {
+        enum class Stage : int8_t {
+            Waiting,      ///< Behind an earlier answer for the same recipient, or just asked for.
+            FindingStart, ///< Looking back through the segments for where to start.
+            Sending       ///< Reading forwards and sending.
+        };
         uint64_t id{0};
         ConnectionID connection;
+        std::string recipient;
         std::shared_ptr<const WalAnswerer> answerer;
         int64_t after_seq_no{0};
         int64_t through_seq_no{0};
@@ -144,27 +162,67 @@ class WalReadingThread : public ApplicationThread {
         int64_t skip_newest{0};
         /// The last record the request may be answered with, as a kind of position: written, or committed.
         FollowerLimit limit{FollowerLimit::LastCommitted};
+        Stage stage{Stage::Waiting};
         /// The bytes completely written when the answer started: nothing at or after this is read for it.
         WalPosition written{};
-        /// The segment to read next, going back from the newest.
+        /// FindingStart: the segment to look at next, going back from the newest.
         uint64_t next_segment{0};
-        /// The records chosen so far, oldest first.
-        std::deque<WalAnswerRecord> chosen;
-        /// While sending: the next of chosen to send.
-        size_t next_to_send{0};
-        bool sending{false};
+        /// FindingStart: how many records chosen have been counted so far.
+        int64_t counted{0};
+        /// Sending: how many of the first records chosen to pass over, being older than the newest asked for.
+        int64_t still_to_pass_over{0};
+        /// Sending: whether the number of records to send is limited, and how many of them are left.
+        bool limited{false};
+        int64_t still_to_send{0};
+        WalCursor cursor;
         int64_t records_sent{0};
         int64_t last_seq_no{0};
     };
 
+    // The answers being sent on one connection.
+    struct AnsweringConnection {
+        /// The answers with a batch to send, in the order they take their turns.
+        std::deque<uint64_t> ready;
+        /// Whether the connection has been sent batches, and has yet to say that it can take more.
+        bool waiting_until_writable{false};
+    };
+
+    // What sending one batch of an answer led to.
+    enum class BatchResult : int8_t {
+        Finished,   ///< Every record has been sent.
+        MoreToSend, ///< A batch was sent, and there may be more.
+        MoreToRead  ///< Many records were read, none of them chosen, and there may be more.
+    };
+
     void serve(const WalReadingCommand& command);
     void answer(const WalReadingCommand& command);
-    // Reads one segment for the answer, then either asks itself to read the next or starts sending. Returns what
-    // send_answer_batch returns, or false when it has asked to read the next segment.
-    [[nodiscard]] bool gather_segment(Answer& answer);
-    // Sends the next batch of the answer, or closes it and reports it once all are sent; erases a closed answer.
-    // Returns true when it closed the answer, so that the next one waiting can start.
-    [[nodiscard]] bool send_answer_batch(Answer& answer);
+    // Stops serving the follower on @p connection, and stops every answer on it.
+    void stop(ConnectionID connection);
+    // Works on the answer: fixes what it reads if it is just starting, or looks further back for where it starts, or lets it
+    // take its turn to send.
+    void carry_on(Answer& answer);
+    // Fixes what the answer reads up to, and where it starts looking.
+    void start(Answer& answer);
+    // Looks at one segment, or several when only the first record of each is needed. Returns whether the place to start has
+    // been found, and the answer made ready to send from it.
+    [[nodiscard]] bool find_start(Answer& answer);
+    // Reads the segment's first record. Returns its number, or 0 when the segment holds none or does not exist.
+    [[nodiscard]] int64_t first_record_in(uint64_t segment, WalPosition written);
+    // Counts the records chosen in the next segment, and sets @p first_in_segment to the segment's first record, or 0.
+    void count_segment(Answer& answer, int64_t& first_in_segment);
+    // Sets the answer to read forwards from the start of @p segment.
+    void send_from(Answer& answer, uint64_t segment);
+    // Whether the record is one the answer sends; if so, chosen_ holds what the answerer kept of it.
+    [[nodiscard]] bool choose(const Answer& answer, int64_t record_id, const uint8_t* bytes, size_t size);
+    // Lets the answers ready on @p connection each send a batch, unless the connection has yet to take the last ones.
+    void take_turns(ConnectionID connection);
+    [[nodiscard]] BatchResult send_answer_batch(Answer& answer);
+    // Sends the closing message, reports the answer, and starts the next for the same recipient.
+    void close_answer(Answer& answer);
+    // Forgets the answer, and starts the next for the same recipient if this one was being answered.
+    void remove_answer(uint64_t answer_id);
+    // Has this thread carry on with the answer after whatever else is waiting for it.
+    void carry_on_later(uint64_t answer_id);
     void send_batch(Follower& follower);
     [[nodiscard]] bool read_next_record(Follower& follower, WalPosition written);
     void report(std::unique_ptr<WalReadingReport> report_to_send);
@@ -181,11 +239,11 @@ class WalReadingThread : public ApplicationThread {
     std::unordered_map<int, std::unique_ptr<Follower>> followers_;
     // The answers asked for and not yet closed, by their application's number.
     std::unordered_map<uint64_t, std::unique_ptr<Answer>> answers_;
-    // Their numbers, in the order they were asked for: only the first is being answered.
-    std::deque<uint64_t> answer_order_;
-    // Starts answering the first in answer_order_, if there is one, and the one after it whenever an answer is closed
-    // as soon as it starts.
-    void start_next_answer();
+    // For each recipient, the numbers of its answers in the order asked: only the first is being answered.
+    std::unordered_map<std::string, std::deque<uint64_t>> answers_for_recipient_;
+    std::unordered_map<int, AnsweringConnection> answering_connections_;
+    // The record last chosen by choose().
+    WalAnswerRecord chosen_;
     std::vector<uint8_t> encoded_;
 };
 

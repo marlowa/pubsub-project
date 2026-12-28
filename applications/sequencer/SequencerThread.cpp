@@ -3950,7 +3950,7 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     // for one session's slice of that stream, and this is it.
     //
     // The log has no index of each member's reports, so the segments are read from the newest
-    // backwards, and the reading stops as soon as the window below is full or the segment reached
+    // backwards, and that stops as soon as as many as were asked for are found, or the segment reached
     // begins at or before from_seq_no. What a member has missed is the end of its stream, so an
     // ordinary resend reads the last few segments, not the whole day. Reading the whole log from
     // its first record on every request, on this thread, stopped the venue sequencing orders for
@@ -3965,13 +3965,12 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     // messages was being sent thousands, which in testing was enough for the client to give
     // up and close the connection mid-answer.
     //
-    // So matches are collected into a window of the last max_records and sent afterwards.
-    // The window is what bounds the memory: max_records payloads, not the whole slice.
+    // So the reading thread first counts the session's reports back from the newest, to find where the last max_records of
+    // them begin, and then reads forwards from there and sends them, keeping none in memory.
     //
-    // With skip_most_recent the window holds that many more, and the newest skip_most_recent
-    // of them are dropped at the end -- so what is returned is the max_records reports sitting
-    // immediately behind the ones skipped. "Most recent" becomes "most recent below a point the
-    // caller names", and the tail case is the same code with the point at zero.
+    // With skip_most_recent it counts that many more, and does not send the newest skip_most_recent -- so what is
+    // returned is the max_records reports sitting immediately behind the ones skipped. "Most recent" becomes "most recent
+    // below a point the caller names", and the tail case is the same code with the point at zero.
     RequestBeingAnswered request;
     request.kind = RequestBeingAnswered::Kind::Resend;
     request.identity = identity;
@@ -4021,6 +4020,8 @@ void SequencerThread::ask_reading_thread_to_answer(const pubsub_itc_fw::Connecti
     command->keep_newest = keep_newest;
     command->skip_newest = skip_newest;
     command->answer_id = answer_id;
+    // Two answers for one member are never mixed: its gateway numbers the member's messages in the order they arrive.
+    command->recipient = fmt::format("{}/{}", request.identity.protocol, request.identity.comp_id_view());
     command->answerer = std::move(answerer);
     // Every record written, as this thread read when it answered these requests itself
     // (docs/availability/member_reports_read_off_the_order_thread.md, section 2): a resend asking for a member's newest
