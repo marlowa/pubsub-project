@@ -129,10 +129,14 @@ if(ENABLE_CLANG_TIDY)
         list(APPEND CMAKE_CXX_CLANG_TIDY "--header-filter=^${CLANG_TIDY_SOURCE_DIR_PATTERN}/(applications|libraries)/")
     endif()
 elseif(ENABLE_INCLUDE_CHECK)
-    # The include check runs clang-tidy with misc-include-cleaner alone on each C++ file just before it is compiled, so
-    # an incremental build checks only the files it compiles again: those changed, and those including a header that
-    # changed. A file that includes a header it does not use, or uses a name without including the header that declares
-    # it, fails to build. It works with GCC as well as Clang: clang-tidy parses the file with the flags GCC is given.
+    # The include check runs clang-tidy on each C++ file just before it is compiled, so an incremental build checks only
+    # the files it compiles again: those changed, and those including a header that changed. A file that includes a
+    # header it does not use, or uses a name without including the header that declares it, fails to build
+    # (misc-include-cleaner). So does a file that uses the value of a std::optional without first making sure it holds
+    # one (bugprone-unchecked-optional-access), or declares an enum with a larger base type than its values need
+    # (performance-enum-size): the project has none of either, and these two checks keep it so. The header filter makes
+    # clang-tidy report those two in the project's own headers as well; misc-include-cleaner looks only at the file
+    # being compiled, whatever the filter. It works with GCC as well as Clang: clang-tidy parses the file with the flags GCC is given.
     # -Wno-everything turns off Clang's own compiler warnings while it does, which the check does not need and which
     # -Werror would turn into errors where Clang warns and GCC does not.
     find_program(CLANG_TIDY_EXECUTABLE NAMES clang-tidy)
@@ -145,9 +149,12 @@ elseif(ENABLE_INCLUDE_CHECK)
         message(FATAL_ERROR "ENABLE_INCLUDE_CHECK needs clang-tidy 17 or later, the first with misc-include-cleaner; "
                             "${CLANG_TIDY_EXECUTABLE} is: ${CLANG_TIDY_VERSION_TEXT}")
     endif()
+    set(CLANG_TIDY_EVERY_BUILD_CHECKS "misc-include-cleaner,bugprone-unchecked-optional-access,performance-enum-size")
+    string(REGEX REPLACE "([][+.*()^$?|\\\\])" "\\\\\\1" CLANG_TIDY_SOURCE_DIR_PATTERN "${CMAKE_SOURCE_DIR}")
     set(CMAKE_CXX_CLANG_TIDY
-        "${CLANG_TIDY_EXECUTABLE};--checks=-*,misc-include-cleaner;--warnings-as-errors=misc-include-cleaner;--quiet"
-        "--extra-arg=-Wno-everything;${CLANG_TIDY_INCLUDE_CLEANER_CONFIG}")
+        "${CLANG_TIDY_EXECUTABLE};--checks=-*,${CLANG_TIDY_EVERY_BUILD_CHECKS};--warnings-as-errors=${CLANG_TIDY_EVERY_BUILD_CHECKS};--quiet"
+        "--extra-arg=-Wno-everything;${CLANG_TIDY_INCLUDE_CLEANER_CONFIG}"
+        "--header-filter=^${CLANG_TIDY_SOURCE_DIR_PATTERN}/(applications|libraries)/")
     message(STATUS "Checking the includes of each C++ file as it is compiled: ${CLANG_TIDY_EXECUTABLE}")
 else()
     set(CMAKE_CXX_CLANG_TIDY "")

@@ -20,6 +20,7 @@ namespace fix_codec {
  * is not enough on its own to tell a human or an operator what went wrong, which
  * is why @ref FixReject also carries the offending tag and message type.
  */
+// NOLINTNEXTLINE(performance-enum-size) -- fix_codec is a library of its own, and its enums keep the size its users were built with
 enum class RejectReason : int {
     None = -1,
     InvalidTagNumber = 0, ///< A tag the dictionary does not define at all.

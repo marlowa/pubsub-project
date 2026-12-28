@@ -30,7 +30,7 @@ namespace external_messaging::tests {
 
 namespace {
 
-enum class ExternalTopic : int32_t { order_events, trade_events };
+enum class ExternalTopic : uint8_t { order_events, trade_events };
 
 std::string_view to_string(ExternalTopic topic) {
     return topic == ExternalTopic::order_events ? "order_events" : "trade_events";

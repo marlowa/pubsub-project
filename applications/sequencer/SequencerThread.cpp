@@ -1381,7 +1381,8 @@ void SequencerThread::KeptReportLinks::kept_reports_forwarded(int64_t discarded_
 void SequencerThread::check_wal_disk_room(const pubsub_itc_fw::Wal& wal) {
     // The WAL is never trimmed, so its disk must hold the whole day's (docs/bug_list.md, BUG-0048). Each instance judges
     // its own disk: the follower keeps a copy of every record as the leader does.
-    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_->record_of_commands();
+    const pubsub_itc_fw::LoggedCommandIdentifiers* record =
+        pubsub_itc_fw::required_value(replicated_wal_, "SequencerThread::check_wal_disk_room: the replicated WAL").record_of_commands();
     if (record == nullptr) {
         return; // not built yet, so there is no count of commands to judge by
     }

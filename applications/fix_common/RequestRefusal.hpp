@@ -16,6 +16,7 @@ namespace fix_common {
  * defines none for a throttle or a busy venue, and leaves values from 100 to be agreed between the parties, so 100 and
  * 101 are the venue's own.
  */
+// NOLINTNEXTLINE(performance-enum-size) -- the values are the numbers sent in FIX field 373 and in the binary gateway's refusal, as int32_t
 enum class RefusalReason : int32_t {
     RequiredFieldMissing = 1,    ///< a field the venue requires is absent; the refusal names the field
     ValueIncorrect = 5,          ///< a field holds a value the venue does not accept, or is too long; the refusal names the field

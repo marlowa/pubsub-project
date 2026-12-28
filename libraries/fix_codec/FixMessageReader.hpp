@@ -33,6 +33,7 @@ namespace fix_codec {
  */
 class FixMessageReader {
   public:
+    // NOLINTNEXTLINE(performance-enum-size) -- fix_codec is a library of its own, and its enums keep the size its users were built with
     enum class Status {
         Valid,         ///< A complete message with a correct checksum.
         Incomplete,    ///< The window does not yet hold the whole message.

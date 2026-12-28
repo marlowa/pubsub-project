@@ -71,9 +71,13 @@ Common options:
 | `--no-include-check` | Do not run the include check described below |
 | `--clang-tidy` | Run the full clang-tidy analysis instead of an ordinary build, in `build-clang-tidy-clang`; `scripts/clang_tidy_baseline.sh` runs it from a clean build directory and compares the result with `sca-results/` |
 
-**The include check.** As each C++ file is compiled, the build runs clang-tidy on it with one check,
-`misc-include-cleaner`, and stops if the file includes a header it does not use, or uses a name without including
-the header that declares it. Only the files the build compiles again are checked: those changed, those including a
+**The include check.** As each C++ file is compiled, the build runs clang-tidy on it with three checks, and stops on
+anything any of them reports. `misc-include-cleaner` stops it if the file includes a header it does not use, or uses a
+name without including the header that declares it. `bugprone-unchecked-optional-access` stops it if the file uses
+the value of a `std::optional` without first making sure there is one, and `performance-enum-size` if it declares an
+enum whose base type is larger than its values need. The project has none of either, and these two keep it so; they
+also look at the project's own headers the file includes. The two cost about one second more on the largest file,
+`SequencerThread.cpp`, whose check takes about ten. Only the files the build compiles again are checked: those changed, those including a
 header that changed, and the few that include the generated `BuildInfo.hpp`, which changes on every build. Measured
 on 24 December 2026 with 4 jobs, it adds about 15 seconds to a build after one changed `.cpp` file, about 35 seconds
 after a change to a header that 22 files depend on, and about 2 minutes to a whole build. It needs clang-tidy 17 or
