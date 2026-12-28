@@ -445,6 +445,12 @@ _PARTIES_FOR_THE_LAST_ROUND = 16
 # Scenario 170: the missed reports the member reads before the leading sequencer is killed, and the orders it places first.
 _READ_BEFORE_LEADER_KILLED = 30_000
 _ORDERS_BEFORE_LEADER_KILLED = 500
+# Scenarios 172 to 175: the orders a member that reads nothing places. More than the 65,536 messages at which the framework closes
+# a connection, and the 17,000 or so reports that Linux's buffers for a connection hold.
+_ORDERS_BEFORE_FALLING_BEHIND = 100_000
+# Scenario 174: the reports the member asks to be sent again, more than Linux's buffers hold, so that the resend cannot finish
+# while the member reads nothing.
+_REPORTS_TO_RESEND = 40_000
 # Scenario 133: the orders a member has cancelled by logging out, enough that their cancel reports are still arriving
 # when it logs on again at once.
 _STILL_ARRIVING_ORDERS = 20_000
@@ -1919,6 +1925,12 @@ class Scenario(NamedTuple):
     # than the sequencer has room to hold until the round ends. The member must still be sent every report, once and in order
     # (the same document, section 6). Decided from the member's own messages and test events.
     assert_member_trades_during_last_round: bool = False
+    # Which way a member that stays connected and reads nothing falls behind while _ORDERS_BEFORE_FALLING_BEHIND reports are produced
+    # for it; empty for none. "fix" and "binary" name its gateway; "resend", a FIX member that has just asked for
+    # _REPORTS_TO_RESEND reports again; "leader killed", a FIX member that reads only once sequencer_primary, leading, has been
+    # killed. The gateway must say that the member fell behind and not disconnect it, and once it reads it must be sent every report
+    # (the same document, section 7). Decided from the members' own messages and test events.
+    member_falls_behind: str = ""
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
     # _LONG_READ_ORDERS missed reports. The member stays connected, and must be sent the rest, and then the acceptances of the
     # orders it placed before the kill, in order (the same document, section 7). A report may arrive a second time only if it is
@@ -6833,6 +6845,62 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # docs/availability/pacing_each_members_reports.md, section 7; docs/bug_list.md, BUG-0379.
+    Scenario(
+        number=172,
+        short_name="trading_fix_member_falls_behind",
+        description="A connected FIX member reads nothing while more reports are produced for it than may wait for one connection",
+        expected_outcome=(
+            "the member is not disconnected, another member of the same gateway has its order accepted meanwhile, and once the first reads it "
+            "is sent the acceptances of all its 100,000 orders, each once and in order"
+        ),
+        skip_baseline_orders=True,
+        member_falls_behind="fix",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+    Scenario(
+        number=173,
+        short_name="trading_binary_member_falls_behind",
+        description="A connected binary member reads nothing while more reports are produced for it than may wait for one connection",
+        expected_outcome="the member is not disconnected, and once it reads it is sent the acceptances of all its 100,000 orders, each once",
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        member_falls_behind="binary",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+    Scenario(
+        number=174,
+        short_name="member_falls_behind_during_resend",
+        description="More reports than a FIX gateway may hold are produced for a member while it is being sent a resend",
+        expected_outcome=(
+            "the gateway gives up the reports it held; once the member reads it is sent the 40,000 reports it asked for again, and then the "
+            "acceptances of its 100,000 new orders, each once and in order"
+        ),
+        skip_baseline_orders=True,
+        member_falls_behind="resend",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+    Scenario(
+        number=175,
+        short_name="leader_killed_after_member_fell_behind",
+        description="The leading sequencer dies after a trading member fell behind, and before the member reads anything",
+        expected_outcome=(
+            "the new leader sends the member the rest: the acceptances of all its 100,000 orders, in order, on the same connection; a report "
+            "sent a second time is marked as a possible repeat"
+        ),
+        skip_baseline_orders=True,
+        member_falls_behind="leader killed",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -11517,36 +11585,25 @@ def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float
     return next_send
 
 
-class MemberBehind:
-    """A FIX member that placed _LONG_READ_ORDERS orders, was away while they were cancelled, and has logged on again. It
-    reads what it is sent only when asked to."""
+class MemberReadingWhenAsked:
+    """A logged-on FIX member that reads what it is sent only when asked to, and keeps the execution reports it is sent."""
 
-    def __init__(self, prefix: Path, engine: str, what: str, *, receive_buffer_bytes: int | None = None) -> None:
+    def __init__(self, client: FixRawClient, what: str, tag: str, missed_count: int) -> None:
+        self.client = client
         self.what = what
-        engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
-        self.tag = f"behind-{datetime.now().strftime('%H%M%S')}"
-        placed_from = _TEST_EVENTS.mark()
-        log(f"  a FIX member places {_LONG_READ_ORDERS:,} orders and logs out, so that they are cancelled while it is away")
-        next_send = place_orders_then_log_out(prefix, _LONG_READ_ORDERS, self.tag, _LOAD_CANCELS_TIMEOUT)
-        if _TEST_EVENTS.wait_for(message_of(engine_events.SessionOrdersCancelled, engine), timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
-            die(f"{what}: the matching engine did not cancel the member's orders, so it missed nothing")
-        # A moment more, so that every cancel report is in the WAL before the member returns.
-        time.sleep(_RAW_CLIENT_SETTLE)
+        self.tag = f"{tag}-{datetime.now().strftime('%H%M%S')}"
+        # The cancel reports it is to be sent for what happened while it was away.
+        self.missed_count = missed_count
+        # Every event since the test's member was made is of interest.
         self.returned_from = _TEST_EVENTS.mark()
-        self.client = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
-        self.client.next_send_seq_num = next_send
-        self.client.connect(receive_buffer_bytes=receive_buffer_bytes)
-        self.client.logon(reset_seq_num=False)
-        if self.client.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
-            self.fail("the member could not log on again")
         # The execution reports the member is sent, in the order they arrive, as (order status, ClOrdID, OrderID): first those
-        # not marked as possible repeats (PossResend, tag 97), and then those that are.
+        # not marked as possible repeats (PossResend, tag 97), then those that are, and then a resend's (PossDupFlag, tag 43).
         self.reports: list[tuple[str, str, str]] = []
         self.marked_repeats: list[tuple[str, str, str]] = []
+        self.resent: list[tuple[str, str, str]] = []
         self.placed: list[str] = []
         self._keep(self.client.pending)
         self.client.pending = []
-        log("  the member has logged on again, and reads nothing more for now")
 
     def fail(self, reason: str) -> None:
         """Close the member's connection and fail the scenario."""
@@ -11556,7 +11613,7 @@ class MemberBehind:
     def _keep(self, messages: list[dict[int, str]]) -> None:
         for message in messages:
             if message.get(35) == "8":
-                kept = self.marked_repeats if message.get(97) == "Y" else self.reports
+                kept = self.resent if message.get(43) == "Y" else self.marked_repeats if message.get(97) == "Y" else self.reports
                 kept.append((message.get(39, ""), message.get(11, ""), message.get(37, "")))
 
     def place(self, count: int, extra_fields: list[tuple[int, str]] | None = None) -> None:
@@ -11570,9 +11627,9 @@ class MemberBehind:
         """Read until the member has been sent count reports in all, or no more arrive for ten seconds."""
         last_arrival = time.monotonic()
         while len(self.reports) < count and time.monotonic() - last_arrival < 10.0:
-            before = len(self.reports)
+            before = len(self.reports) + len(self.resent)
             self._keep(self.client.receive(timeout=0.5))
-            if len(self.reports) > before:
+            if len(self.reports) + len(self.resent) > before:
                 last_arrival = time.monotonic()
             _TEST_EVENTS.pump()
 
@@ -11594,20 +11651,20 @@ class MemberBehind:
         A new leader cannot tell which of the newest reports the old one had passed on, so it sends those again, marked as
         possible repeats (R-0122). With repeats_allowed, a report may therefore arrive again if it is marked, and only then.
         """
-        expected = _LONG_READ_ORDERS + len(self.placed)
+        expected = self.missed_count + len(self.placed)
         self.read_until(expected)
         # Any report sent twice at the end arrives now.
         while messages := self.client.receive(timeout=2.0):
             self._keep(messages)
         missed = [order_id for status, _, order_id in self.reports if status == "4"]
         accepted = [cl_ord_id for status, cl_ord_id, _ in self.reports if status == "0"]
-        if len(missed) != _LONG_READ_ORDERS or len(set(missed)) != _LONG_READ_ORDERS:
+        if len(missed) != self.missed_count or len(set(missed)) != self.missed_count:
             self.fail(f"the member was sent {len(missed):,} cancel reports, for {len(set(missed)):,} different orders, of the "
-                      f"{_LONG_READ_ORDERS:,} it missed")
+                      f"{self.missed_count:,} it missed")
         if accepted != self.placed:
             self.fail(f"the member was sent {len(accepted):,} acceptances, for {len(set(accepted)):,} different orders, of its {len(self.placed):,} "
                       "new orders, or they were out of order")
-        if any(status != "4" for status, _, _ in self.reports[:_LONG_READ_ORDERS]):
+        if any(status != "4" for status, _, _ in self.reports[:self.missed_count]):
             self.fail("the acceptance of a new order reached the member before a report it had missed")
         if self.marked_repeats and not repeats_allowed:
             self.fail(f"the member was sent {len(self.marked_repeats):,} reports marked as possible repeats, though the leader never changed")
@@ -11615,7 +11672,7 @@ class MemberBehind:
         if never_sent_first:
             self.fail(f"{len(never_sent_first):,} reports reached the member only as possible repeats")
         log(f"  reports sent again, each marked as a possible repeat: {len(self.marked_repeats):,}")
-        log(f"  the member was sent all {_LONG_READ_ORDERS:,} missed reports and then all {len(self.placed):,} acceptances, each once and in order -- OK")
+        log(f"  the member was sent all {self.missed_count:,} missed reports and then all {len(self.placed):,} acceptances, each once and in order -- OK")
 
     def check_live_again(self) -> None:
         """Place one more order, and check that it is accepted at once."""
@@ -11624,6 +11681,31 @@ class MemberBehind:
         if self.reports[-1][:2] != ("0", self.placed[-1]):
             self.fail("an order the member placed once it had caught up was not accepted")
         log("  an order placed once the member had caught up is accepted -- OK")
+
+
+class MemberBehind(MemberReadingWhenAsked):
+    """A FIX member that placed _LONG_READ_ORDERS orders, was away while they were cancelled, and has logged on again."""
+
+    def __init__(self, prefix: Path, engine: str, what: str, *, receive_buffer_bytes: int | None = None) -> None:
+        engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+        placed_from = _TEST_EVENTS.mark()
+        log(f"  a FIX member places {_LONG_READ_ORDERS:,} orders and logs out, so that they are cancelled while it is away")
+        next_send = place_orders_then_log_out(prefix, _LONG_READ_ORDERS, f"away-{datetime.now().strftime('%H%M%S')}", _LOAD_CANCELS_TIMEOUT)
+        if _TEST_EVENTS.wait_for(message_of(engine_events.SessionOrdersCancelled, engine), timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
+            die(f"{what}: the matching engine did not cancel the member's orders, so it missed nothing")
+        # A moment more, so that every cancel report is in the WAL before the member returns.
+        time.sleep(_RAW_CLIENT_SETTLE)
+        returned_from = _TEST_EVENTS.mark()
+        client = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+        client.next_send_seq_num = next_send
+        client.connect(receive_buffer_bytes=receive_buffer_bytes)
+        client.logon(reset_seq_num=False)
+        if client.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+            client.close()
+            die(f"{what}: the member could not log on again")
+        super().__init__(client, what, "behind", _LONG_READ_ORDERS)
+        self.returned_from = returned_from
+        log("  the member has logged on again, and reads nothing more for now")
 
 
 def check_member_trades_while_behind(prefix: Path, engine: str) -> None:
@@ -11698,6 +11780,150 @@ def check_leader_killed_while_member_behind(prefix: Path, engine: str, leader: s
     member.check_every_report(repeats_allowed=True)
     member.check_live_again()
     member.client.close()
+
+
+class MemberFallingBehind(MemberReadingWhenAsked):
+    """A FIX member logged on afresh, which has missed nothing. It reads what it is sent only when asked to."""
+
+    def __init__(self, prefix: Path, what: str) -> None:
+        super().__init__(logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what), what, "falls", 0)
+
+    def place_and_read(self, count: int) -> None:
+        """Place count orders, reading as it goes, until every one has been accepted."""
+        while len(self.placed) < count:
+            self.place(min(500, count - len(self.placed)))
+            self._keep(self.client.receive(timeout=0.001))
+        self.read_until(count)
+        if len(self.reports) != count:
+            self.fail(f"only {len(self.reports):,} of the member's first {count:,} orders were accepted")
+
+    def fell_behind(self) -> bool:
+        """Whether the gateway has said that the member fell behind."""
+        _TEST_EVENTS.pump()
+        said = message_of(_TEST_EVENTS.messages.ClientFellBehind, "fix_order_gateway_a", client=MEMBER_COMP_ID)
+        return _TEST_EVENTS.find(said, since=self.returned_from) is not None
+
+    def resend_completed(self) -> bool:
+        """Whether the gateway has said that the member's resend is complete."""
+        _TEST_EVENTS.pump()
+        said = message_of(_TEST_EVENTS.modules["fix_order_gateway_test_events"].ResendCompleted, "fix_order_gateway_a")
+        return _TEST_EVENTS.find(said, since=self.returned_from) is not None
+
+
+def check_fix_member_falls_behind(prefix: Path, scenario: Scenario, leader: subprocess.Popen) -> None:
+    """Scenarios 172, 174 and 175 (docs/availability/pacing_each_members_reports.md, section 7)."""
+    how = scenario.member_falls_behind
+    member = MemberFallingBehind(prefix, f"member falls behind ({how})")
+    asked_again: list[tuple[str, str, str]] = []
+    if how == "resend":
+        member.place_and_read(_REPORTS_TO_RESEND)
+        asked_again = list(member.reports)
+        # From the first message after the Logon, up to the newest.
+        member.client.send("2", [(7, "2"), (16, "0")])
+        log(f"  the member asks for its {_REPORTS_TO_RESEND:,} reports again")
+    log(f"  reading nothing, the member places {_ORDERS_BEFORE_FALLING_BEHIND:,} orders")
+    member.place(_ORDERS_BEFORE_FALLING_BEHIND)
+    # Its order follows the member's through the same gateway, so when it is accepted, so have they been.
+    other = logged_on_raw_member(prefix, _RESEND_TRADER_COMP_ID, _LOAD_PASSWORD, member.what)
+    other.new_order_single(f"{member.tag}-other")
+    answer = other.receive_until("8", timeout=30.0)
+    other.close()
+    if answer is None or answer.get(39) != "0":
+        member.fail("another member's order, sent to the same gateway meanwhile, was not accepted within 30 seconds")
+    log("  another member's order, sent to the same gateway meanwhile, is accepted -- OK")
+    if not member.fell_behind():
+        member.fail("the gateway never said that the member fell behind")
+    if how == "resend" and member.resend_completed():
+        member.fail("the resend had ended before the member read any of it, so nothing was tested")
+    if how == "leader killed":
+        killed_from = _TEST_EVENTS.mark()
+        log(f"  SIGKILL -> sequencer_primary (PID {leader.pid})")
+        leader.kill()
+        leader.wait(timeout=10)
+        if not await_expectation(expect_leads("sequencer_secondary"), _RESEND_TIMEOUT, killed_from)[0]:
+            member.fail("sequencer_secondary did not take the lead")
+        log("  sequencer_secondary leads")
+    log("  the gateway has said that the member fell behind; the member reads")
+    member.check_every_report(repeats_allowed=how == "leader killed")
+    if len(member.marked_repeats) > _ORDERS_BEFORE_FALLING_BEHIND // 2:
+        member.fail(f"the new leader sent {len(member.marked_repeats):,} reports again, most of them ones the old leader had said it had forwarded "
+                    "(BUG-0395)")
+    if member.resent != asked_again:
+        member.fail(f"the member was sent {len(member.resent):,} reports again, of the {len(asked_again):,} it asked for, or they were out of order")
+    member.check_live_again()
+    member.client.close()
+
+
+class HeldBackReplies:
+    """A connection passed on to a gateway, whose replies are held back until they are released.
+
+    A client connected through it sends as it likes, and to the gateway it is a member that reads nothing."""
+
+    def __init__(self, gateway_port: int) -> None:
+        self.gateway_port = gateway_port
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener.settimeout(20.0)
+        self.port = self.listener.getsockname()[1]
+        self.released = threading.Event()
+        self.thread = threading.Thread(target=self._run, name="held-back-replies", daemon=True)
+        self.thread.start()
+
+    def _run(self) -> None:
+        client, _ = self.listener.accept()
+        gateway = socket.create_connection(("127.0.0.1", self.gateway_port))
+        orders_seen = threading.Event()
+
+        def pass_on_what_the_client_sends() -> None:
+            sent = 0
+            while data := client.recv(65536):
+                gateway.sendall(data)
+                sent += len(data)
+                # The logon is far smaller than this, and the orders far larger.
+                if sent > 65536:
+                    orders_seen.set()
+            gateway.close()
+
+        threading.Thread(target=pass_on_what_the_client_sends, name="held-back-requests", daemon=True).start()
+        try:
+            while True:
+                if orders_seen.is_set():
+                    self.released.wait()
+                data = gateway.recv(65536)
+                if not data:
+                    break
+                client.sendall(data)
+        except OSError as error:
+            log(f"  the connection to the gateway ended: {error}")
+        client.close()
+
+
+def check_binary_member_falls_behind(prefix: Path, bin_dir: Path) -> None:
+    """Scenario 173 (docs/availability/pacing_each_members_reports.md, section 7)."""
+    what = "binary member falls behind"
+    held = HeldBackReplies(binary_gateway_listen_port(prefix))
+    placed_from = _TEST_EVENTS.mark()
+    log(f"  reading nothing, a binary member places {_ORDERS_BEFORE_FALLING_BEHIND:,} orders")
+    with subprocess.Popen(
+            [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(held.port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+             "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_ORDERS_BEFORE_FALLING_BEHIND), "--bursts", "1",
+             "--first-cl-ord-id", "3000000"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as load:
+        fell_behind = message_of(_TEST_EVENTS.messages.ClientFellBehind, "binary_order_gateway_a")
+        said = _TEST_EVENTS.wait_for(fell_behind, timeout=60.0, since=placed_from)
+        if said is not None:
+            log("  the gateway has said that the member fell behind; five seconds later, the member reads")
+            time.sleep(5.0)
+        held.released.set()
+        try:
+            output, errors = load.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            load.kill()
+            output, errors = load.communicate()
+    if said is None:
+        die(f"{what}: the gateway never said that the member fell behind")
+    received = re.search(r"reports recvd\s+(\d+)", output)
+    if "RESULT         PASS" not in output or received is None or int(received.group(1)) != _ORDERS_BEFORE_FALLING_BEHIND:
+        die(f"{what}: the member was not sent one report for each of its {_ORDERS_BEFORE_FALLING_BEHIND:,} orders:\n{output[-2000:]}\n{errors[-1000:]}")
+    log(f"  the member was sent one report for each of its {_ORDERS_BEFORE_FALLING_BEHIND:,} orders, on the same connection -- OK")
 
 
 def run_scenario(scenario: Scenario, args) -> bool:
@@ -14792,6 +15018,17 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_member_trades_during_last_round(prefix, me_log.stem)
             else:
                 check_leader_killed_while_member_behind(prefix, me_log.stem, proc_by_name["sequencer_primary"])
+
+        # ── A member that falls behind while it trades (BUG-0379) ──
+        if scenario.member_falls_behind:
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
+            if scenario.member_falls_behind == "binary":
+                check_binary_member_falls_behind(prefix, bin_dir)
+            else:
+                check_fix_member_falls_behind(prefix, scenario, proc_by_name["sequencer_primary"])
 
         # ── A FIX member's resend holds up no other member's orders (BUG-0006) ──
         if scenario.assert_resend_holds_up_no_orders:

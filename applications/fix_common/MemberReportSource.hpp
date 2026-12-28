@@ -17,6 +17,9 @@ namespace fix_common {
  * (MemberReportsStart). From then on it passes on only those from that leader's connection, until the leader says that
  * the member has caught up (MemberReportsComplete), when the member's reports are live.
  *
+ * A member whose reports are live falls behind when too many wait for its connection (ReportsNotYetTaken). Its gateway then passes on
+ * nothing more, waits until the connection has taken what was waiting, and asks for the rest from the WAL, as at a logon.
+ *
  * The gateway asks again when a new sequencer leads, or a connection to one is made again, before the member has caught up. Each request has a
  * number, which the leader's answers repeat, so that what is still arriving for an earlier request is not passed on.
  */
@@ -48,6 +51,17 @@ class MemberReportSource {
         return true;
     }
 
+    /// Too much is waiting for the member's connection. Nothing more is passed on until the gateway asks, which it does once
+    /// the connection has taken what is waiting.
+    void fell_behind() {
+        stage_ = Stage::FellBehind;
+    }
+
+    /// Whether the member has fallen behind, and its gateway has yet to ask for its reports.
+    [[nodiscard]] bool has_fallen_behind() const {
+        return stage_ == Stage::FellBehind;
+    }
+
     /// Whether a report that arrived on @p connection is passed on to the member. One that is not is in the WAL, and the
     /// leader sends it from there.
     [[nodiscard]] bool passes_on(int connection) const {
@@ -64,7 +78,8 @@ class MemberReportSource {
         NotAsked,   ///< The member's logon is not settled.
         Asked,      ///< The leader has yet to say that it has started.
         FromTheWal, ///< The leader on connection_ is sending the member's reports from its WAL.
-        Live
+        Live,
+        FellBehind ///< The gateway asks once the member's connection has taken what is waiting for it.
     };
     Stage stage_{Stage::NotAsked};
     int64_t request_id_{0};

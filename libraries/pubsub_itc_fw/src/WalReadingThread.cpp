@@ -369,6 +369,11 @@ void WalReadingThread::start(Answer& answer) {
     answer.stage = Answer::Stage::FindingStart;
     PUBSUB_LOG(get_logger(), FwLogLevel::Info, "WalReadingThread: answering request {} on connection {}, from the records after {} up to {}", answer.id,
                answer.connection.get_value(), answer.after_seq_no, answer.through_seq_no);
+    if (answer.answerer->encode_open) {
+        encoded_.clear();
+        const int16_t open_pdu_id = answer.answerer->encode_open(encoded_);
+        send_pdu_payload(answer.connection, open_pdu_id, 0, encoded_.data(), encoded_.size());
+    }
 }
 
 bool WalReadingThread::find_start(Answer& answer) {

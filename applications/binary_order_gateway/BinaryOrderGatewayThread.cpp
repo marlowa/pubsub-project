@@ -56,6 +56,7 @@
 #include "FixOrderLimits.hpp"
 #include "GatewayMetrics.hpp"
 #include "OrderPathMetrics.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include "SessionThrottles.hpp"
 #include "ThrottleLimits.hpp"
 #include "ThrottleOutcome.hpp"
@@ -1630,6 +1631,7 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
         send_pdu_payload(it->second.connection_id, envelope.pdu_id, envelope.seq_no, envelope.payload.data, envelope.payload.size);
     }
     it->second.last_report_delivered = std::max(it->second.last_report_delivered, envelope.seq_no);
+    count_report_sent(it->second, envelope.payload.size);
     ++execution_reports_sent_;
     progress_metrics_.count_report_sent();
     report_order_progress();
@@ -1867,6 +1869,40 @@ void BinaryOrderGatewayThread::set_member_reading(MemberReading reading) {
     }
 }
 
+fix_common::ReportsNotYetTaken::Limits BinaryOrderGatewayThread::reports_waiting_limits() const {
+    return {config_.members_reports_waiting_maximum, config_.reactor_connection_waiting_bytes_maximum / 2};
+}
+
+void BinaryOrderGatewayThread::count_report_sent(BinarySession& session, size_t size) {
+    switch (session.reports_not_yet_taken.sent(size, reports_waiting_limits())) {
+        case fix_common::ReportsNotYetTaken::Next::Nothing:
+            return;
+        case fix_common::ReportsNotYetTaken::Next::AskWhenTaken:
+            ask_when_all_is_taken(session);
+            return;
+        case fix_common::ReportsNotYetTaken::Next::FellBehind:
+            member_fell_behind(session, session.reports_not_yet_taken.reports());
+            return;
+    }
+}
+
+void BinaryOrderGatewayThread::member_fell_behind(BinarySession& session, int64_t waiting) {
+    session.report_source.fell_behind();
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+               "BinaryOrderGatewayThread: connection {} comp_id='{}' reads more slowly than its reports are produced, and {} are waiting for it -- it is sent "
+               "no more until its connection has taken them, and the rest are then read for it from the WAL",
+               session.connection_id.get_value(), session.comp_id, waiting);
+    if (test_events_.has_value()) {
+        test_events_->send_event(pubsub_itc_fw::ClientFellBehind::message_pdu_id, pubsub_itc_fw::ClientFellBehind{session.comp_id, waiting});
+    }
+    ask_when_all_is_taken(session);
+}
+
+void BinaryOrderGatewayThread::ask_when_all_is_taken(BinarySession& session) {
+    session.reports_not_yet_taken.asked();
+    request_writable_notification(session.connection_id);
+}
+
 void BinaryOrderGatewayThread::ask_for_reports(BinarySession& session) {
     const int64_t passed_on = session.last_report_delivered;
     pubsub_itc_fw_app::UndeliveredReportsRequest undelivered{};
@@ -1965,7 +2001,7 @@ void BinaryOrderGatewayThread::handle_member_batch_end(const pubsub_itc_fw::Even
         return;
     }
     session->batches_to_confirm.push_back(pubsub_itc_fw_app::MemberBatchTaken{view.answer_id, view.epoch});
-    request_writable_notification(session->connection_id);
+    ask_when_all_is_taken(*session);
 }
 
 void BinaryOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionID id) {
@@ -1975,6 +2011,16 @@ void BinaryOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionI
             forward_pdu_to_sequencers(pubsub_itc_fw_app::MemberBatchTaken::message_pdu_id, taken);
         }
         member->second.batches_to_confirm.clear();
+        BinarySession& session = member->second;
+        session.reports_not_yet_taken.taken();
+        if (session.report_source.has_fallen_behind()) {
+            if (session.reports_not_yet_taken.reports() == 0) {
+                ask_for_reports(session);
+            } else {
+                // The connection has taken what had been sent at an earlier question.
+                ask_when_all_is_taken(session);
+            }
+        }
         return;
     }
     if (unanswered_commands_.has_value()) {

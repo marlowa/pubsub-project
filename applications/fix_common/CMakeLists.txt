@@ -9,6 +9,7 @@ add_executable(fix_common_tests
         tests/OrderTextChecksTest.cpp
         tests/PublishedRecordFromEnvelopeTest.cpp
         tests/RefusedCommandTest.cpp
+        tests/ReportsNotYetTakenTest.cpp
         tests/RollingWindowThrottleTest.cpp
         tests/ScramClientProofTest.cpp
         tests/SessionThrottlesTest.cpp

@@ -43,6 +43,7 @@
 #include "GatewayProgressMetrics.hpp"
 #include "GatewayRefusal.hpp"
 #include "RefusedCommand.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include "RequestRefusal.hpp"
 #include "SentAgainEnvelope.hpp"
 #include "ThrottleRefusalMetrics.hpp"
@@ -457,6 +458,14 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void handle_member_reports_complete(const pubsub_itc_fw::EventMessage& message);
     // A member that is behind has had a command answered, though the report of it has yet to reach the member.
     void handle_command_answered(const pubsub_itc_fw::EventMessage& message);
+    // The most reports that may wait for one member's connection.
+    [[nodiscard]] fix_common::ReportsNotYetTaken::Limits reports_waiting_limits() const;
+    // Counts a report of @p size bytes sent to the member, which has fallen behind if too many are waiting for its connection.
+    void count_report_sent(FixSession& session, size_t size);
+    // The member is sent nothing more until its connection has taken what is waiting. Then the rest is asked for from the WAL.
+    void member_fell_behind(FixSession& session, int64_t waiting);
+    // Asks to be told, by on_connection_writable, when the member's connection has taken everything sent to it.
+    void ask_when_all_is_taken(FixSession& session);
     int64_t next_reports_request_id_{0};
     // The leading sequencer has sent a batch of a member's reports from its WAL: it is told once the member's connection has
     // taken them, and sends the next (docs/availability/pacing_each_members_reports.md, section 4).

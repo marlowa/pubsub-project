@@ -404,6 +404,7 @@ were missed by it:
 | `SessionResumed` | G | the FIX gateway |
 | `ResendRequested` | G | the FIX gateway |
 | `ResendCompleted` | G | the FIX gateway |
+| `ClientFellBehind` | G | both order gateways |
 | `ConnectionChanged` | A, H | `TestEventChannel`, for every connection of its thread made or lost, those made before the connection to the test reported when it is made |
 | `ReportsHeld` | H | the matching engine |
 | `ReportsReleased` | H | the matching engine |

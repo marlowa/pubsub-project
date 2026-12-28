@@ -192,6 +192,11 @@ struct WalAnswerer {
     /// supplied, the next batch is sent only once the owning thread says that this one has been taken
     /// (WalReadingCommand::Kind::BatchTaken). When it is empty, the next is sent as soon as the connection can take it.
     std::function<int16_t(uint64_t answer_id, std::vector<uint8_t>& out)> encode_batch_end;
+    /// Encodes the message that opens the answer into @p out and returns its message type. Empty when an answer needs none. The
+    /// reading thread sends it before the answer's first record, and after everything it sent of any earlier answer for the same
+    /// recipient, including one it was told to stop. Whoever receives it can therefore take what follows as this answer's. The
+    /// owning thread cannot say so itself: the reading thread may still be sending an answer when it is told to stop it.
+    std::function<int16_t(std::vector<uint8_t>& out)> encode_open;
 };
 
 /// The start of the answer to a follower's request, which the reading thread sends before the first record.

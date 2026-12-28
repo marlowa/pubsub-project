@@ -3,6 +3,7 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <cstdint> // IWYU pragma: keep
 #include <cstring>
 #include <optional>
@@ -18,6 +19,7 @@
 
 #include "FixOrderLimits.hpp"
 #include "MemberReportSource.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include "SeqNumRanges.hpp"
 #include "SessionThrottles.hpp"
 #include <FixParser.hpp>
@@ -189,6 +191,9 @@ struct FixSession {
     /// Whether the member's reports are live or come from the leading sequencer's WAL, and which connection's are passed on.
     fix_common::MemberReportSource report_source;
 
+    /// How many reports the member's connection may not have taken yet.
+    fix_common::ReportsNotYetTaken reports_not_yet_taken;
+
     /// The batches of reports the leading sequencer has sent for this member from its WAL (MemberBatchEnd) that it has yet to
     /// be told the member's connection has taken. It is told when everything waiting for the connection has been written.
     std::vector<pubsub_itc_fw_app::MemberBatchTaken> batches_to_confirm;
@@ -232,6 +237,17 @@ struct FixSession {
         bool is_refusal{false};
     };
     std::vector<DeferredReport> deferred_execution_reports;
+    /// How many of those are execution reports, and their size in bytes, which are limited as what waits for the member's connection is.
+    int64_t deferred_reports{0};
+    int64_t deferred_report_bytes{0};
+    /// Discards the execution reports held during a resend, which are in the WAL, and keeps the refusals, which are not.
+    void discard_deferred_reports() {
+        deferred_execution_reports.erase(
+            std::remove_if(deferred_execution_reports.begin(), deferred_execution_reports.end(), [](const DeferredReport& held) { return !held.is_refusal; }),
+            deferred_execution_reports.end());
+        deferred_reports = 0;
+        deferred_report_bytes = 0;
+    }
 
     /**
      * @brief The sequencer log sequence number of the last execution report delivered to this

@@ -60,10 +60,20 @@ void KeptReports::leader_record_written(int64_t written_ns, const std::optional<
     if (!through.has_value()) {
         return;
     }
+    const auto sample = [this](size_t before_the_newest) -> ForwardedSample& {
+        return samples_[(samples_head_ + samples_count_ - 1 - before_the_newest) % forwarded_sample_capacity];
+    };
     // Only a change is worth keeping: the samples say when the leader's position moved.
-    if (samples_count_ > 0) {
-        const ForwardedSample& newest = samples_[(samples_head_ + samples_count_ - 1) % forwarded_sample_capacity];
-        if (!through->is_after(newest.through)) {
+    if (samples_count_ > 0 && !through->is_after(sample(0).through)) {
+        return;
+    }
+    // The newest sample gives way to this one while both come within sample_spacing of the one before them. The newest is
+    // therefore always what the leader last said, which matters when its next record comes much later. A record that seems
+    // older than the samples comes from a new leader whose clock is behind the old one's, and is a sample of its own.
+    if (samples_count_ >= 2) {
+        const int64_t since_the_one_before_ns = written_ns - sample(1).written_ns;
+        if (since_the_one_before_ns >= 0 && since_the_one_before_ns < std::chrono::duration_cast<std::chrono::nanoseconds>(sample_spacing).count()) {
+            sample(0) = ForwardedSample{written_ns, *through};
             return;
         }
     }

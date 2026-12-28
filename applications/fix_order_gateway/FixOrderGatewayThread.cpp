@@ -10,6 +10,7 @@
 #include "FixSession.hpp"
 #include "GatewayMetrics.hpp"
 #include "OrderPathMetrics.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include "ScramClientProof.hpp"
 #include "SessionThrottles.hpp"
 #include "ThrottleLimits.hpp"
@@ -822,6 +823,17 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     // the member would see the numbering jump. Held here and delivered in order once the
     // replay completes -- the window is one round trip to the sequencer.
     if (session.layer.resending()) {
+        const fix_common::ReportsNotYetTaken::Limits limits = reports_waiting_limits();
+        if (session.deferred_reports >= limits.reports || session.deferred_report_bytes >= limits.bytes) {
+            // Too many to hold. They are in the WAL, and are asked for from there once the resend has ended.
+            const int64_t held = session.deferred_reports;
+            session.discard_deferred_reports();
+            member_fell_behind(session, held);
+            release_pdu_payload(message);
+            return;
+        }
+        ++session.deferred_reports;
+        session.deferred_report_bytes += static_cast<int64_t>(envelope.payload.size);
         session.deferred_execution_reports.push_back(FixSession::DeferredReport{
             std::vector<uint8_t>(envelope.payload.data, envelope.payload.data + envelope.payload.size), envelope.seq_no, envelope.poss_resend});
         release_pdu_payload(message);
@@ -879,7 +891,12 @@ bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session
     }
     // The report's sequence number in the sequencer's WAL goes with it, so that the number it took is recorded as one
     // that held a report, and a later resend puts it back on the same number.
-    return session.layer.send_encoded(wire, log_seq_no);
+    const size_t size = wire.size();
+    if (!session.layer.send_encoded(wire, log_seq_no)) {
+        return false;
+    }
+    count_report_sent(session, size);
+    return true;
 }
 
 std::string_view FixOrderGatewayThread::encode_report_for_session(const FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view,
@@ -1887,6 +1904,9 @@ void FixOrderGatewayThread::end_replay(FixSession& session, const fix_session::R
     auto& arena_buffer = decode_arena_buffer();
     std::vector<FixSession::DeferredReport> deferred;
     deferred.swap(session.deferred_execution_reports);
+    session.deferred_reports = 0;
+    session.deferred_report_bytes = 0;
+    size_t left_in_the_wal = 0;
     for (const FixSession::DeferredReport& held : deferred) {
         pubsub_itc_fw::BumpAllocator deferred_arena(arena_buffer.data(), arena_buffer.size());
         deferred_arena.reset();
@@ -1897,6 +1917,11 @@ void FixOrderGatewayThread::end_replay(FixSession& session, const fix_session::R
             if (pubsub_itc_fw_app::decode(refused, held.payload.data(), held.payload.size(), deferred_consumed, deferred_arena, deferred_needed)) {
                 tell_member_of_refusal(session, refused, deferred_arena);
             }
+            continue;
+        }
+        if (session.report_source.has_fallen_behind()) {
+            // Those already sent are as many as may wait for its connection. The rest reach it from the WAL.
+            ++left_in_the_wal;
             continue;
         }
         pubsub_itc_fw_app::ExecutionReportView report{};
@@ -1910,7 +1935,10 @@ void FixOrderGatewayThread::end_replay(FixSession& session, const fix_session::R
     }
     if (!deferred.empty()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} delivered {} report(s) held during the resend",
-                   session.connection_id.get_value(), deferred.size());
+                   session.connection_id.get_value(), deferred.size() - left_in_the_wal);
+    }
+    if (session.report_source.has_fallen_behind()) {
+        ask_when_all_is_taken(session);
     }
 }
 
@@ -2844,11 +2872,48 @@ void FixOrderGatewayThread::set_member_reading(MemberReading reading) {
     report(pubsub_itc_fw::CommandReadingChanged{paused, static_cast<int64_t>(unanswered.unanswered()), static_cast<int64_t>(unanswered.most_unanswered())});
 }
 
+fix_common::ReportsNotYetTaken::Limits FixOrderGatewayThread::reports_waiting_limits() const {
+    return {config_.members_reports_waiting_maximum, config_.reactor_connection_waiting_bytes_maximum / 2};
+}
+
+void FixOrderGatewayThread::count_report_sent(FixSession& session, size_t size) {
+    switch (session.reports_not_yet_taken.sent(size, reports_waiting_limits())) {
+        case fix_common::ReportsNotYetTaken::Next::Nothing:
+            return;
+        case fix_common::ReportsNotYetTaken::Next::AskWhenTaken:
+            ask_when_all_is_taken(session);
+            return;
+        case fix_common::ReportsNotYetTaken::Next::FellBehind:
+            member_fell_behind(session, session.reports_not_yet_taken.reports());
+            return;
+    }
+}
+
+void FixOrderGatewayThread::member_fell_behind(FixSession& session, int64_t waiting) {
+    session.report_source.fell_behind();
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+               "FixOrderGatewayThread: connection {} comp_id='{}' reads more slowly than its reports are produced, and {} are waiting for it -- it is sent "
+               "no more until its connection has taken them, and the rest are then read for it from the WAL",
+               session.connection_id.get_value(), session.layer.comp_id(), waiting);
+    if (test_events_.has_value()) {
+        test_events_->send_event(pubsub_itc_fw::ClientFellBehind::message_pdu_id, pubsub_itc_fw::ClientFellBehind{session.layer.comp_id(), waiting});
+    }
+    ask_when_all_is_taken(session);
+}
+
+void FixOrderGatewayThread::ask_when_all_is_taken(FixSession& session) {
+    session.reports_not_yet_taken.asked();
+    request_writable_notification(session.connection_id);
+}
+
 void FixOrderGatewayThread::ask_for_reports(FixSession& session) {
     // Reports waiting for a resend to finish have been passed on as far as the sequencer is concerned: the gateway holds them.
     int64_t passed_on = session.last_report_delivered;
     for (const FixSession::DeferredReport& held : session.deferred_execution_reports) {
-        passed_on = std::max(passed_on, held.log_seq_no);
+        // A refusal's number is that of the command that first used the ClOrdID, and says nothing of the reports.
+        if (!held.is_refusal) {
+            passed_on = std::max(passed_on, held.log_seq_no);
+        }
     }
     pubsub_itc_fw_app::UndeliveredReportsRequest undelivered{};
     undelivered.comp_id = session.layer.comp_id();
@@ -2945,7 +3010,7 @@ void FixOrderGatewayThread::handle_member_batch_end(const pubsub_itc_fw::EventMe
         return;
     }
     session->batches_to_confirm.push_back(pubsub_itc_fw_app::MemberBatchTaken{view.answer_id, view.epoch});
-    request_writable_notification(session->connection_id);
+    ask_when_all_is_taken(*session);
 }
 
 void FixOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionID id) {
@@ -2955,6 +3020,17 @@ void FixOrderGatewayThread::on_connection_writable(pubsub_itc_fw::ConnectionID i
             forward_pdu_to_sequencers(pubsub_itc_fw_app::MemberBatchTaken::message_pdu_id, taken);
         }
         member->second.batches_to_confirm.clear();
+        FixSession& session = member->second;
+        session.reports_not_yet_taken.taken();
+        // During a resend the member's reports are asked for once it ends (end_replay).
+        if (session.report_source.has_fallen_behind() && !session.layer.resending()) {
+            if (session.reports_not_yet_taken.reports() == 0) {
+                ask_for_reports(session);
+            } else {
+                // The connection has taken what had been sent at an earlier question.
+                ask_when_all_is_taken(session);
+            }
+        }
         return;
     }
     if (unanswered_commands_.has_value()) {

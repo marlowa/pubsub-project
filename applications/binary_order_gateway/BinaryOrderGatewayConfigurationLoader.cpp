@@ -27,6 +27,7 @@
 #include "GatewayMetrics.hpp"
 #include "OrderFieldLimitsLoader.hpp"
 #include "OrderPathMetrics.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include <pubsub_itc_fw/PacedResend.hpp>
 
 namespace binary_order_gateway {
@@ -249,6 +250,17 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
     }
     config.members_most_connected = static_cast<size_t>(most_connected);
     config.members_messages_waiting_each = static_cast<size_t>(messages_waiting_each);
+
+    int64_t reports_waiting = 0;
+    toml.get_required_except("members.reports_waiting_maximum", reports_waiting);
+    // The gateway looks once in every ask_every reports, and what is waiting must stay well below what closes the connection.
+    if (reports_waiting < 2 * fix_common::ReportsNotYetTaken::ask_every || reports_waiting > config.reactor_connection_waiting_sends_maximum / 2) {
+        throw pubsub_itc_fw::ConfigurationException(
+            fmt::format("BinaryOrderGatewayConfigurationLoader: members.reports_waiting_maximum must be at least {} and at most half of "
+                        "reactor.connection_waiting_sends_maximum, {}, got {}",
+                        2 * fix_common::ReportsNotYetTaken::ask_every, config.reactor_connection_waiting_sends_maximum / 2, reports_waiting));
+    }
+    config.members_reports_waiting_maximum = reports_waiting;
 
     toml.get_required_except("order_limits.max_symbol_length", config.max_symbol_length);
     toml.get_required_except("order_limits.max_order_qty_length", config.max_order_qty_length);

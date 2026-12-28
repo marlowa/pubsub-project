@@ -25,6 +25,7 @@
 #include "GatewayMetrics.hpp"
 #include "OrderFieldLimitsLoader.hpp"
 #include "OrderPathMetrics.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include <pubsub_itc_fw/PacedResend.hpp>
 
 namespace fix_order_gateway {
@@ -317,6 +318,17 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
                 fmt::format("FixOrderGatewayConfigurationLoader: members.most_connected must be at least 1, got {}", most_connected));
         }
         config.members_most_connected = static_cast<size_t>(most_connected);
+
+        int64_t reports_waiting = 0;
+        toml.get_required_except("members.reports_waiting_maximum", reports_waiting);
+        // The gateway looks once in every ask_every reports, and what is waiting must stay well below what closes the connection.
+        if (reports_waiting < 2 * fix_common::ReportsNotYetTaken::ask_every || reports_waiting > config.reactor_connection_waiting_sends_maximum / 2) {
+            throw pubsub_itc_fw::ConfigurationException(
+                fmt::format("FixOrderGatewayConfigurationLoader: members.reports_waiting_maximum must be at least {} and at most half of "
+                            "reactor.connection_waiting_sends_maximum, {}, got {}",
+                            2 * fix_common::ReportsNotYetTaken::ask_every, config.reactor_connection_waiting_sends_maximum / 2, reports_waiting));
+        }
+        config.members_reports_waiting_maximum = reports_waiting;
 
     } catch (const pubsub_itc_fw::ConfigurationException&) {
         throw;

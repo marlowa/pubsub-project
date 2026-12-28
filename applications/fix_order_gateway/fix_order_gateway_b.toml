@@ -235,6 +235,12 @@ limit    = 16384
 [members]
 most_connected = ${fix_order_gateway_b_members_most_connected}
 
+# How many execution reports may wait for one member's connection. A member that reads more slowly than its reports are produced
+# reaches this. It is then sent nothing more until its connection has taken what is waiting, and the rest are read for it from the
+# sequencer's WAL as fast as it reads them. It also has fallen behind once the reports waiting reach half of
+# [reactor] connection_waiting_bytes_maximum. At most half of connection_waiting_sends_maximum, at which the connection is closed.
+reports_waiting_maximum = 32768
+
 [end_of_day]
 # The file of this instance's last trading state, which outlives the day. It is read first at start-up: a
 # gateway that finds the end-of-day end of its own day in it has nothing to do, and exits at once for the

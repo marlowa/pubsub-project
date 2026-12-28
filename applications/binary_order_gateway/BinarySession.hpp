@@ -12,6 +12,7 @@
 #include <pubsub_itc_fw/DeadlineID.hpp>
 
 #include "MemberReportSource.hpp"
+#include "ReportsNotYetTaken.hpp"
 #include "SessionThrottles.hpp"
 
 #include <leader_follower.hpp>
@@ -85,6 +86,9 @@ struct BinarySession {
 
     /// Whether the member's reports are live or come from the leading sequencer's WAL, and which connection's are passed on.
     fix_common::MemberReportSource report_source;
+
+    /// How many reports the member's connection may not have taken yet.
+    fix_common::ReportsNotYetTaken reports_not_yet_taken;
 
     /// The batches of reports the leading sequencer has sent for this member from its WAL (MemberBatchEnd) that it has yet to
     /// be told the member's connection has taken. It is told when everything waiting for the connection has been written.

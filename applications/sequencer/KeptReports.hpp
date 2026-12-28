@@ -133,6 +133,12 @@ class KeptReports {
         EngineReportPosition through{};
     };
     static constexpr size_t forwarded_sample_capacity = 4096;
+    // The least time between a sample and the next but one. The leader writes many records a millisecond when it is busy, and
+    // almost every one moves its position. Were each one kept as a sample, the samples held could all be more recent than
+    // reports_forwarded_delay, and no kept report would ever be discarded (docs/bug_list.md, BUG-0395).
+    static constexpr std::chrono::milliseconds sample_spacing{1};
+    static_assert(sample_spacing * (forwarded_sample_capacity / 2) > 2 * reports_forwarded_delay,
+                  "the samples held must reach back well beyond the delay, or none is ever old enough to be used");
 
     const Clock::duration lease_period_;
     const Clock::duration drift_allowance_;
@@ -152,7 +158,8 @@ class KeptReports {
     int64_t lost_at_last_interval_{0};
     Clock::time_point discarded_at_{};
     int64_t discarded_as_forwarded_{0};
-    // The positions the leader's records have said it forwarded through, oldest first, each when it moved.
+    // The positions the leader's records have said it forwarded through, oldest first. The newest is what it last
+    // said, and any other is at least sample_spacing older than the next but one.
     std::vector<ForwardedSample> samples_ = std::vector<ForwardedSample>(forwarded_sample_capacity);
     size_t samples_head_{0};
     size_t samples_count_{0};

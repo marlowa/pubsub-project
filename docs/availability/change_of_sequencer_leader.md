@@ -267,7 +267,9 @@ How it works:
   report still in the old leader's send buffers when its machine or network failed would be lost if
   the follower discarded it at once. `ha_test.py` scenario 69 checks it: after 1,000 orders and one
   more half a second later, the new leader discarded 1,999 kept reports and forwarded 2 again, where
-  it forwarded 2,001 before ([BUG-0116](../bug_list.md#bug_0116)).
+  it forwarded 2,001 before ([BUG-0116](../bug_list.md#bug_0116)). The follower keeps
+  at most two of the leader's figures for each millisecond, so that what it remembers reaches back beyond the delay
+  however busy the leader is ([BUG-0395](../bug_list.md#bug_0395)).
 - **When the store is full,** the oldest copies are overwritten. A copy overwritten while it may still
   have been needed is a report that may never reach its member, so the sequencer logs a Warning when
   that happens and keeps the total in the metric `sequencer_kept_reports_lost`, which is expected to

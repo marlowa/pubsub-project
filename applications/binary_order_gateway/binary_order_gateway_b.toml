@@ -172,6 +172,12 @@ limit    = 16384
 most_connected        = ${binary_order_gateway_b_members_most_connected}
 messages_waiting_each = 64
 
+# How many execution reports may wait for one member's connection. A member that reads more slowly than its reports are produced
+# reaches this. It is then sent nothing more until its connection has taken what is waiting, and the rest are read for it from the
+# sequencer's WAL as fast as it reads them. It also has fallen behind once the reports waiting reach half of
+# [reactor] connection_waiting_bytes_maximum. At most half of connection_waiting_sends_maximum, at which the connection is closed.
+reports_waiting_maximum = 32768
+
 # The longest Symbol and OrderQty a member's command may carry, in bytes. A command with a longer
 # value is refused with the limit in its text. The same limits as the FIX gateway's [fix_limits],
 # and at most 35 for Symbol and 24 for OrderQty, the ceilings in applications/fix_common/FixOrderLimits.hpp. ClOrdID's limit,

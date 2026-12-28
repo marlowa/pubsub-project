@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -947,6 +948,10 @@ class AnsweringOwnerThread : public ApplicationThread {
             encode_record(summary.records_sent, out);
             return WalAck::message_pdu_id;
         };
+        answerer->encode_open = [](std::vector<uint8_t>& out) {
+            encode_record(0, out);
+            return WalFollowStarted::message_pdu_id;
+        };
         if (paced_ && recipient == "first recipient") {
             answerer->encode_batch_end = [this](uint64_t /*answer_id*/, std::vector<uint8_t>& out) {
                 batches_ended.fetch_add(1);
@@ -988,8 +993,10 @@ class RequesterThread : public ApplicationThread {
   public:
     std::atomic<bool> closed{false};
     std::atomic<int64_t> close_count{-1};
-    std::vector<int64_t> received;     // read only once closed is true
-    std::vector<int64_t> close_counts; // the count each closing message gave, in the order they came; read only once closed is true
+    std::vector<int64_t> received; // read only once closed is true
+    std::atomic<size_t> received_so_far{0};
+    std::vector<size_t> received_before_open; // how many records had come when each opening message did; read only once closed is true
+    std::vector<int64_t> close_counts;        // the count each closing message gave, in the order they came; read only once closed is true
 
     // closed becomes true once @p answers closing messages have arrived; close_count is the first one's count.
     RequesterThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, int answers = 1)
@@ -1003,11 +1010,16 @@ class RequesterThread : public ApplicationThread {
     }
 
     void on_framework_pdu_message(const EventMessage& message) override {
+        if (message.pdu_id() == WalFollowStarted::message_pdu_id) {
+            received_before_open.push_back(received.size());
+            return;
+        }
         if (message.pdu_id() != WalAck::message_pdu_id) {
             return;
         }
         if (message.seq_no() != 0) {
             received.push_back(message.seq_no());
+            received_so_far.store(received.size(), std::memory_order_release);
             return;
         }
         BumpAllocator arena(decode_arena_buffer().data(), decode_arena_buffer().capacity());
@@ -1072,6 +1084,11 @@ void the_reading_thread_answers(int64_t after, int64_t through, int64_t keep_new
         EXPECT_EQ(requester->received.size(), all.size());
         EXPECT_TRUE(requester->received == all) << "the records sent are not exactly those expected, oldest first, each answer whole and in turn";
         EXPECT_EQ(requester->close_count.load(), static_cast<int64_t>(expected.size()));
+        std::vector<size_t> opened_after{0};
+        if (second_after >= 0) {
+            opened_after.push_back(expected.size());
+        }
+        EXPECT_EQ(requester->received_before_open, opened_after) << "an answer's opening message did not come just before its first record";
     }
     EXPECT_EQ(owner->answered_records.load(), static_cast<int64_t>(expected.size()));
 
@@ -1192,6 +1209,63 @@ void answers_for_other_recipients_do_not_wait(int others, const std::vector<int6
         std::copy_if(requester->received.begin(), requester->received.end(), std::back_inserter(only_long),
                      [&short_range](int64_t seq_no) { return seq_no < short_range.front(); });
         EXPECT_TRUE(std::is_sorted(only_long.begin(), only_long.end()));
+    }
+
+    requester_reactor->shutdown("test complete");
+    owner_reactor->shutdown("test complete");
+    if (requester_reactor_thread.joinable()) {
+        requester_reactor_thread.join();
+    }
+    if (owner_reactor_thread.joinable()) {
+        owner_reactor_thread.join();
+    }
+    tests_common::remove_scratch_directory(directory);
+}
+
+// Asks for the whole day, and while that is being sent has it stopped and asks for @p short_range for the same recipient.
+// Everything that arrives after the second answer's opening message must belong to the second answer.
+void nothing_of_a_stopped_answer_follows_the_opening_of_the_next(const std::vector<int64_t>& whole_day, const std::vector<int64_t>& short_range) {
+    const std::chrono::milliseconds timeout{30'000};
+    LoggerWithSink logger(FwLogLevel::Info);
+    const std::string directory = tests_common::make_scratch_directory("wal_following_stopped_while_sending");
+    WalFollowingPositions positions;
+
+    const ServiceRegistry owner_registry;
+    auto owner_reactor = std::make_unique<Reactor>(reactor_configuration(), owner_registry, logger.logger);
+    owner_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, owner_thread_id);
+    constexpr int64_t after_none = 0;
+    constexpr int64_t through_the_newest = 0;
+    constexpr int64_t keep_every_one = 0;
+    constexpr int64_t skip_none = 0;
+    auto owner = ApplicationThread::create<AnsweringOwnerThread>(logger.logger, *owner_reactor, directory, positions, after_none, through_the_newest,
+                                                                 keep_every_one, skip_none);
+    auto reading = ApplicationThread::create<WalReadingThread>(logger.logger, *owner_reactor, "WalReadingThread", reading_thread_id, make_queue_config(),
+                                                               make_allocator_config("ReadingPool"), owner_thread_id, directory, positions,
+                                                               std::vector<WalRecordConverter>{record_converter()}, WalApplicationValueReader{});
+    owner_reactor->register_thread(owner);
+    owner_reactor->register_thread(reading);
+    ThreadWithJoinTimeout owner_reactor_thread([&]() { owner_reactor->run(); });
+    ASSERT_TRUE(wait_for([&]() { return owner_reactor->is_initialized(); }, timeout));
+    ASSERT_TRUE(wait_for([&]() { return owner->ready.load(std::memory_order_acquire); }, timeout));
+    const uint16_t port = owner_reactor->get_inbound_listener_port(0);
+
+    ServiceRegistry requester_registry;
+    requester_registry.add("owner", NetworkEndpointConfiguration{"127.0.0.1", port}, NetworkEndpointConfiguration{});
+    auto requester_reactor = std::make_unique<Reactor>(reactor_configuration(), requester_registry, logger.logger);
+    auto requester = ApplicationThread::create<RequesterThread>(logger.logger, *requester_reactor);
+    requester_reactor->register_thread(requester);
+    ThreadWithJoinTimeout requester_reactor_thread([&]() { requester_reactor->run(); });
+
+    EXPECT_TRUE(wait_for([&]() { return requester->received_so_far.load(std::memory_order_acquire) > 0; }, timeout));
+    owner->stop_first_recipient.store(true);
+    EXPECT_TRUE(wait_for([&]() { return requester->closed.load(std::memory_order_acquire); }, timeout)) << "the second answer was never closed";
+    if (requester->closed.load(std::memory_order_acquire)) {
+        EXPECT_EQ(requester->received_before_open.size(), 2U) << "each answer has one opening message";
+        const size_t of_the_first = requester->received_before_open.back();
+        EXPECT_LT(of_the_first, whole_day.size()) << "the first answer had ended before it was stopped, so this shows nothing";
+        const std::vector<int64_t> after_the_opening(requester->received.begin() + static_cast<std::ptrdiff_t>(of_the_first), requester->received.end());
+        EXPECT_TRUE(after_the_opening == short_range) << after_the_opening.size() << " record(s) followed the second answer's opening message, and it has "
+                                                      << short_range.size();
     }
 
     requester_reactor->shutdown("test complete");
@@ -1341,6 +1415,11 @@ TEST(WalFollowingIntegrationTest, AStoppedAnswerIsNotFinishedAndTheRecipientsNex
 // for the same member is still sent.
 TEST(WalFollowingIntegrationTest, StoppingOneAnswerLeavesTheRecipientsOthersToBeSent) {
     a_recipient_is_sent_a_batch_only_when_it_has_taken_the_last(FirstRecipient::HasItsFirstAnswerStopped, fifths(5, 59'975), fifths(59'005, 59'500));
+}
+
+// A gateway takes the reports that follow an answer's opening message as that answer's (docs/bug_list.md, BUG-0396).
+TEST(WalFollowingIntegrationTest, NothingOfAStoppedAnswerFollowsTheOpeningOfTheNext) {
+    nothing_of_a_stopped_answer_follows_the_opening_of_the_next(fifths(5, 59'975), fifths(59'005, 59'500));
 }
 
 // As a returning member's undelivered reports are: a fixed range in the middle of the day, with no limit on how many.

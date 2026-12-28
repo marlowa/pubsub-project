@@ -233,3 +233,16 @@ message CommandReadingChanged (id=153, version=1)
     i64  most_unanswered  # the most commands unanswered at once since the client started: above the limit only by
                           # commands taken after reading stopped (docs/bug_list.md, BUG-0279)
 end
+
+# ------------------------------------------------------------
+#  154 -- ClientFellBehind
+#  A client reads what it is sent more slowly than it is produced,
+#  and too much is waiting for its connection. It is sent nothing more
+#  until its connection has taken that, and then the rest is read for
+#  it from the WAL
+#  (docs/availability/pacing_each_members_reports.md, section 7).
+# ------------------------------------------------------------
+message ClientFellBehind (id=154, version=1)
+    string client     # the client: for an order gateway, a member's comp id
+    i64    waiting    # how many messages were waiting, or held, for it
+end

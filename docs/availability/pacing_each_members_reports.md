@@ -1,9 +1,8 @@
 # Sending each member its missed reports only as fast as it reads them {#pacing_each_members_reports}
 
-**Status: a design agreed by Andrew on 28 December 2026. Steps 1 to 3 of section 10 are built; steps 4 and 5 are not.** It answers
+**Status: a design agreed by Andrew on 28 December 2026. Steps 1 to 4 of section 10 are built; step 5 is not.** It answers
 [BUG-0379](../bug_list.md#bug_0379), and also [BUG-0393](../bug_list.md#bug_0393) and
-[BUG-0394](../bug_list.md#bug_0394). Sections 4, 5 and 6 are in the code, and so is
-what section 7 says of a change of leader. The rest of section 7, and section 8, are not.
+[BUG-0394](../bug_list.md#bug_0394). Sections 4 to 7 are in the code. Section 8 is not.
 
 A member that logs on again is sent the execution reports it missed. A member that asks for a resend is sent earlier
 messages again. This document says how the venue sends each member those messages only as fast as that member reads
@@ -24,10 +23,12 @@ On 28 December 2026:
 ## 2. What happens now
 
 The WAL reading thread, in the leading sequencer, reads a member's missed reports from the WAL and sends them as fast as
-the member's connection takes them, as sections 4 and 5 describe, and goes back to live as section 6 describes. One thing still goes wrong.
+the member's connection takes them, as sections 4 and 5 describe, and goes back to live as section 6 describes. A member
+that falls behind while trading is moved to the WAL in the same way, as section 7 describes. One thing is still to be done.
 
-- **A member that falls behind while trading is disconnected.** Its reports arrive live, and when 65,536 messages are
-  waiting for one connection, the framework closes it (BUG-0379).
+- **A member that has stopped reading altogether is never disconnected for it.** It costs the venue one connection for as
+  long as it stays (BUG-0379).
+
 ## 3. The idea
 
 **At any moment a member is sent its reports in one of two ways: live, or from the WAL.**
@@ -115,7 +116,9 @@ gateway has not yet announced its sessions, follow the rule that the oldest is d
 ([Reports held until sessions are announced](reports_held_until_sessions_are_announced.md)).
 
 **The gateway passes on only what belongs to the present answer.** It gives each request a number, and passes on no report for the
-member until `MemberReportsStart` repeats that number. From then until `MemberReportsComplete` it passes on only the reports that
+member until `MemberReportsStart` repeats that number. The reading thread
+sends `MemberReportsStart`, just before the first report of the answer, so nothing it sent of an earlier answer can arrive after it
+([BUG-0396](../bug_list.md#bug_0396)). From then until `MemberReportsComplete` it passes on only the reports that
 arrive on the same connection. A report it does not pass on is in the WAL, and reaches the member from there
 (`MemberReportSource`).
 
@@ -128,18 +131,29 @@ command, it sends the gateway `CommandAnswered`, naming the command. One slow me
 ## 7. A member that falls behind while live
 
 A member can also become slow while trading, or be sent many reports at once, such as the cancels of all its orders.
-Nothing in section 4 helps it, because its reports arrive live, and today it would be disconnected at 65,536 messages.
-Decision 3 says that it should carry on, so it moves to the WAL as well.
+Nothing in section 4 helps it, because its reports arrive live, and at 65,536 waiting messages the framework would close its
+connection. Decision 3 says that it should carry on, so it moves to the WAL as well.
 
-1. The gateway counts the reports it has sent to each member since it last knew that all of them had been taken. It asks
-   the framework only once in every 1,024 reports, so that the ordinary path does no extra work for almost every report.
-2. When the count passes a required setting, `member_reports_waiting_maximum`, proposed as 32,768, the gateway sends
-   the leading sequencer `MemberFellBehind`, with the record number of the last report it passed to the member.
-3. From then on the gateway ignores live reports for that member. They are in the WAL, after the number it named.
-4. The sequencer sends the member its reports from the WAL, starting after that number.
+1. The gateway counts the reports it has sent to each member, and their bytes, since it last knew that the member's connection
+   had taken all of them (`ReportsNotYetTaken`). It asks the framework to tell it when they have been taken only once in every
+   1,024 reports, so that the ordinary path does no extra work for almost every report.
+2. The member has fallen behind when more reports than the required setting `[members] reports_waiting_maximum`, 32,768 in the
+   shipped files, may be waiting for it, or more bytes than half of what the framework allows one connection. The setting may be
+   at most half of the framework's limit on waiting messages, which leaves room for the other messages the member is sent.
+3. From then on the gateway passes on no live report for that member. They are all in the WAL. It says so in its Quill log and
+   with the test event `ClientFellBehind`.
+4. When the member's connection has taken everything that was waiting, the gateway asks the leading sequencer for the member's
+   reports, naming the last one it passed on. This is the request a gateway makes when a member logs on
+   (`UndeliveredReportsRequest`), so the sequencer does nothing new: it sends the reports from the WAL, as sections 4 to 6
+   describe, until the member has caught up and is live again.
 
-The same rule covers the live reports a FIX gateway holds in its own memory during a resend, which have no limit today.
-When they pass the setting, the gateway discards them, and asks for them from the WAL once the resend is done.
+**The gateway waits until the connection has taken everything** because the reports are then added to an empty queue. If it asked at
+once, a member that reads a little and stops, over and over, could be sent more each time than it had taken, and its queue could
+still reach the framework's limit.
+
+**During a resend**, a FIX gateway holds a member's live reports in its own memory until the resend is done. The same two limits
+apply to them. When they are passed, the gateway discards the reports it holds, and asks for them from the WAL once the resend is
+done. It keeps the refusals it made itself, which are not in the WAL, and sends those.
 
 **A change of leader.** The gateway remembers which of its members are being sent reports from the WAL. When a new
 leader announces itself, the gateway asks it to carry on for each of them, after the last report passed to the member. It
@@ -191,7 +205,7 @@ Each step leaves the venue working, and passes the developer loop on its own.
 | 1 | The reading thread reads forwards instead of gathering, and works on several members' requests at once | Unit tests: two requests for different members both progress; two for the same member are never mixed; a resend gives the same records as before. Scenarios 22, 23, 40, 131, 132 and 134 still pass |
 | 2 | `MemberBatchEnd` and `MemberBatchTaken`, in both gateways | A new scenario: one member logs on again and reads slowly, and a second logs on again meanwhile. The second is sent all its missed reports without waiting for the first, and the first is sent every one of its own |
 | 3 | Live and from the WAL (section 6), and asking a new leader to carry on | Scenario 170: the leader is killed while a member is part way through, and the member is sent every report in order, and a second time only if marked as a possible repeat. Scenario 171: 40,000 reports are produced for a member during its last round, more than there is room to hold, and none is lost. Scenario 169: a member that reads nothing places 40,000 orders, and another member of the same gateway goes on trading. Each was seen to fail with a fault put in the code on purpose |
-| 4 | A live member that falls behind (section 7) | A new scenario: a member stays connected, reads slowly while more than 65,536 reports are produced for it, and is sent every one without being disconnected |
+| 4 | A live member that falls behind (section 7) | In each scenario a member stays connected and reads nothing while it places 100,000 orders, and is sent every report without being disconnected. Scenario 172: a FIX member. Scenario 173: a binary member. Scenario 174: a FIX member that has asked for 40,000 messages again. Scenario 175: the leading sequencer is killed after the member fell behind, and before it reads. Each was seen to fail with a fault put in the code on purpose |
 | 5 | The test for a member that has stopped reading (section 8) | A framework test with a peer that reads a little at a time and is kept, and one that reads nothing and is closed. A new scenario for a member that stops, is disconnected, logs on again and is sent the rest |
 
 Every new scenario is made to fail on purpose before it is trusted. The time an order takes is measured before and after

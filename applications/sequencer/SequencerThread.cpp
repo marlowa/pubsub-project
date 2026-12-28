@@ -3776,6 +3776,7 @@ void SequencerThread::start_requests_kept_for(int16_t protocol, int16_t instance
 void SequencerThread::start_sending_from_the_wal(const fix_common::SessionIdentity& identity, const ReportsAsked& asked) {
     // The gateway asks again when it cannot tell whether an earlier request is still being answered. The earlier answer
     // stops; a resend being sent to the same member goes on.
+    bool stopped_an_answer = false;
     for (auto it = requests_being_answered_.begin(); it != requests_being_answered_.end();) {
         if (it->second.kind == RequestBeingAnswered::Kind::Undelivered && it->second.identity == identity) {
             auto command = std::make_unique<pubsub_itc_fw::WalReadingCommand>();
@@ -3783,6 +3784,7 @@ void SequencerThread::start_sending_from_the_wal(const fix_common::SessionIdenti
             command->answer_id = it->first;
             post_message(wal_reading_thread_id, pubsub_itc_fw::carry(get_thread_id(), std::move(command)));
             it = requests_being_answered_.erase(it);
+            stopped_an_answer = true;
         } else {
             ++it;
         }
@@ -3799,8 +3801,6 @@ void SequencerThread::start_sending_from_the_wal(const fix_common::SessionIdenti
                    identity.comp_id_view(), identity.protocol, asked.destination.instance);
         return;
     }
-    send_pdu(*connection, pubsub_itc_fw_app::MemberReportsStart::message_pdu_id, 0,
-             pubsub_itc_fw_app::MemberReportsStart{asked.gateway_request_id, asked.destination.connection_id, asked.after});
     RequestBeingAnswered request;
     request.kind = RequestBeingAnswered::Kind::Undelivered;
     request.connection = *connection;
@@ -3810,8 +3810,13 @@ void SequencerThread::start_sending_from_the_wal(const fix_common::SessionIdenti
     request.possible_repeat = asked.possible_repeat;
     request.gateway_request_id = asked.gateway_request_id;
     request.first_round = true;
-    if (through <= asked.after) {
-        // Nothing to read in this round.
+    // The reading thread may still be sending an answer it has just been told to stop, and the gateway takes every report that
+    // follows MemberReportsStart as part of the new answer (docs/bug_list.md, BUG-0396). So the reading thread sends that message
+    // itself, before the first report of the round, even when the round has none. Only when nothing has been stopped, and there
+    // is nothing to read, is it sent from here.
+    if (through <= asked.after && !stopped_an_answer) {
+        send_pdu(*connection, pubsub_itc_fw_app::MemberReportsStart::message_pdu_id, 0,
+                 pubsub_itc_fw_app::MemberReportsStart{asked.gateway_request_id, asked.destination.connection_id, asked.after});
         after_round(next_answer_id_++, request);
         return;
     }
@@ -3920,6 +3925,13 @@ void SequencerThread::send_round_from_the_wal(const pubsub_itc_fw::ConnectionID&
         return static_cast<int16_t>(pubsub_itc_fw_app::WalRecord::message_pdu_id);
     };
     answerer->encode_close = [](const pubsub_itc_fw::WalAnswerSummary& /*summary*/, std::vector<uint8_t>& /*out*/) { return int16_t{0}; };
+    if (request.first_round) {
+        const pubsub_itc_fw_app::MemberReportsStart start{request.gateway_request_id, destination.connection_id, request.after};
+        answerer->encode_open = [start](std::vector<uint8_t>& out) {
+            encode_for_answer(start, out);
+            return static_cast<int16_t>(pubsub_itc_fw_app::MemberReportsStart::message_pdu_id);
+        };
+    }
 
     ask_reading_thread_to_answer(connection, request, 0, 0, std::move(answerer));
 }

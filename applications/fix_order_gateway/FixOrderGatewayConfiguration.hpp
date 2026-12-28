@@ -341,6 +341,11 @@ struct FixOrderGatewayConfiguration {
     // bounded (docs/availability/bounding_what_a_gateway_has_read.md). Set by each environment.
     size_t members_most_connected{64};
 
+    /// How many execution reports may wait for one member's connection before the member has fallen behind, and the rest are read
+    /// for it from the sequencer's WAL (docs/availability/pacing_each_members_reports.md, section 7). From the required
+    /// `[members] reports_waiting_maximum`.
+    int64_t members_reports_waiting_maximum{32'768};
+
     /**
      * @brief This process's Prometheus scrape endpoint; see docs/operations/metrics.md.
      *

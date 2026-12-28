@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 394 |
+| Bugs recorded | 396 |
 | Open | 70 (35 defects, 35 tasks) |
-| Closed | 324 |
-| Next id | BUG-0395 |
+| Closed | 326 |
+| Next id | BUG-0397 |
 
 ## Open bugs by severity
 
@@ -2475,7 +2475,7 @@ them](availability/pacing_each_members_reports.md), agreed on 28 December 2026. 
 again, and shows that the second is sent its missed reports without waiting for the first, and that the first is sent
 every one of its own.
 
-**The first three of the design's five steps are built, 28 December 2026.** The WAL reading thread works on the requests of
+**The first four of the design's five steps are built, 28 December 2026.** The WAL reading thread works on the requests of
 different members in turn, a batch of each, and reads an answer forwards from the WAL as it sends it instead of holding it in
 memory. Two answers for one member are still sent one after the other. The framework's tests cover both, and were seen to fail
 with faults put in the code on purpose. After each batch the sequencer waits until the gateway says that the member's
@@ -2488,8 +2488,12 @@ The third step makes a returning member's reports go from the WAL to live withou
 ([BUG-0393](#bug_0393) and [BUG-0394](#bug_0394), both closed). Scenario 169 shows that a member that reads nothing and goes on
 trading does not stop its gateway reading the other members.
 
-**What remains.** A member that falls behind while trading is still disconnected (step 4), and a member that has stopped
-reading altogether is not yet disconnected by the time it has taken nothing (step 5).
+The fourth step does the same for a member that falls behind while it trades. Its gateway stops passing on live reports before the
+framework's limit is reached, and has the rest sent from the WAL. In scenarios 172 to 175 a member reads nothing while it places
+100,000 orders, and is sent every report on the same connection. With the gateway's limit taken out on purpose, the member's
+connection was closed at 65,536 waiting messages.
+
+**What remains.** A member that has stopped reading altogether is not yet disconnected by the time it has taken nothing (step 5).
 
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 
@@ -2656,6 +2660,56 @@ arrives in the new message. Andrew confirmed the severity as high on the same da
 possible repeat.
 
 ## Closed
+
+### BUG-0396: A member whose gateway asks again for its reports, while an earlier request is still being answered, can lose some and be sent others twice {#bug_0396}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| Fixed | 2026-12-28 -- the WAL reading thread itself sends the message that says a new answer starts, after everything it sent of the earlier answer. A framework test stops an answer while it is being sent, and checks that nothing of it follows the start of the next |
+| How | A fault put in the code on purpose while testing [BUG-0379](#bug_0379): the gateway was made to ask for a member's reports at once, and so again and again. In scenario 172 the member was then sent only 99,031 of its 100,000 reports. With this bug fixed and the same fault put in again, it was sent all of them |
+| Impact | A member is never told what happened to some of its orders, and nothing tells the member or an operator. It needs a second request while the first is still being answered, on the same connection. That can happen when a FIX member has asked for a resend while it is sent its missed reports, and falls behind; or when a gateway's connection to the leading sequencer is made again |
+| Description | A gateway passes on to a member only what belongs to its latest request for the member's reports. The sequencer says where the answer to that request starts, and the gateway takes everything after that as part of it. The message was sent by the sequencer's main thread, while its WAL reading thread could still be sending the earlier answer, so reports of the earlier answer arrived after it |
+
+**How reports were lost.** The gateway remembers the number of the last report it passed on, and names it when it asks for the rest.
+A report left over from the earlier answer can be hundreds of records past the start of the new one. Having passed it on, the
+gateway asked, the next time, only for what came after it, and the reports between were never sent.
+
+**How it is fixed.** An answer read from the WAL can have an opening message (`WalAnswerer::encode_open`). The reading thread sends it
+before the answer's first report. It acts on the instruction to stop the earlier answer before it starts the new one, so nothing of
+the earlier one can follow.
+
+**Principle.** Breaks V8 of the [design principles](design_principles.md): every report the matching engine produces
+reaches the member.
+
+### BUG-0395: At a high rate of orders, a new sequencer leader sends members again nearly every report the old leader had already sent them {#bug_0395}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| Fixed | 2026-12-28 -- the follower keeps at most two positions for each millisecond of the leader's records, so the 4,096 it remembers reach back at least two seconds. A unit test sends it 30,000 reports at 100,000 records a second, and checks that it keeps only those of the last 100 milliseconds. Scenario 175 fails if a new leader sends more than half of 100,000 reports again |
+| How | Reading the result of scenario 175, written for [BUG-0379](#bug_0379): after the leading sequencer was killed, the member was sent 99,939 of its 100,000 reports a second time |
+| Impact | After a change of leader at a busy time, each member is sent thousands of reports it already has. A FIX member can tell, because each is marked as a possible repeat; a binary member cannot ([BUG-0392](#bug_0392)). The follower's store of kept reports also fills, and reports in it that may still be needed are then overwritten |
+| Description | The follower keeps a copy of each report until the leader has said, at least 100 milliseconds ago, that it forwarded it. It remembers the last 4,096 things the leader said. When the leader says more than 4,096 things in 100 milliseconds, everything remembered is too recent to be used, so no copy is ever discarded, and a new leader sends them all again |
+
+**The cause.** Every record the leader writes says how far through the matching engine's reports it has forwarded.
+`KeptReports::leader_record_written` noted each new position, with the time of the record, in a ring of 4,096.
+`KeptReports::discard_those_the_leader_forwarded` uses the newest one that is at least `reports_forwarded_delay` (100
+milliseconds) older than the latest record. Above about 41,000 records a second, the ring holds less than 100 milliseconds
+of positions, so it never holds one old enough. One member sending orders as fast as it can reaches that rate, because
+each order adds a record for the order and another for its report.
+
+**How it is fixed.** While the leader is busy, the newest position noted gives way to the next one, so that no more than two are kept for
+each millisecond. The newest is always what the leader last said, so the end of a burst of orders is known however long it is until the
+leader's next record; scenario 69 checks that. A record whose time is before those noted comes from a new leader whose clock is behind the
+old one's, and is always noted, so that the difference between two clocks cannot stop copies being discarded.
+
+**Principle.** None is broken: every repeat is marked as a possible repeat, as R-0122 asks. The delay was meant to keep
+the repeats to the reports of the last 100 milliseconds ([BUG-0116](#bug_0116)).
 
 ### BUG-0393: A member still connected loses the rest of its missed reports if the leading sequencer dies while they are being sent {#bug_0393}
 

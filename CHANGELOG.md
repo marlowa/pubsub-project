@@ -31,6 +31,10 @@ change in any release.
   after the last report the member was sent (BUG-0393). New reports are never dropped because the room to hold them is full
   (BUG-0394). A member that trades while it is behind does not bring its gateway to the limit on unanswered commands.
   Scenarios 169, 170 and 171 check these.
+- **A member that falls behind while it trades is no longer disconnected for being slow.** When more than
+  `[members] reports_waiting_maximum` reports may be waiting for its connection, its gateway stops passing on new ones, and
+  has them sent from the WAL as the member reads (part of BUG-0379). The setting is required in both order gateways, and is
+  32,768 in the shipped files. Scenarios 172 to 175 check this.
 - **A Warning when the disk holding a sequencer's WAL is running short.** Each sequencer instance compares the free
   space on its WAL's disk with what the rest of the trading day needs: the commands the venue can still take today, each
   costed at what each command so far has added to the WAL. It logs a Warning when the space is short, and an Info line
@@ -45,6 +49,10 @@ change in any release.
 
 ### Fixed
 
+- **After a change of sequencer leader at a busy time, members are no longer sent again nearly every report they already
+  had.** The new leader repeats only those of about the last 100 milliseconds, as intended (BUG-0395).
+- **A gateway that asks again for a member's reports, while an earlier request is still being answered, no longer mixes the
+  two answers.** The member could lose some reports and be sent others twice (BUG-0396).
 - **A comp id has one session at a time on a gateway.** The FIX gateway let a comp id log on again on another connection
   while its earlier session was open, and then sent what the venue said for that comp id to whichever session it found
   first: a new session could wait five seconds for numbering the gateway had given to the old one. It now refuses such a

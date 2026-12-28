@@ -250,6 +250,11 @@ struct BinaryOrderGatewayConfiguration {
     // environment.
     size_t members_most_connected{64};
 
+    /// How many execution reports may wait for one member's connection before the member has fallen behind, and the rest are read
+    /// for it from the sequencer's WAL (docs/availability/pacing_each_members_reports.md, section 7). From the required
+    /// `[members] reports_waiting_maximum`.
+    int64_t members_reports_waiting_maximum{32'768};
+
     // The most messages from one member's connection that may wait in this gateway's queue; while that many wait, the
     // reactor does not read the connection (docs/framework/bounding_messages_waiting.md).
     size_t members_messages_waiting_each{64};
