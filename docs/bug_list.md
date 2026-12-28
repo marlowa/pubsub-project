@@ -17,7 +17,7 @@
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
-| [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly |
+| [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
@@ -1424,9 +1424,10 @@ series to plot. Whatever the cause turns out to be, the venue could not have sho
 - **How long a sequenced order spends in the sequencer**, as a histogram. The gateway measures
   the whole round trip; nothing measures this leg, so a tail cannot be attributed to it or
   ruled out.
-- **The size of the log and the free space left on its disk.** The count of records is already
-  logged every thirty seconds, so the number exists and simply is not published. The WAL is never
-  trimmed, so the free space on its disk is what an operator needs to watch ([BUG-0048](#bug_0048)).
+- **The size of the log and the free space left on its disk.** The sequencer logs a Warning when the
+  free space on its WAL's disk is less than the rest of the day needs, but publishes neither the size of
+  the WAL nor the free space as a metric. The WAL is never trimmed, so the free space on its disk is what
+  an operator needs to watch ([BUG-0048](#bug_0048)).
 - **The maps that grow**: `seq_no_to_session_` and `pending_er_` are bounded by orders in
   flight rather than by resting orders, which is a claim worth being able to check rather than
   read from the source.
@@ -1528,7 +1529,7 @@ specifying them separately means specifying it twice. The note also records why 
 built on a cursor cannot have BUG-0051 -- and why a proposed one that could is a warning sign
 rather than a gain in test coverage.
 
-### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL, and nothing shows that a full disk stops the sequencer cleanly {#bug_0048}
+### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL {#bug_0048}
 
 | | |
 |---|---|
@@ -1536,8 +1537,8 @@ rather than a gain in test coverage.
 | Found | 2026-08-24, and re-diagnosed 2026-08-30 and 2026-12-25 |
 | Recorded | 2026-08-24 |
 | How | Originally by checking a claim in `wal_and_ha.md` against the code. Re-diagnosed on 2026-12-25, when Andrew decided that the WAL is never trimmed, so that what is missing is a check of the disk and a test of the disk filling, not a way to reclaim the WAL |
-| Impact | A sequencer started on a disk too small for the day's WAL runs until the disk fills, part way through the trading day, and what it then does has never been tested. Whether it stops cleanly and says why, or fails in some other way, is not known |
-| Description | The WAL is kept whole for the whole trading day, so the disk must be large enough to hold a day of it. Nothing checks that when a sequencer starts, and no test fills the disk to show that the sequencer then stops cleanly with a message naming the cause |
+| Impact | A sequencer started on a disk too small for the day's WAL starts without saying so. It warns during the day once its disk runs short, and stops when the disk fills, part way through the trading day |
+| Description | The WAL is kept whole for the whole trading day, so the disk must be large enough to hold a day of it. Nothing checks that when a sequencer starts. The warning during the day and the clean stop on a full disk are built; the check at start-up waits for two decisions |
 
 **The decision this rests on.** The WAL is never trimmed: it is kept whole for the whole trading day, and no segment
 is deleted while the venue runs (decided by Andrew on 25 December 2026; the reasons are in the
@@ -1572,6 +1573,30 @@ exception, and not as a failure part way through appending a record.
    once the WAL holds more than 5 million records, saying that nothing is reclaiming it. With the WAL never trimmed,
    that message describes the venue working as designed, and on a busy day it would be logged all afternoon. Decided
    by Andrew on 25 December 2026: it is removed, and item 4 takes its place.
+
+**What is built: items 1, 3, 4 and 5.**
+
+- Item 1: the size is in [wal.md](durability/wal.md), "Retention and truncation", and in the book's operations chapter.
+- Item 3: `WalClassTest.AnAppendTheDiskCannotHoldThrowsAndLeavesEveryEarlierRecordWhole` lowers the process's limit on
+  the size of a file below a segment's size, which makes writing out a new segment fail as a full disk makes it fail
+  ("File too large" where a full disk gives "No space left on device"). The append that needs the segment throws; the
+  WAL, opened again, replays every record before it whole and takes the next. In the sequencer that exception is not
+  caught, so `ApplicationThread::run` logs it at Error, naming the segment file and the system's reason, and the process
+  stops with the status that says it stopped for a failure. No test fills a real filesystem, which needs the rights to
+  make a small one.
+- Item 4: each sequencer instance, leader and follower, judges its own disk on the WAL check timer (`WalDiskRoom`) and
+  logs a Warning when the free space is less than what the rest of the day needs: the commands the record of command
+  identifiers can still take, each costed at what each command so far has added to the WAL. That costs a command from
+  measurement on the day, so no figure for the bytes of an order is configured. Nothing is judged before 10,000 commands
+  are recorded, and the Warning is logged once, when the answer changes.
+- Item 5: the Warning is removed.
+
+**What is left: item 2, which waits for two decisions.**
+
+- Whether a sequencer that finds its disk too small at start-up refuses to start, or starts and warns.
+- What the check costs a day at. At start-up no command has been recorded today, so the bytes for each command cannot be
+  measured as the Warning during the day measures them. The figure must come from somewhere: a new setting, the bytes
+  for each command (1,153 measured), required like every other setting; or the measured figure written into the code.
 
 **What a day of retention costs, measured 2026-08-31 rather than estimated.** A twenty-minute
 run of 2,496,000 orders wrote 9,284,048 records into 686 four-megabyte segments, which gives the

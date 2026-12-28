@@ -149,9 +149,28 @@ and `wal_replay_check` replays the whole of it. And a matching engine whose save
 read rebuilds its book by replaying the day's WAL from the start, which trimming would make impossible.
 
 So the disk is sized to hold a day's WAL: about 1,153 bytes per order, measured, which is 46 GB for one
-sequencer in a day of 40 million orders and 92 GB on a machine running both sequencers. If the disk
-fills anyway, the failure comes when the WAL's helper cannot write out a new segment, before anything is
-appended to it.
+sequencer in a day of 40 million orders and 92 GB on a machine running both sequencers.
+
+**Each sequencer warns when its disk is running short.** On its WAL check timer (`check_interval_seconds`)
+each sequencer instance, leader and follower alike, compares the free space on the disk holding its WAL
+with what the rest of the day needs, and logs a Warning when the free space is less (`WalDiskRoom`). What
+the rest of the day needs is worked out from two things the sequencer already knows. The record of
+command identifiers has a fixed capacity, and trading halts before it fills, so the commands the venue can
+still take today are that capacity less the commands recorded so far. Each of them will add to the WAL
+about what each command so far has added: the WAL's bytes so far divided by the commands recorded, a
+figure that includes the execution reports recorded for each command. Nothing is judged until 10,000
+commands are recorded, because before then the start-of-day records make each command look far more
+expensive than it is. The Warning is logged once, when the answer changes, and an Info line follows if
+room is made.
+
+**If the disk fills anyway, the sequencer stops, and nothing already recorded is lost.** Each segment is
+written out in full before anything is appended to it, so a full disk shows when a new segment cannot be
+written out, never part way through a record. The WAL's helper thread, which makes segments ready ahead of
+time, fails first; the sequencer's thread then tries to make the segment itself, and when that fails too
+the append throws. The thread does not catch it: the failure is logged at Error and the process stops,
+returning the status that says it stopped for a failure. The record that could not be appended is not in
+the WAL, and every record before it is whole, so once room is made the sequencer can be started again and
+replays them. `WalClassTest.AnAppendTheDiskCannotHoldThrowsAndLeavesEveryEarlierRecordWhole` checks this.
 
 ---
 

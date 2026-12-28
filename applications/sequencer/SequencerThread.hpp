@@ -65,6 +65,7 @@
 #include "VenueStateFromTheWal.hpp"
 #include "VoidFromWal.hpp"
 #include "VoidedCommandList.hpp"
+#include "WalDiskRoom.hpp"
 #include <pubsub_itc_fw/LeaseLinksInterface.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 
@@ -414,11 +415,10 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // ReportForwarding.
     void handle_sessions_announced(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
-    // Warn when the log has grown past this without anything having been reclaimed. Not a
-    // limit: nothing is deleted on reaching it. It exists because the venue currently cannot
-    // establish what is safe to discard, so the log grows for as long as it runs, and an
-    // operator should learn that from a log line rather than from a full disk.
-    static constexpr size_t wal_growth_warning_records = 5'000'000;
+    // Whether the disk holding this instance's WAL has room for the rest of the trading day, judged on the WAL check timer
+    // and logged when the answer changes (WalDiskRoom; docs/bug_list.md, BUG-0048).
+    WalDiskRoom wal_disk_room_;
+    void check_wal_disk_room(const pubsub_itc_fw::Wal& wal);
 
     // Reusable scratch buffer for encoding the WalRecord envelope before appending it
     // to the WAL (append_envelope_to_wal). Grown to the largest envelope seen and

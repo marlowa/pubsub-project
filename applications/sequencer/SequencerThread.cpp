@@ -13,8 +13,10 @@
 #include "TradingScheduleState.hpp"
 #include "VenueStateFromTheWal.hpp"
 #include "VoidFromWal.hpp"
+#include "WalDiskRoom.hpp"
 
 #include <cstring>
+#include <sys/statvfs.h>
 
 #include <algorithm>
 #include <array>
@@ -76,6 +78,7 @@
 #include <pubsub_itc_fw/WalFollowerService.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
 #include <pubsub_itc_fw/WalHandedOverFollowers.hpp>
+#include <pubsub_itc_fw/WalPosition.hpp>
 
 namespace sequencer {
 
@@ -1372,6 +1375,40 @@ void SequencerThread::KeptReportLinks::kept_reports_forwarded(int64_t discarded_
     owner_.report(pubsub_itc_fw_app::KeptReportsForwarded{discarded_as_forwarded, count, bytes});
 }
 
+void SequencerThread::check_wal_disk_room(const pubsub_itc_fw::Wal& wal) {
+    // The WAL is never trimmed, so its disk must hold the whole day's (docs/bug_list.md, BUG-0048). Each instance judges
+    // its own disk: the follower keeps a copy of every record as the leader does.
+    const pubsub_itc_fw::LoggedCommandIdentifiers* record = replicated_wal_->record_of_commands();
+    if (record == nullptr) {
+        return; // not built yet, so there is no count of commands to judge by
+    }
+    struct statvfs disk {};
+    if (::statvfs(wal.directory().c_str(), &disk) != 0) {
+        return; // the directory is the WAL's own, which is open; a disk that cannot be asked is judged at the next check
+    }
+    const pubsub_itc_fw::WalPosition reached = wal.write_position();
+    const auto wal_bytes = static_cast<int64_t>(reached.segment * config_.wal_segment_size + reached.offset);
+    const auto free_bytes = static_cast<int64_t>(disk.f_bavail * disk.f_frsize);
+    const WalDiskRoom::Judgement judgement =
+        WalDiskRoom::judge(free_bytes, wal_bytes, static_cast<int64_t>(record->size()), static_cast<int64_t>(record->capacity()));
+    if (!wal_disk_room_.changed_to(judgement.room)) {
+        return;
+    }
+    constexpr double bytes_in_a_megabyte = 1024.0 * 1024.0;
+    if (judgement.room == WalDiskRoom::Room::short_of_room) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "SequencerThread: the disk holding the WAL at {} has {:.0f} MB free, and the rest of the trading day needs about {:.0f} MB: the "
+                   "record of command identifiers can take {} more command(s) today, and each command so far has added about {} bytes to the WAL. "
+                   "The WAL is never trimmed, so the disk will fill before the day ends unless room is made",
+                   wal.directory(), static_cast<double>(free_bytes) / bytes_in_a_megabyte, static_cast<double>(judgement.bytes_needed) / bytes_in_a_megabyte,
+                   record->capacity() - record->size(), judgement.bytes_for_each_command);
+        return;
+    }
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "SequencerThread: the disk holding the WAL at {} again has room for the rest of the trading day: {:.0f} MB free, about {:.0f} MB needed",
+               wal.directory(), static_cast<double>(free_bytes) / bytes_in_a_megabyte, static_cast<double>(judgement.bytes_needed) / bytes_in_a_megabyte);
+}
+
 void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     if (id == wal_check_timer_id_) {
         // Published on a timer rather than per append: it changes at most once per segment, which is seconds apart, so
@@ -1390,17 +1427,7 @@ void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
             write_command_record_halt();
         }
 
-        // Nothing reclaims the WAL during the day. Reclaiming safely needs the lowest position anything may still ask
-        // from: the follower's is known, but the matching engine publishes no position, and a member's resend can reach
-        // back as far as its session goes. Deleting on a timer would lose what a component recovering from a checkpoint
-        // asks for. So the WAL grows until those positions exist, which is a bounded and visible problem, and this says
-        // so once it is large (docs/bug_list.md, BUG-0048).
-        if (wal.record_count() > wal_growth_warning_records) {
-            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
-                       "SequencerThread: the WAL holds {} records and nothing is reclaiming it -- retention cannot be anchored until "
-                       "every component publishes the position it may ask from (docs/bug_list.md BUG-0048)",
-                       wal.record_count());
-        }
+        check_wal_disk_room(wal);
         return;
     }
 

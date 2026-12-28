@@ -13,6 +13,8 @@
  */
 
 #include <algorithm>
+#include <array>
+#include <csignal>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -22,6 +24,8 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -1012,5 +1016,93 @@ TEST_F(WalClassTest, ASecondThreadThatAppendsIsRefused) {
     EXPECT_TRUE(refused) << "a second thread was allowed to append to the log";
 }
 #endif
+
+namespace {
+
+/// Makes every write that would take a file past @p limit_bytes fail, as a full disk makes a write fail, for as long as it
+/// lives. A test cannot fill a real disk without the rights to make a small one, so this lowers the process's limit on
+/// the size of a file (RLIMIT_FSIZE) instead: the write then fails with "File too large" where a full disk gives "No
+/// space left on device", and both reach the WAL writer as a write that returned an error. Writing past the limit
+/// otherwise sends the process SIGXFSZ, which would kill it, so that is ignored meanwhile.
+class FileSizeLimit {
+  public:
+    ~FileSizeLimit() {
+        static_cast<void>(::setrlimit(RLIMIT_FSIZE, &previous_limit_));
+        static_cast<void>(std::signal(SIGXFSZ, previous_handler_));
+    }
+    explicit FileSizeLimit(rlim_t limit_bytes) {
+        previous_handler_ = std::signal(SIGXFSZ, SIG_IGN);
+        static_cast<void>(::getrlimit(RLIMIT_FSIZE, &previous_limit_));
+        rlimit lowered = previous_limit_;
+        lowered.rlim_cur = limit_bytes;
+        applied_ = ::setrlimit(RLIMIT_FSIZE, &lowered) == 0;
+    }
+    FileSizeLimit(const FileSizeLimit&) = delete;
+    FileSizeLimit& operator=(const FileSizeLimit&) = delete;
+    FileSizeLimit(FileSizeLimit&&) = delete;
+    FileSizeLimit& operator=(FileSizeLimit&&) = delete;
+
+    [[nodiscard]] bool applied() const {
+        return applied_;
+    }
+
+  private:
+    rlimit previous_limit_{};
+    void (*previous_handler_)(int){nullptr};
+    bool applied_{false};
+};
+
+} // un-named namespace
+
+// The WAL's disk filling during the day (docs/bug_list.md, BUG-0048). The append that needs a new segment the disk cannot
+// hold throws, which the owning thread does not catch, so the component stops with the failure logged
+// (ApplicationThread::run). What this checks is what is left behind: the append that failed wrote nothing, every record
+// before it is read back whole, and once there is room again the WAL takes records after them.
+TEST_F(WalClassTest, AnAppendTheDiskCannotHoldThrowsAndLeavesEveryEarlierRecordWhole) {
+    const std::array<uint8_t, 200> payload{};
+    int64_t appended = 0;
+    {
+        Wal wal;
+        wal.open(dir_, segment_size);
+        wal.append(1, 1000, payload.data(), static_cast<int>(payload.size()), 1, 0);
+        appended = 1;
+        bool refused = false;
+        std::string reason;
+        {
+            const FileSizeLimit limit{segment_size / 4};
+            ASSERT_TRUE(limit.applied());
+            // Enough appends to use up every segment made ready before the limit, so that one must be made under it.
+            constexpr int64_t most_appends = 1000;
+            while (!refused && appended < most_appends) {
+                try {
+                    wal.append(appended + 1, 1000, payload.data(), static_cast<int>(payload.size()), appended + 1, 0);
+                    ++appended;
+                } catch (const PubSubItcException& exception) {
+                    refused = true;
+                    reason = exception.what();
+                }
+            }
+        }
+        ASSERT_TRUE(refused) << "the WAL went on taking records with no room for a new segment";
+        EXPECT_NE(reason.find("File too large"), std::string::npos) << reason;
+        EXPECT_GT(appended, 1) << "the first segment had room for more than one record";
+    }
+
+    std::vector<CapturedRecord> records;
+    {
+        Wal wal;
+        EXPECT_EQ(wal.open(dir_, segment_size, capture(records)), appended);
+        wal.append(appended + 1, 1000, payload.data(), static_cast<int>(payload.size()), appended + 1, 0);
+    }
+    ASSERT_EQ(static_cast<int64_t>(records.size()), appended) << "a record was lost or the failed one was written";
+    for (size_t index = 0; index < records.size(); ++index) {
+        EXPECT_EQ(records[index].seq_no, static_cast<int64_t>(index) + 1);
+        EXPECT_EQ(records[index].payload.size(), payload.size());
+    }
+
+    std::vector<CapturedRecord> after_room_was_made;
+    Wal wal;
+    EXPECT_EQ(wal.open(dir_, segment_size, capture(after_room_was_made)), appended + 1) << "the WAL did not take a record once there was room";
+}
 
 } // namespaces

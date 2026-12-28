@@ -17,6 +17,16 @@ change in any release.
   `CannotAccountForBook` are removed, and the phase of the trading day now moves on during any halt (R-0169). An engine
   sent a WAL that starts after the first command of the day says at Critical that the sequencer has lost records of the
   day, and stops with a failure status (R-0123; BUG-0209, dismissed).
+- **The Warning, every 30 seconds once the WAL held 5 million records, that nothing was reclaiming it.** The WAL is
+  never trimmed, so it described the venue working as designed. The Warning below replaces it (BUG-0048).
+
+### Added
+
+- **A Warning when the disk holding a sequencer's WAL is running short.** Each sequencer instance compares the free
+  space on its WAL's disk with what the rest of the trading day needs: the commands the venue can still take today, each
+  costed at what each command so far has added to the WAL. It logs a Warning when the space is short, and an Info line
+  if room is made. A test shows that an append the disk cannot hold throws and leaves every earlier record whole
+  (BUG-0048, which stays open for a check at start-up).
 
 ### Fixed
 

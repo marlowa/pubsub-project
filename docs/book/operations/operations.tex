@@ -99,6 +99,10 @@ design.
 The disk holding a write-ahead log must therefore be large enough for a whole trading
 day of it: about 1,153 bytes per order, measured, which is 46 GB for one sequencer in a
 day of 40 million orders. A disk too small for that cannot be made to work by software.
+Each sequencer logs a Warning during the day when the free space on its disk is less than
+what the rest of the day needs, judged from the commands the venue can still take and what
+each command so far has added to the log. If the disk fills anyway, the sequencer stops
+with the failure logged, and every record already in its log is kept whole.
 At the start of a new trading day, the previous day's log is no longer needed for
 ordinary operation.
 
