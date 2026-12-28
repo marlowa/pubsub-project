@@ -278,6 +278,11 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         }
         config.check_interval_seconds = check_interval_seconds;
 
+        toml.get_required_except("wal.bytes_for_each_command", config.wal_bytes_for_each_command);
+        if (config.wal_bytes_for_each_command <= 0) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: wal.bytes_for_each_command must be positive");
+        }
+
         toml.get_required_except("catch_up.send_every_report", config.send_every_report);
         toml.get_required_except("recovery.automatic_recovery_limit_seconds", config.automatic_recovery_limit_seconds);
         if (config.automatic_recovery_limit_seconds < 1) {

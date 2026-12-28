@@ -423,8 +423,8 @@ Each entry is a decision. Where what it describes is not built, the entry says s
   and `wal_replay_check` replays the whole of it. It is also what a matching engine rebuilds its book
   from when its saved open orders cannot be read, so trimming it would turn that failure, which a full
   replay recovers from, into one that halts the venue. The disk is therefore sized to hold a day's WAL:
-  measured at about 1,153 bytes per order, which is 46 GB for one sequencer's WAL in a day of 40 million
-  orders and 92 GB on a machine running both sequencers. A disk too small for that cannot be made to
+  measured at about 1,566 bytes per order, which is about 63 GB for one sequencer's WAL in a day of 40
+  million orders and 125 GB on a machine running both sequencers. A disk too small for that cannot be made to
   work by software, so the remedy is a larger disk, documented and checked at start-up. If disk ever
   became short, complete segments would be moved to other storage after a verified copy, never deleted.
 

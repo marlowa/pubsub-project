@@ -419,6 +419,9 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // and logged when the answer changes (WalDiskRoom; docs/bug_list.md, BUG-0048).
     WalDiskRoom wal_disk_room_;
     void check_wal_disk_room(const pubsub_itc_fw::Wal& wal);
+    // Once, at start-up: whether the disk holding the WAL has room for the busiest day configured. Logs either way, at
+    // Warning when it is short, and the sequencer starts regardless (docs/bug_list.md, BUG-0048).
+    void check_wal_disk_room_at_start_up(const pubsub_itc_fw::Wal& wal);
 
     // Reusable scratch buffer for encoding the WalRecord envelope before appending it
     // to the WAL (append_envelope_to_wal). Grown to the largest envelope seen and

@@ -25,8 +25,11 @@ change in any release.
 - **A Warning when the disk holding a sequencer's WAL is running short.** Each sequencer instance compares the free
   space on its WAL's disk with what the rest of the trading day needs: the commands the venue can still take today, each
   costed at what each command so far has added to the WAL. It logs a Warning when the space is short, and an Info line
-  if room is made. A test shows that an append the disk cannot hold throws and leaves every earlier record whole
-  (BUG-0048, which stays open for a check at start-up).
+  if room is made. A test shows that an append the disk cannot hold throws and leaves every earlier record whole.
+- **A check at start-up that the disk holding a sequencer's WAL has room for the busiest day configured.** The
+  sequencer compares the free space with the commands the record of command identifiers is reserved for, at the new
+  required setting `wal.bytes_for_each_command` (833 bytes, measured), less what the WAL already holds, and logs the
+  answer, at Warning when the space is short. It starts either way (BUG-0048).
 
 ### Fixed
 

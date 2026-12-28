@@ -17,15 +17,9 @@ reconnects, so the publisher is told where each subscriber has reached.
 \subsubsection{Where the copy that outlives it lives}
 \label{sec:ha:disabled:mep:durable}
 
-The copy lives in the publisher's own log, on disk. The slowest subscriber that
-has not yet consumed a record determines what the publisher may discard from that
-log.
-
-\begin{gap}{BUG-0048}
-  What the publisher may discard is anchored to no position at all. It discards
-  nothing, so its log grows for as long as the venue runs, and the positions its
-  subscribers have reached are never what decides that a record is kept.
-\end{gap}
+The copy lives in the publisher's own log, on disk. That log is kept whole for
+the trading day, as every write-ahead log is (\reqref{R-0248}), so a subscriber
+may ask for any record of the day, however far behind it has fallen.
 
 \subsubsection{How a restarted instance becomes current}
 \label{sec:ha:disabled:mep:recovery}

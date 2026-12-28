@@ -148,8 +148,17 @@ The reasons. The WAL is the venue's record of the day: it is archived, a past da
 and `wal_replay_check` replays the whole of it. And a matching engine whose saved open orders cannot be
 read rebuilds its book by replaying the day's WAL from the start, which trimming would make impossible.
 
-So the disk is sized to hold a day's WAL: about 1,153 bytes per order, measured, which is 46 GB for one
-sequencer in a day of 40 million orders and 92 GB on a machine running both sequencers.
+So the disk is sized to hold a day's WAL. Measured with `perf_run.py` at a cancel ratio of 0.88, each command, a
+new order or a cancel request, adds about 833 bytes to the WAL, its execution report included, and an order is about
+1.88 commands, so about 1,566 bytes. That is about 63 GB for one sequencer in a day of 40 million orders and 125 GB on
+a machine running both sequencers. The figure changes whenever the set of messages sequenced for each order changes,
+and is measured again then, by dividing a WAL's bytes by the commands it holds.
+
+**Each sequencer checks its disk at start-up.** Once the WAL is open, the sequencer compares the free space on its
+disk with what the busiest day it is configured for needs: the commands the record of command identifiers is reserved
+for, twice `most_new_orders_in_a_day`, at `wal.bytes_for_each_command` bytes each, less what the WAL already holds
+when the sequencer is started part way through the day. It logs the answer, at Warning when the space is short, and
+starts either way: the figure is for the busiest day the venue could have, and a typical day is far smaller.
 
 **Each sequencer warns when its disk is running short.** On its WAL check timer (`check_interval_seconds`)
 each sequencer instance, leader and follower alike, compares the free space on the disk holding its WAL

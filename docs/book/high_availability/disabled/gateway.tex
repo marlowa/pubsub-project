@@ -83,10 +83,11 @@ establish this, and that the member can send the order again.
   \uncovered{no scenario measures how far back messages remain available}
 \end{requirement}
 
-\begin{gap}{BUG-0048, BUG-0113}
-  Nothing keeps messages for each comp id separately. A resend is served from the write-ahead log, which discards nothing,
-  so a message stays available for as long as the venue runs and the disk holds
-  out, and no gap fill is ever sent for a message that is too old.
+\begin{gap}{BUG-0113}
+  Nothing keeps messages for each comp id separately. A resend is served from the
+  write-ahead log, which is kept whole for the trading day (\reqref{R-0248}), so a
+  message stays available all day, and no gap fill is ever sent for a message
+  that is too old.
 \end{gap}
 
 \subsubsection{How a restarted instance becomes current}

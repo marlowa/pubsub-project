@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 389 |
-| Open | 71 (36 defects, 35 tasks) |
-| Closed | 318 |
+| Open | 70 (35 defects, 35 tasks) |
+| Closed | 319 |
 | Next id | BUG-0390 |
 
 ## Open bugs by severity
 
-3 high, 28 medium, 40 low.
+3 high, 27 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -17,7 +17,6 @@
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
-| [BUG-0048](#bug_0048) | medium | defect | Nothing checks at start-up that the disk can hold a day's WAL |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
@@ -1106,11 +1105,10 @@ follows the WAL ([following_the_wal.md](availability/following_the_wal.md), sect
 longer part of this entry.
 
 **How large the read can become.** Every trading day starts with an empty WAL, so the furthest read
-grows through the day. The figures measured under [BUG-0048](#bug_0048), 3.72 log records per order and 310 bytes per
-record, give about 46 GB in one sequencer's log at the close of a 40 million order day, and about
-230 GB at 200 million orders, the figure a MiFID test uses. That cannot be held in memory on a
-machine like this one, so most of it is read from disk: at about 2 GB a second, around two minutes
-for 230 GB. **Not measured:** the arithmetic is from measured record sizes; the scan itself has not
+grows through the day. The figure measured under [BUG-0048](#bug_0048), about 1,566 bytes of WAL per order, gives
+about 63 GB in one sequencer's WAL at the close of a 40 million order day, and about 313 GB at 200 million orders,
+the figure a MiFID test uses. That cannot be held in memory on a machine like this one, so most of it is read from
+disk: at about 2 GB a second, around two and a half minutes for 313 GB. **Not measured:** the arithmetic is from measured record sizes; the scan itself has not
 been timed on a log that large. The function logs how long each scan took (`scanned_in_ms`).
 
 **What bounds the reads today.** A resend reads segments from the newest backwards and stops as soon
@@ -1210,7 +1208,7 @@ fails the build if either handler reads the WAL on the sequencer's thread again.
 
 **Decided (2026-10-04): a table of segments, not files by period of
 time.** The log is already divided into segments of 4 MB. The sequencer keeps a small table of the
-time and sequence number of each segment's first record, about 1.4 MB for a 230 GB day. With it a
+time and sequence number of each segment's first record, about 2 MB for a day of 200 million orders. With it a
 reader finds the segment holding any moment or any record in one step, and everything before a given
 time can be removed by deleting whole segments. Files covering a period such as two hours were
 considered: they would reach about 25 GB each on a busy day, and the writer prepares each file at its
@@ -1528,222 +1526,6 @@ design changes the sequencer's replay contract, and this task will consume the s
 specifying them separately means specifying it twice. The note also records why a binary mechanism
 built on a cursor cannot have BUG-0051 -- and why a proposed one that could is a warning sign
 rather than a gain in test coverage.
-
-### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL {#bug_0048}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-08-24, and re-diagnosed 2026-08-30 and 2026-12-25 |
-| Recorded | 2026-08-24 |
-| How | Originally by checking a claim in `wal_and_ha.md` against the code. Re-diagnosed on 2026-12-25, when Andrew decided that the WAL is never trimmed, so that what is missing is a check of the disk and a test of the disk filling, not a way to reclaim the WAL |
-| Impact | A sequencer started on a disk too small for the day's WAL starts without saying so. It warns during the day once its disk runs short, and stops when the disk fills, part way through the trading day |
-| Description | The WAL is kept whole for the whole trading day, so the disk must be large enough to hold a day of it. Nothing checks that when a sequencer starts. The warning during the day and the clean stop on a full disk are built; the check at start-up waits for two decisions |
-
-**The decision this rests on.** The WAL is never trimmed: it is kept whole for the whole trading day, and no segment
-is deleted while the venue runs (decided by Andrew on 25 December 2026; the reasons are in the
-[roadmap's decision log](roadmap.md) and in [wal.md](durability/wal.md), "Retention and truncation"). A disk too small
-for a day's WAL therefore cannot be made to work by software. It is a matter of sizing the disk, documenting the size
-needed, and checking it.
-
-**What the WAL does.** The sequencer writes its WAL into segments of 4 MB, and nothing deletes a segment during
-the trading day. `Wal::take_snapshot()`, which the matching engine publisher calls on a timer, records where the WAL
-has reached and deletes nothing. `Wal::truncate_below()` is used only by the library's own tests and a benchmark. At the
-end of the trading day the WALs are archived, and the next day starts with empty ones. Each segment is written out in
-full by the WAL's helper thread, a few segments ahead of the one being written, before anything is appended to it
-(`WalWriter::fill_new_segment`), so a full disk shows as a failure to write out a new segment, which raises an
-exception, and not as a failure part way through appending a record.
-
-**What is wanted.**
-
-1. **The size documented.** The disk a sequencer needs for a day, from the figures below: about 1,153 bytes per order,
-   so 46 GB for one sequencer's WAL in a day of 40 million orders and 92 GB on a machine running both sequencers, plus
-   the matching engine publishers' WALs, not yet measured. It belongs in the operations documents, with the warning
-   that the figure must be measured again whenever the set of messages sequenced for each order changes.
-2. **A check at start-up.** A sequencer compares the free space on the WAL's disk with what the configured busiest day
-   needs, and says so at once if it is short, rather than when the disk fills during the day. Whether it refuses to
-   start or warns is to be decided.
-3. **A test that a full disk stops the sequencer cleanly.** The WAL's directory on a small filesystem that fills during
-   a run: the sequencer stops writing, logs an Error naming the full disk, and does not crash part way or carry on as
-   though the records had been written.
-
-4. **A warning during the day.** The leading sequencer logs a Warning when the free space on the WAL's disk falls below
-   what the rest of the configured day needs, so that an operator hears of a disk filling before it is full.
-5. **The Warning that nothing is reclaiming the WAL removed.** The leading sequencer logs a Warning every 30 seconds
-   once the WAL holds more than 5 million records, saying that nothing is reclaiming it. With the WAL never trimmed,
-   that message describes the venue working as designed, and on a busy day it would be logged all afternoon. Decided
-   by Andrew on 25 December 2026: it is removed, and item 4 takes its place.
-
-**What is built: items 1, 3, 4 and 5.**
-
-- Item 1: the size is in [wal.md](durability/wal.md), "Retention and truncation", and in the book's operations chapter.
-- Item 3: `WalClassTest.AnAppendTheDiskCannotHoldThrowsAndLeavesEveryEarlierRecordWhole` lowers the process's limit on
-  the size of a file below a segment's size, which makes writing out a new segment fail as a full disk makes it fail
-  ("File too large" where a full disk gives "No space left on device"). The append that needs the segment throws; the
-  WAL, opened again, replays every record before it whole and takes the next. In the sequencer that exception is not
-  caught, so `ApplicationThread::run` logs it at Error, naming the segment file and the system's reason, and the process
-  stops with the status that says it stopped for a failure. No test fills a real filesystem, which needs the rights to
-  make a small one.
-- Item 4: each sequencer instance, leader and follower, judges its own disk on the WAL check timer (`WalDiskRoom`) and
-  logs a Warning when the free space is less than what the rest of the day needs: the commands the record of command
-  identifiers can still take, each costed at what each command so far has added to the WAL. That costs a command from
-  measurement on the day, so no figure for the bytes of an order is configured. Nothing is judged before 10,000 commands
-  are recorded, and the Warning is logged once, when the answer changes.
-- Item 5: the Warning is removed.
-
-**What is left: item 2, which waits for two decisions.**
-
-- Whether a sequencer that finds its disk too small at start-up refuses to start, or starts and warns.
-- What the check costs a day at. At start-up no command has been recorded today, so the bytes for each command cannot be
-  measured as the Warning during the day measures them. The figure must come from somewhere: a new setting, the bytes
-  for each command (1,153 measured), required like every other setting; or the measured figure written into the code.
-
-**What a day of retention costs, measured 2026-08-31 rather than estimated.** A twenty-minute
-run of 2,496,000 orders wrote 9,284,048 records into 686 four-megabyte segments, which gives the
-three figures the arithmetic needs:
-
-| | |
-|---|---|
-| Log records per order | 3.72 |
-| Bytes per record on disk | 310 |
-| Bytes per order | 1,153 |
-
-An order is not one record, which is the part most likely to be got wrong from first principles.
-The segments held four distinct message sizes in near-equal proportion, so each order produces
-roughly four sequenced records.
-
-At a typical day of 40 million orders that is **148.8 million records and 46.1 GB** for the
-primary. The follower stores the records it receives verbatim so that the two logs stay
-byte-identical, so a host running both writes twice:
-
-| Day | Primary | Both sequencers |
-|---|---|---|
-| Typical, 40M orders | 46.1 GB | **92.2 GB** |
-| Heavy, twice that | 92.2 GB | 184.4 GB |
-| Extreme, three times | 138.3 GB | 276.7 GB |
-
-These exclude the matching engine publisher's own logs (`mep_primary_wal`,
-`mep_secondary_wal`), which that run did not exercise, so a real day is larger than 92 GB by an
-amount not yet measured.
-
-**Memory is not a constraint either, and for a reason worth stating.** Forty million orders a
-day is *throughput*. What costs memory is how many orders are open *at once*, and that is capped
-by configuration rather than by the day's volume:
-
-| | capacity | cost |
-|---|---|---|
-| Matching engine open-order region, each of two | 2,000,000 orders | 0.46 GiB |
-| `binary_order_gateway_a` open-order pool | 1,048,576 orders | 0.19 GiB |
-| Three remaining gateway pools | 65,536 each | 0.03 GiB |
-| **Fixed total** | | **1.15 GiB** |
-
-None of that grows with the length of the day, because orders leave the open set as they fill or
-cancel -- the profile behind these figures ran at a cancel ratio of 0.88.
-
-**A day of log costs four megabytes of memory, not 46 GB.** The writer maps one segment at a
-time, so the address space it holds is one segment however long the log grows. That is the
-property that makes a day of retention affordable in memory as well as on disk, and it is worth
-saying explicitly because a memory-mapped file of 46 GB sounds alarming and is not.
-
-**What the volume does cost is page cache.** Writing 46 GB a day passes 46 GB through it.
-That is reclaimable rather than leaked, but it evicts whatever else was cached, and it is why
-the kernel's writeback thresholds matter here -- see
-[filesystem requirements](operations/filesystem_requirements.md), where a mount option turned
-out to decide whether the sequencer stalled.
-
-**Storage is not the constraint for a day:** 1.7 TB free holds roughly eighteen typical days
-for both sequencers. The archived WALs of past days are a separate question, of how long the
-venue's records must be kept and where, which the roadmap lists under long-term retention and
-archival.
-
-**The rate is worth recording next to the volume**, because it is what the storage has to
-sustain rather than merely hold: 1.97 MB/s for the primary averaged across a 6.5-hour day at 40
-million orders, 3.94 MB/s for both. The run that produced these figures was itself running at
-1,809 orders per second, slightly above a typical day's average, so they are production-like
-rather than extrapolated from a toy load. A peak is not an average, and the venue has never been
-measured under a burst -- see [BUG-0060](#bug_0060).
-
-**The ratio is a measured property, not a law.** 3.72 records per order reflects the message set
-as it stands. A change that adds one sequenced message per order makes it 4.72 and a typical day
-58 GB, so this arithmetic should be redone whenever the set changes.
-
-**The messages kept for each member's resends.** This is the recovery service's design
-([BUG-0113](#bug_0113)), not the disk's. It is kept here because the figures it rests on came from
-the same measurements, and other documents cite them here.
-
-**DECIDED 2026-11-08: a fixed count of recent messages for each comp id, the same count for every
-comp id, with a FIX gap fill beyond it.** Resends are then served from the recovery service's own
-store, not by reading back through a record of the whole day: about 230 GB for one sequencer on a
-200 million order day.
-
-What is decided:
-
-- **N is 100,000 messages** (decided 2026-11-08). At about 450 bytes a message that is 45 MB for
-  each comp id: 45 GB for 1,000 comp ids, and 135 GB for 3,000. At no more than 2 messages per order
-  it lasts about 8 minutes for a member sending 100 orders a second, 50 seconds at 1,000, and 14
-  seconds at 3,500, the whole venue's ceiling on the development machine.
-
-- The recovery service ([BUG-0113](#bug_0113)) keeps, for each comp id, the most recent application
-  messages sent to that comp id during the current trading day, up to a count N. The storage for every
-  comp id is allocated at the start of the day, so its size is known before trading starts.
-- N is one figure, and it applies to every comp id.
-- A resend request for a message older than the N kept is answered with a FIX gap fill: a
-  SequenceReset with GapFillFlag set, covering the messages that are no longer kept.
-- No message from an earlier trading day can be asked for. Every trading day starts fresh.
-- The sequencer's write-ahead log then no longer has to be read back for resends at all. It is
-  still kept whole for the day: it is not trimmed when resends stop needing it.
-
-This is the practice of the London Stock Exchange and Turquoise, and it was chosen because it is the
-established practice at other exchanges, which members already know how to work with.
-
-**The measurement N is derived from (2026-11-08).** A run of 80,000 orders over four binary sessions,
-with 30% of them cancelled, wrote these records into the sequencer's write-ahead log:
-
-| Message | Count | Mean size on disk |
-|---|---|---|
-| NewOrderSingle | 80,000 | 457 bytes |
-| OrderCancelRequest | 23,996 | 237 bytes |
-| ExecutionReport | 103,996 | 441 bytes, at most 465 |
-| OrderCancelReject | 0 | |
-
-A member is sent 1 + c messages per order, where c is the fraction of its orders it cancels: 1.30
-in this run, exactly. The venue does no matching, so it sends no fills, and a member is sent at most
-2 messages per order, when it cancels every order. A venue that matched would send one more message
-for each fill.
-
-So for a window of M minutes for a member sending r orders a second at its peak:
-
-N = M × 60 × r × 2
-
-and the store for the whole venue is the number of comp ids × N × about 450 bytes. For example, a
-window of 5 minutes at 100 orders a second needs N = 60,000, about 27 MB for each comp id; at 1,000
-orders a second it needs N = 600,000, about 270 MB for each comp id.
-
-**What a single count gives up.** Because N is a count of messages and not a period of time, the
-busiest member gets the shortest window in time. A count chosen to give a typical member a few
-minutes gives the busiest member a few seconds: 65,000 messages at 3,500 orders a second, at 2
-messages per order, lasts about 9 seconds. A count chosen to give the busiest member a few minutes
-makes every comp id's store that large: 1,000 comp ids × 600,000 messages × 450 bytes is about 270
-GB, almost all of it in stores for quiet members that never fill them.
-
-**The alternative not followed: a count for each comp id, with a default.** Each comp id's count
-would be held with its other settings in the COMPID editor, where its session limits already are. A
-member known to be busy would be given a larger count, and every other comp id would take the
-default. Its advantages are real:
-
-- The store is sized by what each member actually does, rather than every comp id paying for the
-  busiest one.
-- The busiest members need not be given a window of seconds to keep the store small.
-- A member's count could be raised without changing anyone else's.
-
-It is not followed because, as far as is known, no other exchange does it, and members and operators
-are better served by a model they already recognise than by one this venue invented. It would also
-be one more setting for each comp id that an operator could get wrong, and a member's window would
-then depend on configuration it cannot see. If the busiest members' windows prove too short in
-practice, this is the change to make.
-
-Related: [BUG-0113](#bug_0113), the recovery service, which serves members' resends from a store of
-its own.
 
 ### BUG-0089: A member cannot ask the venue what it is holding {#bug_0089}
 
@@ -2828,6 +2610,239 @@ settings, a segment size that cannot hold its largest record and the WAL entry's
 far larger than the largest message, so no shipped file is affected.
 
 ## Closed
+
+### BUG-0048: Nothing checks at start-up that the disk can hold a day's WAL {#bug_0048}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-08-24, and re-diagnosed 2026-08-30 and 2026-12-25 |
+| Recorded | 2026-08-24 |
+| Fixed | 2026-12-28 -- each sequencer checks at start-up that the disk holding its WAL has room for the busiest day configured, and logs a Warning if not; it warns during the day when the room left is short; a test shows that an append the disk cannot hold leaves the WAL whole |
+| How | Originally by checking a claim in `wal_and_ha.md` against the code. Re-diagnosed on 2026-12-25, when Andrew decided that the WAL is never trimmed, so that what is missing is a check of the disk and a test of the disk filling, not a way to reclaim the WAL |
+| Impact | A sequencer started on a disk too small for the day's WAL runs without saying so until the disk fills, part way through the trading day, and what it then does is untested |
+| Description | The WAL is kept whole for the whole trading day, so the disk must be large enough to hold a day of it. Nothing checks that when a sequencer starts, and no test shows what a full disk does |
+
+**The decision this rests on.** The WAL is never trimmed: it is kept whole for the whole trading day, and no segment
+is deleted while the venue runs (decided by Andrew on 25 December 2026; the reasons are in the
+[roadmap's decision log](roadmap.md) and in [wal.md](durability/wal.md), "Retention and truncation"). A disk too small
+for a day's WAL therefore cannot be made to work by software. It is a matter of sizing the disk, documenting the size
+needed, and checking it.
+
+**What the WAL does.** The sequencer writes its WAL into segments of 4 MB, and nothing deletes a segment during
+the trading day. `Wal::take_snapshot()`, which the matching engine publisher calls on a timer, records where the WAL
+has reached and deletes nothing. `Wal::truncate_below()` is used only by the library's own tests and a benchmark. At the
+end of the trading day the WALs are archived, and the next day starts with empty ones. Each segment is written out in
+full by the WAL's helper thread, a few segments ahead of the one being written, before anything is appended to it
+(`WalWriter::fill_new_segment`), so a full disk shows as a failure to write out a new segment, which raises an
+exception, and not as a failure part way through appending a record.
+
+**What is wanted.**
+
+1. **The size documented.** The disk a sequencer needs for a day, from the figures below: about 1,153 bytes per order,
+   so 46 GB for one sequencer's WAL in a day of 40 million orders and 92 GB on a machine running both sequencers, plus
+   the matching engine publishers' WALs, not yet measured. It belongs in the operations documents, with the warning
+   that the figure must be measured again whenever the set of messages sequenced for each order changes.
+2. **A check at start-up.** A sequencer compares the free space on the WAL's disk with what the configured busiest day
+   needs, and says so at once if it is short, rather than when the disk fills during the day. Whether it refuses to
+   start or warns is to be decided.
+3. **A test that a full disk stops the sequencer cleanly.** The WAL's directory on a small filesystem that fills during
+   a run: the sequencer stops writing, logs an Error naming the full disk, and does not crash part way or carry on as
+   though the records had been written.
+
+4. **A warning during the day.** The leading sequencer logs a Warning when the free space on the WAL's disk falls below
+   what the rest of the configured day needs, so that an operator hears of a disk filling before it is full.
+5. **The Warning that nothing is reclaiming the WAL removed.** The leading sequencer logs a Warning every 30 seconds
+   once the WAL holds more than 5 million records, saying that nothing is reclaiming it. With the WAL never trimmed,
+   that message describes the venue working as designed, and on a busy day it would be logged all afternoon. Decided
+   by Andrew on 25 December 2026: it is removed, and item 4 takes its place.
+
+**Fixed.** All five items are built.
+
+- Item 1: the size is in [wal.md](durability/wal.md), "Retention and truncation", and in the book's operations chapter.
+- Item 2: once the WAL is open, each sequencer compares the free space on its disk with what the busiest day it is
+  configured for needs: the commands the record of command identifiers is reserved for, twice
+  `most_new_orders_in_a_day`, at `wal.bytes_for_each_command` bytes each, less what the WAL already holds. It logs the
+  answer, at Warning when the space is short, and starts either way (decided by Andrew on 27 December 2026, because the
+  figure is for the busiest day the venue could have, not the day it will have). `wal.bytes_for_each_command` is a
+  required setting in the sequencer's configuration, so that the figure is visible and is measured again whenever the
+  set of messages sequenced for each order changes. `WalDiskRoomTest` checks the judgement.
+- Item 3: `WalClassTest.AnAppendTheDiskCannotHoldThrowsAndLeavesEveryEarlierRecordWhole` lowers the process's limit on
+  the size of a file below a segment's size, which makes writing out a new segment fail as a full disk makes it fail
+  ("File too large" where a full disk gives "No space left on device"). The append that needs the segment throws; the
+  WAL, opened again, replays every record before it whole and takes the next. In the sequencer that exception is not
+  caught, so `ApplicationThread::run` logs it at Error, naming the segment file and the system's reason, and the process
+  stops with the status that says it stopped for a failure. No test fills a real filesystem, which needs the rights to
+  make a small one.
+- Item 4: each sequencer instance, leader and follower, judges its own disk on the WAL check timer (`WalDiskRoom`) and
+  logs a Warning when the free space is less than what the rest of the day needs: the commands the record of command
+  identifiers can still take, each costed at what each command so far has added to the WAL. Nothing is judged before
+  10,000 commands are recorded, and the Warning is logged once, when the answer changes.
+- Item 5: the Warning is removed.
+
+**What a command costs, measured 2026-12-28.** Three runs of `perf_run.py`, each of 188,000 orders over three minutes
+at a cancel ratio of 0.88 with four sessions, wrote the same WAL each time, because the load client sends the same
+orders and cancels every time:
+
+| | |
+|---|---|
+| Commands (188,000 new orders, 165,436 cancel requests) | 353,436 |
+| Records (the commands, 353,436 execution reports, 9 others) | 706,881 |
+| Bytes of the WAL's entries | 294,504,770 |
+| Bytes for each command | 833 |
+| Bytes for each record | 417 |
+| Bytes for each order | 1,566 |
+
+Records for each order are about what the run of 31 August found, 3.76 against 3.72; each record is larger, 417 bytes
+against 310, so the figures below from that run understate a day's WAL by about a third. At 1,566 bytes an order, a
+day of 40 million orders is about 63 GB for one sequencer and 125 GB for both.
+
+**What a day of retention costs, measured 2026-08-31 rather than estimated.** A twenty-minute
+run of 2,496,000 orders wrote 9,284,048 records into 686 four-megabyte segments, which gives the
+three figures the arithmetic needs:
+
+| | |
+|---|---|
+| Log records per order | 3.72 |
+| Bytes per record on disk | 310 |
+| Bytes per order | 1,153 |
+
+An order is not one record, which is the part most likely to be got wrong from first principles.
+The segments held four distinct message sizes in near-equal proportion, so each order produces
+roughly four sequenced records.
+
+At a typical day of 40 million orders that is **148.8 million records and 46.1 GB** for the
+primary. The follower stores the records it receives verbatim so that the two logs stay
+byte-identical, so a host running both writes twice:
+
+| Day | Primary | Both sequencers |
+|---|---|---|
+| Typical, 40M orders | 46.1 GB | **92.2 GB** |
+| Heavy, twice that | 92.2 GB | 184.4 GB |
+| Extreme, three times | 138.3 GB | 276.7 GB |
+
+These exclude the matching engine publisher's own logs (`mep_primary_wal`,
+`mep_secondary_wal`), which that run did not exercise, so a real day is larger than 92 GB by an
+amount not yet measured.
+
+**Memory is not a constraint either, and for a reason worth stating.** Forty million orders a
+day is *throughput*. What costs memory is how many orders are open *at once*, and that is capped
+by configuration rather than by the day's volume:
+
+| | capacity | cost |
+|---|---|---|
+| Matching engine open-order region, each of two | 2,000,000 orders | 0.46 GiB |
+| `binary_order_gateway_a` open-order pool | 1,048,576 orders | 0.19 GiB |
+| Three remaining gateway pools | 65,536 each | 0.03 GiB |
+| **Fixed total** | | **1.15 GiB** |
+
+None of that grows with the length of the day, because orders leave the open set as they fill or
+cancel -- the profile behind these figures ran at a cancel ratio of 0.88.
+
+**A day of log costs four megabytes of memory, not 46 GB.** The writer maps one segment at a
+time, so the address space it holds is one segment however long the log grows. That is the
+property that makes a day of retention affordable in memory as well as on disk, and it is worth
+saying explicitly because a memory-mapped file of 46 GB sounds alarming and is not.
+
+**What the volume does cost is page cache.** Writing 46 GB a day passes 46 GB through it.
+That is reclaimable rather than leaked, but it evicts whatever else was cached, and it is why
+the kernel's writeback thresholds matter here -- see
+[filesystem requirements](operations/filesystem_requirements.md), where a mount option turned
+out to decide whether the sequencer stalled.
+
+**Storage is not the constraint for a day:** 1.7 TB free holds roughly eighteen typical days
+for both sequencers. The archived WALs of past days are a separate question, of how long the
+venue's records must be kept and where, which the roadmap lists under long-term retention and
+archival.
+
+**The rate is worth recording next to the volume**, because it is what the storage has to
+sustain rather than merely hold: 1.97 MB/s for the primary averaged across a 6.5-hour day at 40
+million orders, 3.94 MB/s for both. The run that produced these figures was itself running at
+1,809 orders per second, slightly above a typical day's average, so they are production-like
+rather than extrapolated from a toy load. A peak is not an average, and the venue has never been
+measured under a burst -- see [BUG-0060](#bug_0060).
+
+**The ratio is a measured property, not a law.** 3.72 records per order reflects the message set
+as it stands. A change that adds one sequenced message per order makes it 4.72 and a typical day
+58 GB, so this arithmetic should be redone whenever the set changes.
+
+**The messages kept for each member's resends.** This is the recovery service's design
+([BUG-0113](#bug_0113)), not the disk's. It is kept here because the figures it rests on came from
+the same measurements, and other documents cite them here.
+
+**DECIDED 2026-11-08: a fixed count of recent messages for each comp id, the same count for every
+comp id, with a FIX gap fill beyond it.** Resends are then served from the recovery service's own
+store, not by reading back through a record of the whole day: about 313 GB for one sequencer on a
+200 million order day.
+
+What is decided:
+
+- **N is 100,000 messages** (decided 2026-11-08). At about 450 bytes a message that is 45 MB for
+  each comp id: 45 GB for 1,000 comp ids, and 135 GB for 3,000. At no more than 2 messages per order
+  it lasts about 8 minutes for a member sending 100 orders a second, 50 seconds at 1,000, and 14
+  seconds at 3,500, the whole venue's ceiling on the development machine.
+
+- The recovery service ([BUG-0113](#bug_0113)) keeps, for each comp id, the most recent application
+  messages sent to that comp id during the current trading day, up to a count N. The storage for every
+  comp id is allocated at the start of the day, so its size is known before trading starts.
+- N is one figure, and it applies to every comp id.
+- A resend request for a message older than the N kept is answered with a FIX gap fill: a
+  SequenceReset with GapFillFlag set, covering the messages that are no longer kept.
+- No message from an earlier trading day can be asked for. Every trading day starts fresh.
+- The sequencer's write-ahead log then no longer has to be read back for resends at all. It is
+  still kept whole for the day: it is not trimmed when resends stop needing it.
+
+This is the practice of the London Stock Exchange and Turquoise, and it was chosen because it is the
+established practice at other exchanges, which members already know how to work with.
+
+**The measurement N is derived from (2026-11-08).** A run of 80,000 orders over four binary sessions,
+with 30% of them cancelled, wrote these records into the sequencer's write-ahead log:
+
+| Message | Count | Mean size on disk |
+|---|---|---|
+| NewOrderSingle | 80,000 | 457 bytes |
+| OrderCancelRequest | 23,996 | 237 bytes |
+| ExecutionReport | 103,996 | 441 bytes, at most 465 |
+| OrderCancelReject | 0 | |
+
+A member is sent 1 + c messages per order, where c is the fraction of its orders it cancels: 1.30
+in this run, exactly. The venue does no matching, so it sends no fills, and a member is sent at most
+2 messages per order, when it cancels every order. A venue that matched would send one more message
+for each fill.
+
+So for a window of M minutes for a member sending r orders a second at its peak:
+
+N = M × 60 × r × 2
+
+and the store for the whole venue is the number of comp ids × N × about 450 bytes. For example, a
+window of 5 minutes at 100 orders a second needs N = 60,000, about 27 MB for each comp id; at 1,000
+orders a second it needs N = 600,000, about 270 MB for each comp id.
+
+**What a single count gives up.** Because N is a count of messages and not a period of time, the
+busiest member gets the shortest window in time. A count chosen to give a typical member a few
+minutes gives the busiest member a few seconds: 65,000 messages at 3,500 orders a second, at 2
+messages per order, lasts about 9 seconds. A count chosen to give the busiest member a few minutes
+makes every comp id's store that large: 1,000 comp ids × 600,000 messages × 450 bytes is about 270
+GB, almost all of it in stores for quiet members that never fill them.
+
+**The alternative not followed: a count for each comp id, with a default.** Each comp id's count
+would be held with its other settings in the COMPID editor, where its session limits already are. A
+member known to be busy would be given a larger count, and every other comp id would take the
+default. Its advantages are real:
+
+- The store is sized by what each member actually does, rather than every comp id paying for the
+  busiest one.
+- The busiest members need not be given a window of seconds to keep the store small.
+- A member's count could be raised without changing anyone else's.
+
+It is not followed because, as far as is known, no other exchange does it, and members and operators
+are better served by a model they already recognise than by one this venue invented. It would also
+be one more setting for each comp id that an operator could get wrong, and a member's window would
+then depend on configuration it cannot see. If the busiest members' windows prove too short in
+practice, this is the change to make.
+
+Related: [BUG-0113](#bug_0113), the recovery service, which serves members' resends from a store of
+its own.
 
 ### BUG-0365: The FIX gateway lets a comp id log on again while its earlier session is still open, and then gives the venue's answers for that comp id to the earlier session {#bug_0365}
 

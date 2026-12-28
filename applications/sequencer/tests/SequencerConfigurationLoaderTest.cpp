@@ -78,6 +78,7 @@ segment_size              = 4194304
 segments_kept_ready       = 4
 sync_interval_while_without_follower_milliseconds = 1000
 check_interval_seconds = 30
+bytes_for_each_command = 833
 records_kept_for_publishers = 100
 bytes_kept_for_publishers   = 40000
 
@@ -406,6 +407,21 @@ TEST(SequencerConfigurationLoaderTest, RejectsADefaultShareOfNone) {
     std::string sections(required_sections);
     const std::string share = "default_firm_new_orders_in_a_day = 100";
     sections.replace(sections.find(share), share.size(), "default_firm_new_orders_in_a_day = 0");
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
+    EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
+}
+
+TEST(SequencerConfigurationLoaderTest, ReadsWhatACommandAddsToTheWal) {
+    const auto config = load_with_gateways(one_gateway);
+    EXPECT_EQ(config.wal_bytes_for_each_command, 833);
+}
+
+TEST(SequencerConfigurationLoaderTest, RejectsACommandThatAddsNothingToTheWal) {
+    std::string sections(required_sections);
+    const std::string bytes = "bytes_for_each_command = 833";
+    sections.replace(sections.find(bytes), bytes.size(), "bytes_for_each_command = 0");
     pubsub_itc_fw::TomlConfiguration toml;
     const auto [ok, error] = toml.load_string(sections + one_gateway);
     ASSERT_TRUE(ok) << error;

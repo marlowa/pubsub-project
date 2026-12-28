@@ -172,8 +172,17 @@ segments_kept_ready       = 4
 # failure loses at most about this much. At other times the WAL is not synced, because the follower holds every record
 # committed (docs/bug_list.md, BUG-0135).
 sync_interval_while_without_follower_milliseconds = 1000
-# How often the sequencer publishes the WAL's gauge and warns if the WAL has grown large, in seconds.
+# How often the sequencer publishes the WAL's gauge and judges whether the disk holding the WAL has room for the rest of
+# the trading day, in seconds. It logs a Warning when the room runs short (docs/durability/wal.md, "Retention and
+# truncation").
 check_interval_seconds    = 30
+# What one command, a new order or a cancel request, adds to the WAL on average, in bytes, the execution report written
+# for it included. At start-up the sequencer multiplies this by the commands the record of command identifiers is
+# reserved for, twice commands.most_new_orders_in_a_day, and logs a Warning if the disk holding the WAL has less free
+# space than that, less what the WAL already holds; it starts either way. Measured with perf_run.py at a cancel ratio of
+# 0.88: 833 bytes, the same in each of three runs. Measure it again whenever the set of messages sequenced for each
+# order changes, by dividing a WAL's bytes by the commands it holds.
+bytes_for_each_command    = 833
 
 # How many records, and how many bytes of records, the leader keeps in memory from when it writes each one
 # until it has sent it to the matching engine publishers, so that it sends the copy instead of reading the

@@ -65,6 +65,28 @@ class WalDiskRoom {
         return judgement;
     }
 
+    /**
+     * @brief Judges the room on the WAL's disk at start-up, against the busiest day the venue is configured for.
+     *
+     * No command has been recorded yet when a sequencer starts, so the bytes for each command cannot be measured as
+     * judge() measures them; the measured figure from the configuration is used instead. A sequencer started part way
+     * through the day finds its WAL already holding some of the day, which counts toward it.
+     *
+     * @param[in] free_bytes              The bytes free on the WAL's disk for an ordinary user.
+     * @param[in] wal_bytes               The bytes the WAL holds already.
+     * @param[in] command_capacity        The commands the record of command identifiers is reserved for.
+     * @param[in] bytes_for_each_command  What one command adds to the WAL, from the configuration.
+     * @return enough or short_of_room, with the figures it came from.
+     */
+    [[nodiscard]] static Judgement judge_at_start_up(int64_t free_bytes, int64_t wal_bytes, int64_t command_capacity, int64_t bytes_for_each_command) {
+        Judgement judgement{};
+        judgement.bytes_for_each_command = bytes_for_each_command;
+        const int64_t whole_day = command_capacity * bytes_for_each_command;
+        judgement.bytes_needed = whole_day > wal_bytes ? whole_day - wal_bytes : 0;
+        judgement.room = free_bytes >= judgement.bytes_needed ? Room::enough : Room::short_of_room;
+        return judgement;
+    }
+
     /// Notes @p room as the latest answer, and returns whether it differs from the one before. The first answer that is
     /// not not_judged counts as a change only if it is short_of_room: a disk with room enough is not worth a log line.
     [[nodiscard]] bool changed_to(Room room) {

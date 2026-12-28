@@ -265,8 +265,11 @@ struct SequencerConfiguration {
     size_t records_kept_for_publishers{32'768};
     size_t bytes_kept_for_publishers{16 * 1024 * 1024};
 
-    /** @brief How often the WAL's gauge is published and its size checked, in seconds. */
+    /** @brief How often the WAL's gauge is published and the room on its disk judged, in seconds. */
     int32_t check_interval_seconds{30};
+
+    /** @brief What one command adds to the WAL on average, in bytes, measured; the start-up check of the disk's room uses it. */
+    int64_t wal_bytes_for_each_command{0};
 
     /**
      * @brief Whether a matching engine catching up is told to send every report again, rather than only those of the

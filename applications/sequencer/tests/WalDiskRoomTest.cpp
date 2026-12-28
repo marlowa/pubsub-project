@@ -37,6 +37,22 @@ TEST(WalDiskRoomTest, AFullRecordOfCommandsNeedsNoMoreRoom) {
     EXPECT_EQ(judgement.room, Room::enough);
 }
 
+TEST(WalDiskRoomTest, AtStartUpTheWholeConfiguredDayIsCostedAtTheConfiguredFigure) {
+    // 100,000 commands at 800 bytes each is 80 MB for the day.
+    const WalDiskRoom::Judgement enough = WalDiskRoom::judge_at_start_up(80'000'000, 0, 100'000, 800);
+    EXPECT_EQ(enough.bytes_needed, 80'000'000);
+    EXPECT_EQ(enough.room, Room::enough);
+    EXPECT_EQ(WalDiskRoom::judge_at_start_up(79'999'999, 0, 100'000, 800).room, Room::short_of_room);
+}
+
+TEST(WalDiskRoomTest, AtStartUpWhatTheWalAlreadyHoldsCountsTowardTheDay) {
+    // Started again part way through the day with 30 MB of it already in the WAL: 50 MB more is needed.
+    const WalDiskRoom::Judgement judgement = WalDiskRoom::judge_at_start_up(50'000'000, 30'000'000, 100'000, 800);
+    EXPECT_EQ(judgement.bytes_needed, 50'000'000);
+    EXPECT_EQ(judgement.room, Room::enough);
+    EXPECT_EQ(WalDiskRoom::judge_at_start_up(0, 90'000'000, 100'000, 800).bytes_needed, 0) << "a WAL past the figure needs no more";
+}
+
 TEST(WalDiskRoomTest, OnlyAChangeOfAnswerIsReported) {
     WalDiskRoom room;
     EXPECT_FALSE(room.changed_to(Room::not_judged));

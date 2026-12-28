@@ -8,14 +8,14 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 71 open entries, and each is judged below. The figures:
+There are 70 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 2: BUG-0119, BUG-0363; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
-| Decided, and waiting to be built | 2: BUG-0048, the check of the disk, and BUG-0113, the recovery service |
+| Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 9 |
 | Investigation | 18 |
 | Test or tool | 20 |
@@ -29,8 +29,7 @@ There are 71 open entries, and each is judged below. The figures:
    fill. That settles resends, which ask again for messages already sent. It does not settle reports produced
    while a member had no connection, which were never sent and cannot be answered with a gap fill. **Decided on 22
    November 2026: the recovery service keeps every report not yet delivered to a session, however many**, its room
-   sized from the open-order capacity. This decides the recovery service's design, and through it BUG-0048 (reclaiming the WAL during the day) and
-   BUG-0121's start-up time.
+   sized from the open-order capacity. This decides the recovery service's design, and through it BUG-0121's start-up time.
 2. **What happens to members' orders when the venue's own gateways are down** (BUG-0281). **Decided on 22 November
    2026: the cancel-on-disconnect grace period runs on whatever the cause,** as it does now.
 3. **How long the leading sequencer holds a report for a session connected nowhere** while a configured gateway
@@ -50,7 +49,7 @@ There are 71 open entries, and each is judged below. The figures:
 3. The four decisions above, each put to Andrew with its background and options. All four decided on 22 November 2026.
 4. The breaches that need a short design first: BUG-0127 (closed 24 November) and BUG-0128 (the framework's two locks, closed 23 December), BUG-0119
    (shutdown), BUG-0273 (the matching engine's held reports, closed 3 December) and BUG-0131's remainder (closed 28 November).
-5. BUG-0121 (start-up time), then the recovery service with BUG-0048 and BUG-0113, the largest piece of work.
+5. BUG-0121 (start-up time), then the recovery service, BUG-0113, the largest piece of work.
 6. Then the new requirements, the investigations and the tests and tools, in the order Andrew chooses.
 
 **The work now**, agreed with Andrew on 22 December 2026: four entries, in this order, ahead of every other.
@@ -105,7 +104,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0367](bug_list.md#bug_0367) | It is a test that failed once on a heavily loaded machine and passes alone; no run of the venue has shown the fault |
 | [BUG-0356](bug_list.md#bug_0356) | No component has been seen to miss the end of the day; in the one run that came closest, it arrived 24 seconds after it was written |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
-| [BUG-0113](bug_list.md#bug_0113), [BUG-0048](bug_list.md#bug_0048) | The WAL is kept whole for the day and archived at the end of it, so its size is bounded by one day's trading, and the disk is sized to hold it. The recovery service that serves resends from its own store is decided, and is the largest piece of work after the plan |
+| [BUG-0113](bug_list.md#bug_0113) | The WAL is kept whole for the day and archived at the end of it, so its size is bounded by one day's trading, and the disk is sized to hold it. The recovery service that serves resends from its own store is decided, and is the largest piece of work after the plan |
 | [BUG-0216](bug_list.md#bug_0216) | A cost of a few microseconds at the median, within the venue's measured latency |
 | [BUG-0291](bug_list.md#bug_0291) | About one order in a thousand is delayed while another member is sent 100,000 reports at once; nothing is lost |
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
@@ -172,17 +171,16 @@ BUG-0136's question, is a new requirement to be placed in the order with the res
 
 ## 2. The write-ahead log, its retention, the disk, and the trading day
 
-Five entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0113](bug_list.md#bug_0113): a request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service |
-| [BUG-0048](bug_list.md#bug_0048): nothing checks at start-up that the disk can hold a day's WAL | **Partly built**; the rest waits for two decisions | The WAL is never trimmed (decided 25 December 2026), so the disk must hold a day of it: about 1,153 bytes per order, measured. The size is documented, a Warning during the day says when the disk runs short, and a test shows that an append the disk cannot hold leaves the WAL whole | A free-space check at start-up: whether it refuses to start or warns, and where its figure for the bytes of a command comes from |
 | [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
 | [BUG-0331](bug_list.md#bug_0331): try taking writes to the WAL file off the sequencer's thread altogether | **Investigation**, an experiment Andrew asked for | The sequencer's thread writes every record into a mapped file, so the kernel's handling of that file happens on it | The experiment as the entry describes, measured against the change of BUG-0175 |
 | [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
 
-**Recommended order in this area.** BUG-0048 is small and decided. BUG-0113 is the recovery service, decided and to be built.
+**Recommended order in this area.** BUG-0113 is the recovery service, decided and to be built.
 BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
 
 ## 3. The matching engine

@@ -51,12 +51,6 @@ the region cannot be used at all. It replays the log from the first record. The
 log reaches back to the first command of the trading day, so the orders it
 rebuilds are exactly the ones the venue held, and it keeps them and carries on.
 
-\begin{gap}{BUG-0048}
-  Nothing bounds how far back the log is kept. The venue discards no records at
-  all, so the log grows for as long as the venue runs, and what it retains is
-  anchored to no position any component may present.
-\end{gap}
-
 \textbf{A checkpoint records the set itself}: the orders the component holds
 open, and the sequence number those orders are current to. The region is that
 checkpoint. It is the copy that outlives the process, and the log supplies only
