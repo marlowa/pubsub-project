@@ -22,12 +22,12 @@
 #include <pubsub_itc_fw/WalCursor.hpp>
 #include <pubsub_itc_fw/WalFollowerClient.hpp>
 
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/LeaseLinksInterface.hpp>
 #include <pubsub_itc_fw/PairLeaseAgent.hpp>
 #include <replication_messages.hpp>
 #include <topics.hpp>
 #include <topics_registry.hpp>
+#include <venue_messages.hpp>
 
 #include "EndOfDayStop.hpp"
 #include "MatchingEnginePublisherConfiguration.hpp"

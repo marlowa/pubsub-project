@@ -43,7 +43,7 @@
 #
 #  ID range:
 #    500-599 reserved for the authentication service protocol.
-#    100-401 are used by the leader-follower protocol.
+#    100-401 are used by the messages between components (venue_messages.dsl, lease_messages.dsl).
 #    1000+   are used by the equity order topics.
 #
 #  Admin channel:

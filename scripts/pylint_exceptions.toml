@@ -958,7 +958,7 @@ reason = "A 76-line function doing one job in order; split, its parts would have
 file = "scripts/operator_requests.py"
 name = "load_messages"
 check = "import-outside-toplevel"
-reason = "leader_follower and pdu_framing are generated into lib/python of the install directory, which the function adds to the search path first; they cannot be imported before the install directory is known."
+reason = "venue_messages and pdu_framing are generated into lib/python of the install directory, which the function adds to the search path first; they cannot be imported before the install directory is known."
 
 [[exception]]
 file = "scripts/operator_requests.py"

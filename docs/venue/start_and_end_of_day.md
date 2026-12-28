@@ -571,7 +571,7 @@ The framework's own topic classes use it; it is generated today in the applicati
 
 #### Decision 10c. Do `ArbiterThread`, the witness's thread and `AuthenticationThread` inherit from `TopicSubscriberThread` instead of `ApplicationThread`, each subscribing to `technical_events`, recognising the end-of-day end of its own trading day from the framework's `TechnicalEvent`, and stopping for the end of day, on the one thread it already has? Agreed: yes.
 
-`TechnicalEvent` and the phase `EndOfDayEnd` are defined in the framework's `leader_follower.dsl`, which the library
+`TechnicalEvent` and the phase `EndOfDayEnd` are defined in the framework's `venue_messages.dsl`, which the library
 generates in its own namespace, so the library's `ArbiterThread` recognises the end of day without help from its
 application. Each component is given the publishers' addresses and the topic's port in its configuration, filled in
 by the deployment. A thread of its own for the subscription, proposed first, was rejected: one thread does both, and

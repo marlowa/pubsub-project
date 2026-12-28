@@ -67,8 +67,8 @@
 #include <pubsub_itc_fw/tests_common/SanitizerBuild.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 
-#include <leader_follower.hpp>
 #include <replication_messages.hpp>
+#include <venue_messages.hpp>
 
 using pubsub_itc_fw::tests_common::LoggerWithSink;
 using pubsub_itc_fw::tests_common::make_allocator_config;

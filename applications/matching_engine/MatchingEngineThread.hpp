@@ -28,10 +28,10 @@
 #include <pubsub_itc_fw/Reactor.hpp>
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <matching_engine_replication.hpp>
 #include <matching_engine_test_events.hpp>
 #include <replication_messages.hpp>
+#include <venue_messages.hpp>
 
 #include "CancelInPieces.hpp"
 #include "DiedApplyingCheck.hpp"

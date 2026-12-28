@@ -9,11 +9,11 @@
  *   - DataQuery carries a string field, an optional i32, and a fixed i64.
  *   - DataResponse carries a fixed i64, a fixed i32, and a list<string>.
  *
- * These message types require arena allocation during decode, unlike the
- * fixed-size leader-follower PDUs. This test verifies that the pre-allocated
+ * These message types require arena allocation during decode, unlike a
+ * message whose fields are all of fixed size. This test verifies that the pre-allocated
  * decode arena buffer on ApplicationThread handles both cases correctly.
  *
- * Test structure mirrors StatusQueryResponseTest:
+ * How the test works:
  *   - One reactor (listener) registers an inbound listener on a
  *     dynamically-assigned loopback port (127.0.0.1:0).
  *   - A second reactor (connector) connects to that port.

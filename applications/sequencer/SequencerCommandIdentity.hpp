@@ -9,10 +9,10 @@
 #include <string_view>
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/CommandIdentityInterface.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <venue_messages.hpp>
 
 #include "GatewayIds.hpp"
 

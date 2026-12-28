@@ -30,8 +30,8 @@
 
 #include <PublishedRecordFromEnvelope.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <topics.hpp>
+#include <venue_messages.hpp>
 
 namespace order_activity_recorder {
 

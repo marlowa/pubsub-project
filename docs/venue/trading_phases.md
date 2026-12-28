@@ -226,7 +226,7 @@ added later without changing the `TechnicalEvent`.
 2. Requirements in the specification's high availability chapter, including the refusal rule for a
    stale trading day and the announcement R-0126 needs. Done: R-0164 to R-0175.
 3. The DSL message and the enum. Built: `TechnicalEvent`, `TradingPhase` and `TechnicalEventReason` in
-   `leader_follower.dsl`. The matching engine applies a technical event as a command in the WAL, takes
+   `venue_messages.dsl`. The matching engine applies a technical event as a command in the WAL, takes
    from it whether trading is halted, and refuses one whose trading day is older than the trading date
    of the record carrying it ([deterministic_matching_engine.md](../availability/deterministic_matching_engine.md),
    section 4.1). The leading sequencer writes one to halt trading and one to lift the halt, each with

@@ -29,9 +29,9 @@
 #include <pubsub_itc_fw/Reactor.hpp>
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <replication_messages.hpp>
 #include <sequencer_test_events.hpp>
+#include <venue_messages.hpp>
 
 #include <pubsub_itc_fw/ReplicatedWal.hpp>
 #include <pubsub_itc_fw/RequiredValue.hpp>

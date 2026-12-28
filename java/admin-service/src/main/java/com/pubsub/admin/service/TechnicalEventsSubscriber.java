@@ -5,7 +5,7 @@ package com.pubsub.admin.service;
 
 import com.pubsub.admin.model.VenuePhase;
 import com.pubsub.admin.protocol.Authentication;
-import com.pubsub.admin.protocol.LeaderFollower;
+import com.pubsub.admin.protocol.VenueMessages;
 import com.pubsub.admin.protocol.Topics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -217,14 +217,14 @@ public final class TechnicalEventsSubscriber {
                     continue;
                 }
                 lastAppliedSeqNo = record.seq_no;
-                if (record.pdu_id != LeaderFollower.TechnicalEvent.PDU_ID) {
+                if (record.pdu_id != VenueMessages.TechnicalEvent.PDU_ID) {
                     continue;
                 }
-                LeaderFollower.TechnicalEvent event = LeaderFollower.TechnicalEvent.decode(ByteBuffer.wrap(record.payload));
+                VenueMessages.TechnicalEvent event = VenueMessages.TechnicalEvent.decode(ByteBuffer.wrap(record.payload));
                 if (event != null && event.phase != null) {
                     venuePhase.update(event.trading_day, event.phase.toString(), event.halted);
                 }
-                if (event != null && LeaderFollower.TradingPhase.EndOfDayEnd.equals(event.phase) && event.trading_day == tradingDay) {
+                if (event != null && VenueMessages.TradingPhase.EndOfDayEnd.equals(event.phase) && event.trading_day == tradingDay) {
                     ended = true;
                     endSeqNo = record.seq_no;
                 }

@@ -125,7 +125,7 @@
                     </execution>
                     <!-- TechnicalEvent and TradingPhase, carried on the technical_events topic -->
                     <execution>
-                        <id>generate-leader-follower-protocol</id>
+                        <id>generate-venue-messages</id>
                         <phase>generate-sources</phase>
                         <goals><goal>exec</goal></goals>
                         <configuration>
@@ -135,9 +135,9 @@
                             </environmentVariables>
                             <arguments>
                                 <argument>${project.basedir}/../../python/tools/code_generators/generate_cpp_from_dsl.py</argument>
-                                <argument>${project.basedir}/../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl</argument>
+                                <argument>${project.basedir}/../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/venue_messages.dsl</argument>
                                 <argument>--java</argument>
-                                <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/admin/protocol/LeaderFollower.java</argument>
+                                <argument>${project.build.directory}/generated-sources/dsl/com/pubsub/admin/protocol/VenueMessages.java</argument>
                                 <argument>--package</argument>
                                 <argument>com.pubsub.admin.protocol</argument>
                             </arguments>

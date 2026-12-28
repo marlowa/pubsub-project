@@ -43,10 +43,10 @@
 #include <TradingSession.hpp>
 #include <VoidedCommandList.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <lease_messages.hpp>
 #include <replication_messages.hpp>
 #include <sequencer_test_events.hpp>
+#include <venue_messages.hpp>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>

@@ -279,10 +279,6 @@ Reported to Andrew, and not changed by the audit.
   `growth_report_threshold_bytes` tells of a time the book reached 9.9 GB, and the comment on
   `region_capacity` says "a cancelled or filled order releases its record", though the engine never
   fills an order.
-- `libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl` still defines `StatusQuery` (PDU 100)
-  and `StatusResponse` (PDU 101), and two integration tests use them, but no component sends or handles
-  either message any more. Either the messages and their tests are removed, or they are kept for a reason
-  that should be written beside them.
 - **To check, not confirmed:** the sequencer puts the gateway's ingress time on every report it routes
   through its memory of which session placed an order, including a report marked as a possible repeat
   (`SequencerThread::forward_report_from_engine`), and the gateway records a round trip for any report

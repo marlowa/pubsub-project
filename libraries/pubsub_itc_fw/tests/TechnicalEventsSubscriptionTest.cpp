@@ -14,7 +14,7 @@
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace pubsub_itc_fw {
 namespace {

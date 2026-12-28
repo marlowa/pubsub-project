@@ -229,7 +229,7 @@ leader to write a record, and the record changes the state everywhere.
 
 ### 3.2 The schedule is a record in the WAL
 
-A DSL record in `leader_follower.dsl`, written by the leading sequencer into the WAL. It is a record of the
+A DSL record in `venue_messages.dsl`, written by the leading sequencer into the WAL. It is a record of the
 sequencer's own, as `SessionEnded` is, not a command: no matching engine applies it, an engine following the WAL
 passes over it, and a catch-up, which sends only commands, does not send it.
 
@@ -400,7 +400,7 @@ What members are told:
   nothing a member needs, since every member wants to know when the market closes.
 - **The binary gateway gains an equivalent message and request**, `TradingSessionStatus` and
   `TradingSessionStatusRequest` in `binary_session.dsl`. The DSL copies an included file's definitions into
-  the file that includes it, so the binary protocol cannot use `TradingPhase` from `leader_follower.dsl`
+  the file that includes it, so the binary protocol cannot use `TradingPhase` from `venue_messages.dsl`
   without defining it twice in the gateway. Its state therefore has an enum of its own, with the numbers of
   FIX TradSesStatus (340), and gives the phase as `TradingPhase` numbers it. Both gateways work out what they
   send with the same function, `fix_common::session_status`, so the two cannot drift.
@@ -422,7 +422,7 @@ They receive them on a third topic of the matching engine publisher:
    the recorder needs. It is tiny, and a subscriber that has just started takes it from the beginning and
    so learns the whole day's state at once, which is the book's requirement that a component that has just
    started can ask rather than wait. The cost: `TechnicalEvent` is defined in the framework's
-   `leader_follower.dsl`, which `pubsub.dsl` therefore includes. Only the topic registry and the catalog
+   `venue_messages.dsl`, which `pubsub.dsl` therefore includes. Only the topic registry and the catalog
    are generated from `pubsub.dsl`, so the message is still defined once in any program.
 Two other ways were considered and are not used:
 

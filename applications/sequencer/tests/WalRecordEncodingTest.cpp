@@ -8,8 +8,8 @@
 
 #include <gtest/gtest.h>
 
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <venue_messages.hpp>
 
 namespace {
 

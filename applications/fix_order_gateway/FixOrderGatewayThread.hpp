@@ -65,7 +65,7 @@
 // WalRecord doubles as the pipeline envelope carrying the routing metadata that
 // must not live inside the (DD-derived) FIX PDU. Included after authentication.hpp
 // so BytesView is already defined. See docs/fix/pdu_generation.md.
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 // ExecutionReportView appears in this header's own interface: send_execution_report_to_session
 // is the one path both live and resent reports go through. Included after authentication.hpp

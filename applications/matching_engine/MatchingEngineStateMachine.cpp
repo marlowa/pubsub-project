@@ -17,13 +17,13 @@
 #include <SessionIdentity.hpp>
 #include <VoidedCommandList.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <venue_messages.hpp>
 
 #include "FixOrderLimits.hpp"
 #include "OrderBook.hpp"

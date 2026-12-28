@@ -4,7 +4,7 @@
 package com.pubsub.admin.service;
 
 import com.pubsub.admin.protocol.Authentication;
-import com.pubsub.admin.protocol.LeaderFollower;
+import com.pubsub.admin.protocol.VenueMessages;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -97,23 +97,23 @@ public final class SequencerOperatorClient {
      * @return whether the sequencer that leads changed it, and every answer in words
      */
     public Result changeFirmShare(int tradingDay, String firmId, long share, String reason, String operatorName) {
-        LeaderFollower.FirmShareChangeRequest request = new LeaderFollower.FirmShareChangeRequest();
+        VenueMessages.FirmShareChangeRequest request = new VenueMessages.FirmShareChangeRequest();
         request.trading_day = tradingDay;
         request.firm_id = firmId;
         request.new_share = share;
         request.reason = reason;
         request.operator_name = operatorName;
-        ByteBuffer encoded = ByteBuffer.allocate(LeaderFollower.FirmShareChangeRequest.encodedSize(request));
-        LeaderFollower.FirmShareChangeRequest.encode(request, encoded);
+        ByteBuffer encoded = ByteBuffer.allocate(VenueMessages.FirmShareChangeRequest.encodedSize(request));
+        VenueMessages.FirmShareChangeRequest.encode(request, encoded);
         byte[] payload = encoded.array();
 
         boolean changed = false;
         List<String> lines = new ArrayList<>();
         for (Endpoint endpoint : endpoints) {
             try {
-                LeaderFollower.FirmShareChangeAnswer answer = ask(endpoint, payload);
+                VenueMessages.FirmShareChangeAnswer answer = ask(endpoint, payload);
                 lines.add(endpoint.name() + ": " + answer.outcome + " -- " + answer.explanation);
-                if (LeaderFollower.FirmShareChangeOutcome.Changed.equals(answer.outcome)) {
+                if (VenueMessages.FirmShareChangeOutcome.Changed.equals(answer.outcome)) {
                     changed = true;
                 }
             } catch (IOException e) {
@@ -126,7 +126,7 @@ public final class SequencerOperatorClient {
         return new Result(changed, explanation);
     }
 
-    private LeaderFollower.FirmShareChangeAnswer ask(Endpoint endpoint, byte[] payload) throws IOException {
+    private VenueMessages.FirmShareChangeAnswer ask(Endpoint endpoint, byte[] payload) throws IOException {
         Socket plain = new Socket();
         plain.connect(new InetSocketAddress(endpoint.host(), endpoint.port()), timeoutMillis);
         try (SSLSocket socket = (SSLSocket) tls.getSocketFactory().createSocket(plain, endpoint.host(), endpoint.port(), true)) {
@@ -138,7 +138,7 @@ public final class SequencerOperatorClient {
             socket.startHandshake();
             OutputStream out = socket.getOutputStream();
             ByteBuffer header = ByteBuffer.allocate(Authentication.PDU_HEADER_SIZE);
-            Authentication.writeHeader(header, LeaderFollower.FirmShareChangeRequest.PDU_ID, payload.length);
+            Authentication.writeHeader(header, VenueMessages.FirmShareChangeRequest.PDU_ID, payload.length);
             out.write(header.array());
             out.write(payload);
             out.flush();
@@ -150,8 +150,8 @@ public final class SequencerOperatorClient {
                 byte[] body = new byte[decoded[1]];
                 in.readFully(body);
                 // Anything else the listener sends first is passed over, as the Python tools do.
-                if (decoded[0] == LeaderFollower.FirmShareChangeAnswer.PDU_ID) {
-                    LeaderFollower.FirmShareChangeAnswer answer = LeaderFollower.FirmShareChangeAnswer.decode(ByteBuffer.wrap(body));
+                if (decoded[0] == VenueMessages.FirmShareChangeAnswer.PDU_ID) {
+                    VenueMessages.FirmShareChangeAnswer answer = VenueMessages.FirmShareChangeAnswer.decode(ByteBuffer.wrap(body));
                     if (answer == null) {
                         throw new IOException("its FirmShareChangeAnswer could not be decoded");
                     }

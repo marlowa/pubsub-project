@@ -22,11 +22,8 @@ namespace fix_order_gateway {
 /**
  * @brief Configuration for the sequencer-backed FIX gateway application.
  *
- * Extends the simple gateway configuration with one sequencer endpoint
- * (the primary) and one inbound ER endpoint from the matching engine.
- *
- * Until the leader-follower protocol lands, only the primary sequencer is
- * connected. Reintroducing a follower endpoint is part of that work.
+ * The gateway connects to the primary sequencer and, when high availability is on, to the
+ * secondary one too, and sends every order to both.
  *
  * All fields have sensible defaults suitable for local development.
  */
@@ -62,10 +59,8 @@ struct FixOrderGatewayConfiguration {
 
     // Sequencer outbound connection
     //
-    // The gateway maintains an outbound TCP PDU connection to the primary
-    // sequencer instance. The fan-out path to a follower is part of the
-    // leader-follower protocol and not yet implemented; until that lands,
-    // only the primary sequencer is configured here.
+    // The gateway connects to the primary sequencer always, and to the
+    // secondary one when ha_enabled is true.
 
     /**
      * @brief Enable HA dual-publish to a secondary sequencer. When false (default),

@@ -9,9 +9,9 @@
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
-#include <leader_follower.hpp>
 #include <matching_engine_replication.hpp>
 #include <matching_engine_test_events.hpp>
+#include <venue_messages.hpp>
 
 namespace matching_engine {
 

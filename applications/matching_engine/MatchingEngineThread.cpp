@@ -28,7 +28,6 @@
 #include <SessionIdentity.hpp>
 #include <VoidedCommandList.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <lease_messages.hpp>
 #include <matching_engine_replication.hpp>
 #include <matching_engine_test_events.hpp>
@@ -58,6 +57,7 @@
 #include <pubsub_itc_fw/TradingDayOfFile.hpp>
 #include <replication_messages.hpp>
 #include <test_events.hpp>
+#include <venue_messages.hpp>
 
 namespace matching_engine {
 

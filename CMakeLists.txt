@@ -655,22 +655,22 @@ add_custom_target(fix_orders_generated ALL
 add_dependencies(fix_orders_generated check_standards)
 
 # Leader-follower protocol PDU header (no --pdu-id-enum: uses plain integer IDs 100-201).
-set(LF_DSL_SOURCE "${CMAKE_SOURCE_DIR}/libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl")
-set(LF_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/leader_follower.hpp")
+set(VENUE_MESSAGES_DSL_SOURCE "${CMAKE_SOURCE_DIR}/libraries/pubsub_itc_fw/include/pubsub_itc_fw/venue_messages.dsl")
+set(VENUE_MESSAGES_DSL_GENERATED_HPP "${FIX_DSL_INCLUDE_DIR}/venue_messages.hpp")
 
 add_custom_command(
-    OUTPUT "${LF_DSL_GENERATED_HPP}"
+    OUTPUT "${VENUE_MESSAGES_DSL_GENERATED_HPP}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${FIX_DSL_INCLUDE_DIR}"
     COMMAND ${GENERATOR_PYTHON} "${FIX_DSL_GENERATOR}"
             --namespace pubsub_itc_fw_app
-            "${LF_DSL_SOURCE}"
-            --cpp "${LF_DSL_GENERATED_HPP}"
-    DEPENDS "${LF_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
-    COMMENT "Generating leader_follower.hpp from leader_follower.dsl"
+            "${VENUE_MESSAGES_DSL_SOURCE}"
+            --cpp "${VENUE_MESSAGES_DSL_GENERATED_HPP}"
+    DEPENDS "${VENUE_MESSAGES_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    COMMENT "Generating venue_messages.hpp from venue_messages.dsl"
     VERBATIM
 )
-add_custom_target(leader_follower_generated ALL
-    DEPENDS "${LF_DSL_GENERATED_HPP}"
+add_custom_target(venue_messages_generated ALL
+    DEPENDS "${VENUE_MESSAGES_DSL_GENERATED_HPP}"
 )
 
 # Authentication service protocol PDU header (plain integer IDs 500-503; no --pdu-id-enum).
@@ -941,7 +941,7 @@ install(FILES "${AVRO_SCHEMA_DIR}/OrderEvent.avsc" "${AVRO_SCHEMA_DIR}/external_
 # Pub/sub topic catalog: the generated Topic enum + pdu-id/topic membership table
 # (topics_registry.hpp) and the human-readable catalog (topics_catalog.md). Both
 # are generated from the index applications/pubsub.dsl, which `include`s
-# fix_orders.dsl and the framework's leader_follower.dsl for the message/pdu-id definitions.
+# fix_orders.dsl and the framework's venue_messages.dsl for the message/pdu-id definitions.
 # Those includes are resolved via --include-dir ${FIX_DSL_INCLUDE_DIR} (fix_orders.dsl is
 # generated into the build tree) and the framework's include directory, so the command depends
 # on the index and on both files it includes.
@@ -961,7 +961,7 @@ add_custom_command(
             "${PUBSUB_DSL_SOURCE}"
             --topics-registry "${PUBSUB_TOPICS_REGISTRY_HPP}"
             --topics-catalog "${PUBSUB_TOPICS_CATALOG_MD}"
-    DEPENDS "${PUBSUB_DSL_SOURCE}" "${FIX_DSL_GENERATED}" "${LF_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
+    DEPENDS "${PUBSUB_DSL_SOURCE}" "${FIX_DSL_GENERATED}" "${VENUE_MESSAGES_DSL_SOURCE}" "${FIX_DSL_GENERATOR}" ${FIX_DSL_GENERATOR_MODULES}
     COMMENT "Generating topics_registry.hpp + topics_catalog.md from pubsub.dsl"
     VERBATIM
 )

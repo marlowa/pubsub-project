@@ -22,8 +22,8 @@
 #include <gtest/gtest.h>
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/BumpAllocator.hpp>
+#include <venue_messages.hpp>
 
 #include <FixOrderLimits.hpp>
 

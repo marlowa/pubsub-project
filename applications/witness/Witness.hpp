@@ -19,8 +19,8 @@ namespace witness {
  * @brief Top-level application class for the witness process.
  *
  * The witness has no involvement in the order flow. It listens for inbound
- * PDU connections from the two arbiters and implements the witness side
- * of the leader-follower protocol only.
+ * PDU connections from the two arbiters, and does nothing but answer their
+ * requests to lead.
  */
 class Witness {
   public:

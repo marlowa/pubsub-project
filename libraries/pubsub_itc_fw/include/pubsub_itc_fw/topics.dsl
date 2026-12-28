@@ -50,7 +50,7 @@
 #  execution report and so on, exactly as the sequencer recorded it.
 #
 #  The last three fields say who the record concerns, copied from
-#  the sequencer's envelope (WalRecord, in leader_follower.dsl), so
+#  the sequencer's envelope (WalRecord, in venue_messages.dsl), so
 #  that a subscriber can tell whose order an execution report
 #  answers without trusting anything the member wrote in the
 #  message. A drop copy service decides from them which of its

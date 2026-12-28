@@ -9,8 +9,15 @@ change in any release.
 
 ## [Unreleased]
 
+### Changed
+
+- **`leader_follower.dsl` is now `venue_messages.dsl`.** It holds the messages the venue's components send one another, most
+  of which have nothing to do with which instance leads. The generated C++ header and Python module, and the admin service's
+  Java class, `VenueMessages`, are renamed with it.
+
 ### Removed
 
+- **The messages `StatusQuery` and `StatusResponse`**, which no component sent.
 - **The halt a matching engine asked for when it could not account for the orders the venue holds.** The WAL is never
   trimmed, so an engine rebuilding its book from the WAL always reaches the first command of the day, and the halt
   could never be asked for. The `HaltRequest` message, the sequencer's handling of it and the reason

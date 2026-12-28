@@ -402,7 +402,7 @@ leading first.
    and marks its region unusable, made to fail by leaving the check out. A unit test that the sequencer's list rebuilt
    from a WAL holding voids equals the list it kept while writing them. Nothing writes a void yet except the tests.
 
-   **Built.** `VoidCommands`, `VoidedCommand` and `VoidedCommands` are in `leader_follower.dsl` (156 to 158), and the list
+   **Built.** `VoidCommands`, `VoidedCommand` and `VoidedCommands` are in `venue_messages.dsl` (156 to 158), and the list
    is `fix_common::VoidedCommandList`. The sequencer keeps it as section 3.3 says: the replicated WAL shows the
    application every record as it reads the whole WAL on opening (`ReplicatedWalEventsInterface::read_at_open`), and
    the sequencer finds the voids in those records, in the records it writes as leader and in those it writes as
@@ -622,7 +622,7 @@ leading first.
    The listener for operators is `[operator]` in each sequencer's configuration: TLS, with the client's certificate
    required, and `tls_ca_path` may not be empty. `deploy.py` makes a certificate authority, the operator's certificate
    and each sequencer's listener certificate from `[operator_certificates]` in the environment file, and the release
-   ships `operator_halt.py` with `lib/python/pdu_framing.py` and `leader_follower.py`. The tool asks both sequencers,
+   ships `operator_halt.py` with `lib/python/pdu_framing.py` and `venue_messages.py`. The tool asks both sequencers,
    prints each answer, and exits 0 when the leader wrote what was asked, 1 when it declined, and 2 when no leader
    answered. The engine reports `Halted` with the new reason `DeclaredByOperator`, and `HaltLifted`, on the test event
    channel; the FIX gateway's `OrderAcceptanceChanged` has a new field, `halted`.

@@ -23,8 +23,8 @@ target_link_libraries(fix_order_gateway PRIVATE
 # fix_codec is header-only; its generated dictionary header must exist before the
 # gateway compiles. The migration onto fix_codec (inbound parse + validate) is
 # documented in docs/venue/fix_order_gateway.md.
-# leader_follower_generated: FixOrderGatewayThread.hpp includes leader_follower.hpp, which is generated.
-add_dependencies(fix_order_gateway fix_orders_generated authentication_generated fix_dictionary_generated leader_follower_generated fix_order_gateway_test_events_generated)
+# venue_messages_generated: FixOrderGatewayThread.hpp includes venue_messages.hpp, which is generated.
+add_dependencies(fix_order_gateway fix_orders_generated authentication_generated fix_dictionary_generated venue_messages_generated fix_order_gateway_test_events_generated)
 
 # Header files listed explicitly so CLion indexes them correctly.
 target_sources(fix_order_gateway PRIVATE
@@ -74,8 +74,8 @@ target_link_libraries(fix_order_gateway_tests PRIVATE
         GTest::gtest_main
 )
 
-# leader_follower_generated: GatewayRefusal.hpp, which FixRejectionsTest.cpp includes, includes leader_follower.hpp, which is generated.
-add_dependencies(fix_order_gateway_tests fix_dictionary_generated fix_orders_generated leader_follower_generated)
+# venue_messages_generated: GatewayRefusal.hpp, which FixRejectionsTest.cpp includes, includes venue_messages.hpp, which is generated.
+add_dependencies(fix_order_gateway_tests fix_dictionary_generated fix_orders_generated venue_messages_generated)
 
 discover_project_tests(fix_order_gateway_tests)
 

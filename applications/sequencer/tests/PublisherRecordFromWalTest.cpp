@@ -9,9 +9,9 @@
 
 #include "PublisherRecordFromWal.hpp"
 
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalFollowing.hpp>
+#include <venue_messages.hpp>
 
 namespace {
 

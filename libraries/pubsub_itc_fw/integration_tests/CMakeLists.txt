@@ -18,7 +18,6 @@ add_executable(pubsub_itc_fw_integration_tests
     RawBytesProtocolHandlerIntegrationTest.cpp
     MessagesWaitingIntegrationTest.cpp
     SlowReaderIntegrationTest.cpp
-    StatusQueryResponseTest.cpp
     TlsOutboundIntegrationTest.cpp
     TlsProtocolHandlerIntegrationTest.cpp
     TimerHeapUseIntegrationTest.cpp
@@ -39,7 +38,7 @@ endif()
 add_dependencies(pubsub_itc_fw_integration_tests
     pubsub_itc_fw_dsl
     fix_orders_generated
-    leader_follower_generated
+    venue_messages_generated
     pubsub_itc_fw_dsl
 )
 
@@ -60,7 +59,6 @@ discover_project_tests(pubsub_itc_fw_integration_tests PROPERTIES DEPENDS pubsub
 
 message(STATUS "  Added integration test: OutboundConnectionRetryIntegrationTest")
 message(STATUS "  Added integration test: PduBurstIntegrationTest")
-message(STATUS "  Added integration test: StatusQueryResponseTest")
 message(STATUS "  Added integration test: VariableLengthPduTest")
 message(STATUS "  Added integration test: RawBytesProtocolHandlerIntegrationTest")
 message(STATUS "  Added integration test: TlsOutboundIntegrationTest")

@@ -11,13 +11,13 @@
 #include <vector>
 
 #include <SessionIdentity.hpp>
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/SlabHandle.hpp>
+#include <venue_messages.hpp>
 
 #include "GatewayIds.hpp"
 

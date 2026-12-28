@@ -14476,35 +14476,35 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     f"their statuses are {statuses} (None is still running)")
             log("  both gateways stop for the end of day, with status 3 -- OK")
 
-            leader_follower, _ = operator_requests.load_messages(prefix)
+            venue_messages, _ = operator_requests.load_messages(prefix)
             sequencer_config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
             wal_dir = sequencer_config.parent / installed_toml_section_value(sequencer_config, "wal", "directory")
             first = next(iter(wal_entries(wal_dir)), None)
-            envelope = leader_follower.WalRecord.decode(first[2])[0] if first is not None else None
-            if envelope is None or envelope.pdu_id != leader_follower.TechnicalEvent.MESSAGE_ID:
+            envelope = venue_messages.WalRecord.decode(first[2])[0] if first is not None else None
+            if envelope is None or envelope.pdu_id != venue_messages.TechnicalEvent.MESSAGE_ID:
                 die(f"start of the trading day: the first record of {wal_dir} is {envelope}; the start of day was wanted")
-            event = leader_follower.TechnicalEvent.decode(envelope.payload)[0]
-            if event.phase != leader_follower.TradingPhase.StartOfDay or event.trading_day != TRADING_DAY or envelope.trading_date != TRADING_DAY:
+            event = venue_messages.TechnicalEvent.decode(envelope.payload)[0]
+            if event.phase != venue_messages.TradingPhase.StartOfDay or event.trading_day != TRADING_DAY or envelope.trading_date != TRADING_DAY:
                 die(f"start of the trading day: the WAL's first record is {event} dated {envelope.trading_date}; the start of trading day "
                     f"{TRADING_DAY} was wanted")
             log(f"  the WAL's first record is the start of trading day {TRADING_DAY} -- OK")
             last = None
             for last in wal_entries(wal_dir):
                 pass
-            envelope = leader_follower.WalRecord.decode(last[2])[0] if last is not None else None
-            event = (leader_follower.TechnicalEvent.decode(envelope.payload)[0]
-                     if envelope is not None and envelope.pdu_id == leader_follower.TechnicalEvent.MESSAGE_ID else None)
-            if (event is None or event.phase != leader_follower.TradingPhase.EndOfDayEnd
-                    or event.reason != leader_follower.TechnicalEventReason.EveryCopyComplete):
+            envelope = venue_messages.WalRecord.decode(last[2])[0] if last is not None else None
+            event = (venue_messages.TechnicalEvent.decode(envelope.payload)[0]
+                     if envelope is not None and envelope.pdu_id == venue_messages.TechnicalEvent.MESSAGE_ID else None)
+            if (event is None or event.phase != venue_messages.TradingPhase.EndOfDayEnd
+                    or event.reason != venue_messages.TechnicalEventReason.EveryCopyComplete):
                 die(f"the trading day: the last record of {wal_dir} is {envelope} holding {event}; the end-of-day end, written because every "
                     "copy of the WAL was complete, was wanted, with nothing after it")
             log("  the WAL's last record is the end-of-day end, written because every copy of the WAL was complete -- OK")
             close_seq_no = None
             answering_close = 0
             for record_id, _, contents in wal_entries(wal_dir):
-                record = leader_follower.WalRecord.decode(contents)[0]
-                if record.pdu_id == leader_follower.TechnicalEvent.MESSAGE_ID:
-                    if leader_follower.TechnicalEvent.decode(record.payload)[0].phase == leader_follower.TradingPhase.Closed and close_seq_no is None:
+                record = venue_messages.WalRecord.decode(contents)[0]
+                if record.pdu_id == venue_messages.TechnicalEvent.MESSAGE_ID:
+                    if venue_messages.TechnicalEvent.decode(record.payload)[0].phase == venue_messages.TradingPhase.Closed and close_seq_no is None:
                         close_seq_no = record_id
                 elif close_seq_no is not None and record.pdu_id == _EXECUTION_REPORT_PDU_ID and record.answers_seq_no == close_seq_no:
                     answering_close += 1
@@ -14518,8 +14518,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # (R-0175). topic_probe streams until stopped, so it is given a few seconds and then stopped.
             wal_technical_events = []
             for record_id, _, contents in wal_entries(wal_dir):
-                record = leader_follower.WalRecord.decode(contents)[0]
-                if record.pdu_id == leader_follower.TechnicalEvent.MESSAGE_ID:
+                record = venue_messages.WalRecord.decode(contents)[0]
+                if record.pdu_id == venue_messages.TechnicalEvent.MESSAGE_ID:
                     wal_technical_events.append(record_id)
             # Only the leading publisher answers; the other says it does not lead. Each is tried, at the port its deployed
             # configuration gives the topic.
@@ -15246,7 +15246,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             # docs/venue/start_and_end_of_day.md, section 4.2, decision 4, and BUG-0137, item 9. The leader is stopped either
             # between the end-of-day begin and the end, or between writing the end and the follower sequencer acknowledging
             # it; the day must still end, with the end in the follower's WAL, and every component must stop by itself.
-            leader_follower, _ = operator_requests.load_messages(prefix)
+            venue_messages, _ = operator_requests.load_messages(prefix)
             processes = dict(app_procs)
 
             def wal_directory_of(sequencer: str) -> Path:
@@ -15257,9 +15257,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 """The last TechnicalEvent in the sequencer's WAL, as (phase, leader epoch), or None."""
                 found = None
                 for _record_id, _wall_time, contents in wal_entries(wal_directory_of(sequencer)):
-                    record = leader_follower.WalRecord.decode(contents)[0]
-                    if record.pdu_id == leader_follower.TechnicalEvent.MESSAGE_ID:
-                        found = (leader_follower.TechnicalEvent.decode(record.payload)[0].phase, record.leader_epoch or 0)
+                    record = venue_messages.WalRecord.decode(contents)[0]
+                    if record.pdu_id == venue_messages.TechnicalEvent.MESSAGE_ID:
+                        found = (venue_messages.TechnicalEvent.decode(record.payload)[0].phase, record.leader_epoch or 0)
                 return found
 
             def wait_for(predicate, timeout: float, what: str) -> None:
@@ -15288,7 +15288,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             asked = operator_requests.enter_phases(prefix, TRADING_DAY, ("Closed", "EndOfDayBegin"), "ha_test", timeout=60.0, say=log)
             if not operator_requests.entered(prefix, asked):
                 die(f"the end of day with the leader stopped: the close and the end-of-day begin were not written: {asked.lines}")
-            wait_for(lambda: last_technical_event(follower) is not None and last_technical_event(follower)[0] == leader_follower.TradingPhase.EndOfDayBegin,
+            wait_for(lambda: last_technical_event(follower) is not None and last_technical_event(follower)[0] == venue_messages.TradingPhase.EndOfDayBegin,
                      10.0, f"{follower} holding the end-of-day begin")
             begin_epoch = last_technical_event(follower)[1]
             log(f"  {leader} wrote the end-of-day begin at epoch {begin_epoch}, and {follower} holds it -- OK")
@@ -15297,7 +15297,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 # A publisher that answers nothing keeps a copy of the WAL incomplete, so the leader cannot write the end.
                 os.kill(processes[frozen].pid, signal.SIGSTOP)
                 time.sleep(3.0)
-                if last_technical_event(leader)[0] != leader_follower.TradingPhase.EndOfDayBegin:
+                if last_technical_event(leader)[0] != venue_messages.TradingPhase.EndOfDayBegin:
                     die(f"the end of day with the leader stopped: {leader} wrote past the end-of-day begin while {frozen} could not hold it")
                 log(f"  with {frozen} stopped, {leader} waits in the end-of-day begin for every copy of the WAL -- OK")
                 processes[leader].kill()
@@ -15314,20 +15314,20 @@ def run_scenario(scenario: Scenario, args) -> bool:
                                 proc_by_name, app_procs, launch_table, bin_dir, log_dir=log_dir, var_dir=venue_state_dir(prefix))
                 processes = dict(app_procs)
                 log(f"  {follower} leads, and {leader} is started again, to rejoin as the follower")
-                wait_for(lambda: last_technical_event(follower)[0] == leader_follower.TradingPhase.EndOfDayEnd, 90.0,
+                wait_for(lambda: last_technical_event(follower)[0] == venue_messages.TradingPhase.EndOfDayEnd, 90.0,
                          f"{follower}, leading, writing the end-of-day end")
                 end_epoch = last_technical_event(follower)[1]
                 if end_epoch <= begin_epoch:
                     die(f"the end of day with the leader stopped: the end-of-day end in {follower}'s WAL is at epoch {end_epoch}, not after "
                         f"the begin's {begin_epoch}: it was not written by the new leader")
-                wait_for(lambda: last_technical_event(leader) is not None and last_technical_event(leader)[0] == leader_follower.TradingPhase.EndOfDayEnd,
+                wait_for(lambda: last_technical_event(leader) is not None and last_technical_event(leader)[0] == venue_messages.TradingPhase.EndOfDayEnd,
                          30.0, f"{leader}, now the follower, holding the end-of-day end")
                 log(f"  {follower} writes the end-of-day end itself at epoch {end_epoch}, once {leader}, rejoined as the follower, holds the "
                     f"begin, and {leader} holds the end too -- OK")
             else:
                 # A follower sequencer that answers nothing cannot acknowledge the end, so the leader must wait for it.
                 os.kill(processes[frozen].pid, signal.SIGSTOP)
-                wait_for(lambda: last_technical_event(leader)[0] == leader_follower.TradingPhase.EndOfDayEnd, 30.0,
+                wait_for(lambda: last_technical_event(leader)[0] == venue_messages.TradingPhase.EndOfDayEnd, 30.0,
                          f"{leader} writing the end-of-day end")
                 time.sleep(2.0)
                 if processes[leader].poll() is not None:
@@ -15338,7 +15338,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 processes[leader].wait(timeout=10)
                 os.kill(processes[frozen].pid, signal.SIGCONT)
                 log(f"  {leader} is killed before {follower} acknowledged the end, and {follower} is resumed")
-                wait_for(lambda: last_technical_event(follower)[0] == leader_follower.TradingPhase.EndOfDayEnd, 30.0,
+                wait_for(lambda: last_technical_event(follower)[0] == venue_messages.TradingPhase.EndOfDayEnd, 30.0,
                          f"{follower} holding the end-of-day end, which reached its connection before the leader was killed")
                 log(f"  {follower}'s WAL ends with the end-of-day end -- OK")
             others = [name for name in processes if scenario.end_of_day_leader_stops == "between_the_events" or name != leader]
@@ -15347,7 +15347,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 f"stops for the end of day, with status 3 -- OK")
 
         if scenario.assert_trading_day_by_schedule:
-            leader_follower, _ = operator_requests.load_messages(prefix)
+            venue_messages, _ = operator_requests.load_messages(prefix)
             second = 1_000_000_000
             started_at = time.time_ns()
             pre_open_at = started_at + 4 * second
@@ -15375,19 +15375,19 @@ def run_scenario(scenario: Scenario, args) -> bool:
                         return leader_name
                     time.sleep(0.5)
                 current = phase_now(listeners)[0]
-                current_name = leader_follower.TradingPhase(current).name if current is not None else "no phase: the day has not started"
+                current_name = venue_messages.TradingPhase(current).name if current is not None else "no phase: the day has not started"
                 die(f"the day's schedule: the venue did not reach phase {phase.name} within {timeout:.0f}s; it is in {current_name}")
                 return ""
 
-            leader_name = await_phase(leader_follower.TradingPhase.Open, 30.0)
+            leader_name = await_phase(venue_messages.TradingPhase.Open, 30.0)
             log(f"  the venue entered pre-open and open by itself; {leader_name} leads -- OK")
 
             refused = operator_requests.replace_schedule(prefix, TRADING_DAY, [("Open", time.time_ns() + 60 * second)], "ha_test", say=log)
-            if refused.answer is None or refused.answer.outcome != leader_follower.TradingScheduleOutcome.Refused:
+            if refused.answer is None or refused.answer.outcome != venue_messages.TradingScheduleOutcome.Refused:
                 die(f"the day's schedule: a replacement naming open, which the venue has entered, was not refused: {refused.lines}")
             close_at = time.time_ns() + 10 * second
             replaced = operator_requests.replace_schedule(prefix, TRADING_DAY, [("Closed", close_at), ("EndOfDayBegin", 0)], "ha_test", say=log)
-            if replaced.answer is None or replaced.answer.outcome != leader_follower.TradingScheduleOutcome.Written:
+            if replaced.answer is None or replaced.answer.outcome != venue_messages.TradingScheduleOutcome.Written:
                 die(f"the day's schedule: the replacement bringing the close forward was not written: {replaced.lines}")
             log("  a replacement naming a phase entered is refused, and one bringing the close forward is written -- OK")
 
@@ -15410,7 +15410,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             survivor_listener = [listener for listener in operator_requests.deployed_listeners(prefix) if listener[0] == survivor]
             # The end-of-day end does not follow here: the old leader, now the missing follower sequencer, is not restarted, so
             # the new leader waits the whole limit of time for its copy (docs/venue/start_and_end_of_day.md, section 4.2).
-            await_phase(leader_follower.TradingPhase.EndOfDayBegin, 60.0, listeners=survivor_listener)
+            await_phase(venue_messages.TradingPhase.EndOfDayBegin, 60.0, listeners=survivor_listener)
             log("  the new leader entered the close and the end of day by itself -- OK")
 
             survivor_config = prefix / "etc" / "sequencer" / f"{survivor}.toml"
@@ -15418,38 +15418,38 @@ def run_scenario(scenario: Scenario, args) -> bool:
             events = []
             schedules = []
             for record_id, _, contents in wal_entries(survivor_wal):
-                record = leader_follower.WalRecord.decode(contents)[0]
-                if record.pdu_id == leader_follower.TechnicalEvent.MESSAGE_ID:
-                    events.append((record_id, record, leader_follower.TechnicalEvent.decode(record.payload)[0]))
-                elif record.pdu_id == leader_follower.TradingSchedule.MESSAGE_ID:
-                    schedules.append((record_id, leader_follower.TradingSchedule.decode(record.payload)[0]))
-            sent_first = [(leader_follower.TradingPhase[name], earliest) for name, earliest in first_schedule]
+                record = venue_messages.WalRecord.decode(contents)[0]
+                if record.pdu_id == venue_messages.TechnicalEvent.MESSAGE_ID:
+                    events.append((record_id, record, venue_messages.TechnicalEvent.decode(record.payload)[0]))
+                elif record.pdu_id == venue_messages.TradingSchedule.MESSAGE_ID:
+                    schedules.append((record_id, venue_messages.TradingSchedule.decode(record.payload)[0]))
+            sent_first = [(venue_messages.TradingPhase[name], earliest) for name, earliest in first_schedule]
             if (len(schedules) != 2 or schedules[0][0] != 2
                     or [(entry.phase, entry.earliest_utc_ns) for entry in schedules[0][1].entries] != sent_first
                     or [(entry.phase, entry.earliest_utc_ns) for entry in schedules[1][1].entries]
-                    != [(leader_follower.TradingPhase.Closed, close_at), (leader_follower.TradingPhase.EndOfDayBegin, 0)]):
+                    != [(venue_messages.TradingPhase.Closed, close_at), (venue_messages.TradingPhase.EndOfDayBegin, 0)]):
                 die(f"the day's schedule: {survivor_wal} holds the schedules {schedules}; the first, at seq=2, and the replacement were wanted")
             phases = [event.phase for _, _, event in events]
-            wanted_phases = [leader_follower.TradingPhase.StartOfDay, leader_follower.TradingPhase.PreOpen, leader_follower.TradingPhase.Open,
-                             leader_follower.TradingPhase.Closed, leader_follower.TradingPhase.EndOfDayBegin]
+            wanted_phases = [venue_messages.TradingPhase.StartOfDay, venue_messages.TradingPhase.PreOpen, venue_messages.TradingPhase.Open,
+                             venue_messages.TradingPhase.Closed, venue_messages.TradingPhase.EndOfDayBegin]
             if phases != wanted_phases:
                 die(f"the day's schedule: {survivor_wal} holds TechnicalEvents for {[phase.name for phase in phases]}; one for each phase, in "
                     "order, was wanted")
-            if events[0][1].pdu_id != leader_follower.TechnicalEvent.MESSAGE_ID or events[0][0] != 1:
+            if events[0][1].pdu_id != venue_messages.TechnicalEvent.MESSAGE_ID or events[0][0] != 1:
                 die(f"the day's schedule: the start of day is at seq={events[0][0]}; the first record was wanted")
             if not schedules[0][0] < events[2][0] < schedules[1][0] < events[3][0]:
                 die(f"the day's schedule: the replacement at seq={schedules[1][0]} is not between open at seq={events[2][0]} and the close at "
                     f"seq={events[3][0]}")
             late_limit = 2 * second
             for (record_id, record, event), due in zip(events[1:4], (pre_open_at, open_at, close_at)):
-                if event.reason != leader_follower.TechnicalEventReason.Scheduled:
+                if event.reason != venue_messages.TechnicalEventReason.Scheduled:
                     die(f"the day's schedule: {event.phase.name} at seq={record_id} gives the reason {event.reason.name}; Scheduled was wanted")
                 late = record.wall_time_ns - due
                 if late < 0 or late > late_limit:
                     die(f"the day's schedule: {event.phase.name} at seq={record_id} was written {late / second:+.3f}s after its time; no earlier "
                         f"than its time and no more than {late_limit / second:.0f}s after it was wanted")
                 log(f"  {event.phase.name} written {late / second:.3f}s after its time, by the schedule -- OK")
-            if events[4][2].reason != leader_follower.TechnicalEventReason.Scheduled:
+            if events[4][2].reason != venue_messages.TechnicalEventReason.Scheduled:
                 die(f"the day's schedule: the end of day gives the reason {events[4][2].reason.name}; Scheduled was wanted")
             if not events[3][1].leader_epoch > events[2][1].leader_epoch:
                 die(f"the day's schedule: the close was written under leader epoch {events[3][1].leader_epoch} and open under "
@@ -15460,7 +15460,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── The listener for operators answers only a client with the operator's certificate (R-0176) ──
         if scenario.assert_operator_listener_refuses_strangers:
 
-            leader_follower, pdu_framing = operator_requests.load_messages(prefix)
+            venue_messages, pdu_framing = operator_requests.load_messages(prefix)
             listeners = operator_requests.deployed_listeners(prefix)
             if len(listeners) != 2:
                 die(f"listener for operators: {len(listeners)} sequencer listener(s) deployed in {prefix}; both sequencers' were wanted")
@@ -15494,9 +15494,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
             strangers = (("ha_test-no-certificate", no_certificate, "no certificate"),
                          ("ha_test-other-authority", other_authority, "a certificate another authority signed"))
             for name, context, what in strangers:
-                request = leader_follower.OperatorHaltRequest(halt=True, operator_name=name)
+                request = venue_messages.OperatorHaltRequest(halt=True, operator_name=name)
                 for listener in listeners:
-                    answer = operator_requests.ask(listener, context, request, leader_follower.OperatorHaltAnswer, pdu_framing, timeout=5.0)
+                    answer = operator_requests.ask(listener, context, request, venue_messages.OperatorHaltAnswer, pdu_framing, timeout=5.0)
                     if not isinstance(answer, str):
                         die(f"listener for operators: {listener[0]} answered a client presenting {what}: {answer}")
                     log(f"  {listener[0]}, client presenting {what}: {answer}")
@@ -15506,7 +15506,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             result = operator_requests.ask_for_phase(prefix, TRADING_DAY, "StartOfDay", control_name, listeners=listeners)
             for line in result.lines:
                 log(f"    {line}")
-            if result.answer is None or result.answer.outcome != leader_follower.TradingPhaseOutcome.AlreadyPast:
+            if result.answer is None or result.answer.outcome != venue_messages.TradingPhaseOutcome.AlreadyPast:
                 die("listener for operators: a request from a client with the operator's certificate was not answered by a leading sequencer "
                     "saying the venue is past the start of day")
             if result.answer.halted:
@@ -17605,7 +17605,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # ── A restarted matching engine sends almost none of the day's reports again ──
         if scenario.assert_restarted_engine_repeats_few_reports:
             log("=== A matching engine restarted after more reports than it holds sends almost none of them again ===")
-            leader_follower, _ = operator_requests.load_messages(prefix)
+            venue_messages, _ = operator_requests.load_messages(prefix)
             port = binary_gateway_listen_port(prefix)
             orders = _REPEATS_LOAD_BURSTS * _LOAD_ORDERS_PER_BURST
             log(f"  the binary load client sends {orders:,} orders on one session, then leaves")
@@ -17628,7 +17628,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             def reports_in_wal() -> tuple[int, int]:
                 total = repeats = 0
                 for _, _, contents in wal_entries(leader_wal):
-                    record = leader_follower.WalRecord.decode(contents)[0]
+                    record = venue_messages.WalRecord.decode(contents)[0]
                     if record.pdu_id == _EXECUTION_REPORT_PDU_ID:
                         total += 1
                         repeats += 1 if record.poss_resend else 0

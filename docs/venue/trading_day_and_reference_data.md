@@ -106,7 +106,7 @@ date and moves the state to `sod`. Each trading day starts with a fresh WAL, so 
 procedure that starts the run, never by changing the date inside yesterday's WAL.
 
 The WAL record for a phase change is the existing `TechnicalEvent` (PDU 153), defined in
-[`leader_follower.dsl`](../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl). It already
+[`venue_messages.dsl`](../../libraries/pubsub_itc_fw/include/pubsub_itc_fw/venue_messages.dsl). It already
 carries the resulting `TradingPhase`, the halted flag, the trading day as `YYYYMMDD`, and a reason. No second
 record for phase changes is needed. Start of day is a `TechnicalEvent` with phase `StartOfDay`; the end of
 start of day is a `TechnicalEvent` with phase `PreOpen`.

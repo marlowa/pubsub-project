@@ -115,8 +115,8 @@ def main() -> int:
         answered = operator_requests.replace_schedule(install_dir, args.trading_day, schedule, args.operator, timeout=args.timeout)
         if answered.answer is None:
             return 2
-        leader_follower, _ = operator_requests.load_messages(install_dir)
-        return 0 if answered.answer.outcome == leader_follower.TradingScheduleOutcome.Written else 1
+        venue_messages, _ = operator_requests.load_messages(install_dir)
+        return 0 if answered.answer.outcome == venue_messages.TradingScheduleOutcome.Written else 1
 
     phase_names = ("StartOfDay", "PreOpen", "Open") if args.action == "start-day" else (_PHASES[args.action],)
     result = operator_requests.enter_phases(install_dir, args.trading_day, phase_names, args.operator, timeout=args.timeout, schedule=schedule)

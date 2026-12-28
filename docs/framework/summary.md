@@ -402,7 +402,7 @@ The full reference, including the wire format and the benchmark figures, is
 
 **`char` field type** — single-byte wire format, C++ type `char`. Distinct from `i8` (maps to `int8_t`). For FIX protocol char fields. Enum underlying type `char` generates C++ `char`. Character literals (e.g. `'A'`, `'1'`) accepted in enum entry values.
 
-**`fix_orders.dsl`** — the FIX 5.0 SP2 order messages, generated into the build tree (`generated_dsl/`) from the FIX data dictionary rather than written by hand: `NewOrderSingle` (1000), `OrderCancelRequest` (1001), `ExecutionReport` (1002) and the rest. Prices and quantities are `string`; `TransactTime` is `datetime_ns`; conditionally required fields are `optional`. The hand-written message definitions are `applications/authentication.dsl`, `binary_session.dsl`, `pubsub.dsl` and `topics.dsl`, and `libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl`.
+**`fix_orders.dsl`** — the FIX 5.0 SP2 order messages, generated into the build tree (`generated_dsl/`) from the FIX data dictionary rather than written by hand: `NewOrderSingle` (1000), `OrderCancelRequest` (1001), `ExecutionReport` (1002) and the rest. Prices and quantities are `string`; `TransactTime` is `datetime_ns`; conditionally required fields are `optional`. The hand-written message definitions are `applications/authentication.dsl`, `binary_session.dsl`, `pubsub.dsl` and `topics.dsl`, and `libraries/pubsub_itc_fw/include/pubsub_itc_fw/venue_messages.dsl`.
 
 **generate_cpp_from_dsl.py** — takes the input DSL path as its one positional argument, and writes C++ to the file named by `--cpp` (with `--namespace`, and `--pdu-id-enum` for an enum of the PDU ids), Java to the file named by `--java` (with `--package`), and a topic catalogue with `--topics-registry`.
 
@@ -430,8 +430,6 @@ matching engine's announcement of its role.
 
 | Message | ID | Purpose |
 |---|---|---|
-| `StatusQuery` | 100 | Identity and epoch, sent when two instances connect |
-| `StatusResponse` | 101 | Identity, epoch and current role, in reply |
 | `RoleAnnouncement` | 117 | A matching engine tells the sequencers which role it holds and at which epoch |
 | `LeaseRequest` | 130 | Ask a voter for a lease, or renew one |
 | `LeaseGrant` | 131 | A voter grants it |

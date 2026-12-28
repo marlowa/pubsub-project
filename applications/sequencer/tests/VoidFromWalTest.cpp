@@ -11,8 +11,8 @@
 #include "VoidedCommandList.hpp"
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
+#include <venue_messages.hpp>
 
 namespace {
 

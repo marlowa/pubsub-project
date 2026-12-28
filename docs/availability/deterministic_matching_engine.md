@@ -187,7 +187,7 @@ Three kinds of command join the new order and the cancel as commands the engine 
   `scripts/operator_halt.py`, and the resume command is how that reaches the engines.
 
 The halt and the resume are one message, the technical event of [trading_phases.md](../venue/trading_phases.md)
-(decision 6): `TechnicalEvent` in `leader_follower.dsl`, carrying the phase, whether trading is halted, the trading
+(decision 6): `TechnicalEvent` in `venue_messages.dsl`, carrying the phase, whether trading is halted, the trading
 day and a reason. The engine applies it; one whose trading day is older than the trading date of the record carrying it
 is refused. The leading sequencer writes one that halts trading when no engine could be trading within the longest recovery the
 venue does by itself, when the record of command identifiers is nearly full, and when an operator asks; it writes one that lifts the halt, with reason `LiftedByOperator`, when an operator

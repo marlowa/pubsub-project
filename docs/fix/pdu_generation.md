@@ -88,7 +88,7 @@ through which gateway, when it was sequenced, and so on. None of it may be put i
 message as an invented tag, because the messages must stay a genuine FIX 5.0 SP2 subset. It
 travels instead in an envelope around the encoded FIX PDU.
 
-**The envelope is `WalRecord`** (`leader_follower.dsl`, pdu id 103). The same message serves as
+**The envelope is `WalRecord`** (`venue_messages.dsl`, pdu id 103). The same message serves as
 the envelope on the wire between components, as the record stored in the write-ahead log, and as
 the record replicated to the follower and streamed to the matching engine publisher, so the bytes
 stored are the same bytes sent. Its fields:
@@ -102,7 +102,7 @@ stored are the same bytes sent. Its fields:
 | `leader_epoch` | Which sequencer leadership sent it |
 | `report_engine_epoch`, `report_number`, `reports_forwarded_through_epoch`, `reports_forwarded_through_number` | The numbering of the matching engine's reports, which lets the sequencer tell which reports it has already forwarded |
 
-`leader_follower.dsl` defines each field and says when it is set.
+`venue_messages.dsl` defines each field and says when it is set.
 
 How each component uses it:
 

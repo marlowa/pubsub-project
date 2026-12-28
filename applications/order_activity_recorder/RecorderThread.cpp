@@ -49,11 +49,11 @@
 
 #include <LeasePairNumbers.hpp>
 #include <RecorderSubscriberId.hpp>
-#include <leader_follower.hpp>
 #include <lease_messages.hpp>
 #include <order_activity_recorder_peer.hpp>
 #include <order_activity_recorder_test_events.hpp>
 #include <order_events.hpp>
+#include <venue_messages.hpp>
 
 namespace order_activity_recorder {
 

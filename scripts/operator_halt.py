@@ -51,8 +51,8 @@ def main() -> int:
     args = parser.parse_args()
 
     return operator_requests.ask_each_sequencer(
-        args, lambda leader_follower: leader_follower.OperatorHaltRequest(halt=args.action == "halt", operator_name=args.operator),
-        "OperatorHaltAnswer", lambda leader_follower: {leader_follower.OperatorHaltOutcome.Halted, leader_follower.OperatorHaltOutcome.Lifted},
+        args, lambda venue_messages: venue_messages.OperatorHaltRequest(halt=args.action == "halt", operator_name=args.operator),
+        "OperatorHaltAnswer", lambda venue_messages: {venue_messages.OperatorHaltOutcome.Halted, venue_messages.OperatorHaltOutcome.Lifted},
         lambda name, answer: (f"{name}: {answer.outcome.name} -- {answer.explanation} "
                               f"(trading is {'halted' if answer.halted else 'not halted'})"))
 

@@ -81,7 +81,7 @@ waiting for its answer, and by the leading sequencer, which finds every earlier 
 CommandRefused message instead of writing the command. Either way the request has not reached the matching engine, and
 the answer is the same Reject. A Reject must name the refused message by its MsgSeqNum, which the sequencer has no other
 way of knowing, so the FIX gateway puts the MsgSeqNum of the member's message on the command's envelope
-(`member_msg_seq_num`, optional, in `leader_follower.dsl`), and the sequencer returns it on CommandRefused (decision 3).
+(`member_msg_seq_num`, optional, in `venue_messages.dsl`), and the sequencer returns it on CommandRefused (decision 3).
 
 Values 1, 5 and 99 are the FIX standard's. It defines none for throttling or a busy venue, and its SessionRejectReason
 accepts values from 100 agreed between the parties ("Reserved100Plus"), so the venue defines 100 and 101 and says so in

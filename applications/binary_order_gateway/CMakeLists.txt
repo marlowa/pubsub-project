@@ -20,8 +20,8 @@ target_link_libraries(binary_order_gateway PRIVATE
         tsl::robin_map
 )
 
-# leader_follower_generated: BinaryOrderGatewayThread.hpp includes leader_follower.hpp, which is generated.
-add_dependencies(binary_order_gateway fix_orders_generated binary_session_generated authentication_generated leader_follower_generated)
+# venue_messages_generated: BinaryOrderGatewayThread.hpp includes venue_messages.hpp, which is generated.
+add_dependencies(binary_order_gateway fix_orders_generated binary_session_generated authentication_generated venue_messages_generated)
 
 # Header files listed explicitly so CLion indexes them correctly.
 target_sources(binary_order_gateway PRIVATE
@@ -111,7 +111,7 @@ target_link_libraries(binary_order_gateway_tests PRIVATE
         GTest::gtest_main
 )
 
-add_dependencies(binary_order_gateway_tests fix_orders_generated binary_session_generated leader_follower_generated)
+add_dependencies(binary_order_gateway_tests fix_orders_generated binary_session_generated venue_messages_generated)
 
 discover_project_tests(binary_order_gateway_tests)
 

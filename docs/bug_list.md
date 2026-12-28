@@ -5090,7 +5090,7 @@ change:
 - `includes.txt` named versions of fmt, quill and googletest older than the build uses, and lacked cpptrace,
   tsl-robin-map, prometheus-cpp, benchmark, the generated FIX dictionary and the application directories. 246 of the 318
   files failed to compile under clang-tidy, so each was analysed only in part. It now names what `build/CMakeCache.txt`
-  records, and every file compiles. Since the build generates two headers named `leader_follower.hpp`, one for the
+  records, and every file compiles. Since the build generates two headers named `venue_messages.hpp`, one for the
   library and one for the applications, `includes.txt` can give a directory with `--only-for=<path>`, searched first and
   only for the files under that path; a comment at the top of the file explains each form a line may take.
 - A warning in a header that names the file that instantiated it stopped `sca.py` with "no match"; such a line is now kept
@@ -6447,7 +6447,7 @@ because it had not returned within its grace period, and both logged the same co
 So any report produced by applying a command without answering it, while the follower keeps its reports, takes the
 standby out of service for no reason.
 
-**The fix, agreed with Andrew on 21 November 2026.** A new field on the report envelope in `leader_follower.dsl`,
+**The fix, agreed with Andrew on 21 November 2026.** A new field on the report envelope in `venue_messages.dsl`,
 `produced_by_seq_no`, always present: the sequence number of the command being applied when the engine produced the
 report. The leading engine sets it and the sequencer writes it to the WAL with the report. The comparison keys both its
 kept reports and the leader's on it. `answers_seq_no` is unchanged. A unit test of `FollowerReportComparison` comes
@@ -10158,7 +10158,7 @@ write. Every way to make it do so changes the rules for which instance leads, wh
 | Severity | low |
 | Found | 2026-11-05 |
 | Recorded | 2026-11-05 |
-| Fixed | 2026-11-05 -- the sequencers no longer exchange `StatusQuery` and `StatusResponse`, the unread field is removed, and an engine no longer sends its `RoleAnnouncement` to its peer. The two message definitions stay in `leader_follower.dsl`, because `StatusQueryResponseTest` uses them as sample traffic |
+| Fixed | 2026-11-05 -- the sequencers no longer exchange `StatusQuery` and `StatusResponse`, the unread field is removed, and an engine no longer sends its `RoleAnnouncement` to its peer. |
 | How | Phase 11 of the recovery plan: checking every connection between the two instances of a pair |
 | Impact | None on trading. Each is code and a Quill log line that suggest a mechanism that does not exist, which misleads a reader |
 
@@ -14166,7 +14166,7 @@ Two documents still describe the mechanism that replaced:
   happens during a network partition.
 
 The messages they name -- `StatusQuery` in its old role, `Heartbeat`, `ArbitrationReport`,
-`ArbitrationDecision` -- are gone from `leader_follower.dsl`, replaced by `LeaseRequest`,
+`ArbitrationDecision` -- are gone from `venue_messages.dsl`, replaced by `LeaseRequest`,
 `LeaseGrant` and `LeaseRefusal`.
 
 **What to do.** Rewrite those parts to describe what the code does now, pointing to

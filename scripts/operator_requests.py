@@ -65,13 +65,13 @@ def deployed_listeners(install_dir: Path) -> list[tuple[str, str, int]]:
 
 
 def load_messages(install_dir: Path):
-    """The generated modules leader_follower and pdu_framing, from lib/python in the install directory."""
+    """The generated modules venue_messages and pdu_framing, from lib/python in the install directory."""
     python_dir = str(install_dir / "lib" / "python")
     if python_dir not in sys.path:
         sys.path.insert(0, python_dir)
-    import leader_follower
+    import venue_messages
     import pdu_framing
-    return leader_follower, pdu_framing
+    return venue_messages, pdu_framing
 
 
 def tls_context(install_dir: Path, certificate: Path | None = None, key: Path | None = None, ca: Path | None = None) -> ssl.SSLContext:
@@ -140,26 +140,26 @@ def add_connection_options(parser: argparse.ArgumentParser, install_default: Pat
 
 
 def ask_each_sequencer(args: argparse.Namespace, make_request, answer_type_name: str, written, describe) -> int:
-    """Sends the request @p make_request makes, from the generated module leader_follower, to each sequencer the options
+    """Sends the request @p make_request makes, from the generated module venue_messages, to each sequencer the options
     @p args name, prints each answer as @p describe puts it, and returns the tool's exit status: 0 when the leading
     sequencer answered with one of the outcomes @p written names, as written; 1 when it declined; 2 when no sequencer
     that leads answered, or none was found to ask.
 
-    @param make_request     Given leader_follower, the request to send.
-    @param answer_type_name The name of the answer's message in leader_follower.
-    @param written          Given leader_follower, the outcomes that mean the request was carried out.
+    @param make_request     Given venue_messages, the request to send.
+    @param answer_type_name The name of the answer's message in venue_messages.
+    @param written          Given venue_messages, the outcomes that mean the request was carried out.
     @param describe         Given a listener's name and its answer, the line to print.
     """
     install_dir = args.install_dir.resolve()
-    leader_follower, pdu_framing = load_messages(install_dir)
+    venue_messages, pdu_framing = load_messages(install_dir)
     context = tls_context(install_dir, args.certificate, args.key, args.ca)
     listeners = args.sequencer or deployed_listeners(install_dir)
     if not listeners:
         print(f"no sequencer to ask: none is deployed in {install_dir}, and none was named with --sequencer", file=sys.stderr)
         return 2
-    request = make_request(leader_follower)
-    answer_type = getattr(leader_follower, answer_type_name)
-    outcomes_written = written(leader_follower)
+    request = make_request(venue_messages)
+    answer_type = getattr(venue_messages, answer_type_name)
+    outcomes_written = written(venue_messages)
     status = 2
     for listener in listeners:
         answer = ask(listener, context, request, answer_type, pdu_framing, timeout=args.timeout)
@@ -181,9 +181,9 @@ class PhaseAnswer:
     lines: list[str]
 
 
-def schedule_entries(leader_follower, schedule: Schedule | None) -> list:
+def schedule_entries(venue_messages, schedule: Schedule | None) -> list:
     """schedule as the TradingScheduleEntry messages a request carries."""
-    return [leader_follower.TradingScheduleEntry(phase=leader_follower.TradingPhase[phase_name], earliest_utc_ns=earliest)
+    return [venue_messages.TradingScheduleEntry(phase=venue_messages.TradingPhase[phase_name], earliest_utc_ns=earliest)
             for phase_name, earliest in (schedule or [])]
 
 
@@ -254,22 +254,22 @@ def ask_for_phase(install_dir: Path, trading_day: int, phase_name: str, operator
     """Sends a TradingPhaseRequest for phase_name ("StartOfDay", "PreOpen", ...) on trading_day to every sequencer, and
     returns the answer of the one that leads, with a line describing each sequencer's answer. With the start of day,
     schedule is the day's schedule; with any other phase it is not sent."""
-    leader_follower, pdu_framing = load_messages(install_dir)
-    request = leader_follower.TradingPhaseRequest(trading_day=trading_day, requested_phase=leader_follower.TradingPhase[phase_name],
+    venue_messages, pdu_framing = load_messages(install_dir)
+    request = venue_messages.TradingPhaseRequest(trading_day=trading_day, requested_phase=venue_messages.TradingPhase[phase_name],
                                                   operator_name=operator,
-                                                  schedule=schedule_entries(leader_follower, schedule) if phase_name == "StartOfDay" else [])
+                                                  schedule=schedule_entries(venue_messages, schedule) if phase_name == "StartOfDay" else [])
     context = context or tls_context(install_dir)
     listeners = listeners if listeners is not None else deployed_listeners(install_dir)
     result = PhaseAnswer(answered_by=None, answer=None, lines=[])
     for listener in listeners:
-        answer = ask(listener, context, request, leader_follower.TradingPhaseAnswer, pdu_framing, timeout=timeout)
+        answer = ask(listener, context, request, venue_messages.TradingPhaseAnswer, pdu_framing, timeout=timeout)
         if isinstance(answer, str):
             result.lines.append(answer)
             continue
         state = (f"trading day {answer.trading_day}, phase {answer.phase.name}, trading {'halted' if answer.halted else 'not halted'}"
                  if answer.day_started else "no start of day")
         result.lines.append(f"{listener[0]}: {answer.outcome.name} -- {answer.explanation} ({state})")
-        if answer.outcome != leader_follower.TradingPhaseOutcome.NotLeader:
+        if answer.outcome != venue_messages.TradingPhaseOutcome.NotLeader:
             result.answered_by = listener[0]
             result.answer = answer
     return result
@@ -287,8 +287,8 @@ def enter_phases(install_dir: Path, trading_day: int, phase_names: tuple[str, ..
     refusal ends the attempt. A request sent again does no harm, so this also serves a venue restarted during the day, or
     left part of the way through by a change of leader: each phase it is in or past already is answered as such, and the
     rest are asked for."""
-    leader_follower, _ = load_messages(install_dir)
-    outcome = leader_follower.TradingPhaseOutcome
+    venue_messages, _ = load_messages(install_dir)
+    outcome = venue_messages.TradingPhaseOutcome
     done = {outcome.Written, outcome.AlreadyInPhase, outcome.AlreadyPast}
     deadline = time.monotonic() + timeout
     context = tls_context(install_dir)
@@ -319,8 +319,8 @@ def enter_phases(install_dir: Path, trading_day: int, phase_names: tuple[str, ..
 
 def entered(install_dir: Path, result: PhaseAnswer) -> bool:
     """Whether result says the venue is in or past the phase asked for."""
-    leader_follower, _ = load_messages(install_dir)
-    outcome = leader_follower.TradingPhaseOutcome
+    venue_messages, _ = load_messages(install_dir)
+    outcome = venue_messages.TradingPhaseOutcome
     return result.answer is not None and result.answer.outcome in (outcome.Written, outcome.AlreadyInPhase, outcome.AlreadyPast)
 
 
@@ -328,8 +328,8 @@ def trading_state(install_dir: Path, operator: str, *, timeout: float = 30.0, sa
     """Asks every sequencer for the trading state with a TradingStateQuery, which writes nothing, again while none leads,
     until timeout seconds have passed. Returns the answer of the sequencer that leads, whose outcome is StateOnly, or one
     with no answer when none led. Its day_started, trading_day, phase and halted fields are the venue's state."""
-    leader_follower, pdu_framing = load_messages(install_dir)
-    query = leader_follower.TradingStateQuery(operator_name=operator)
+    venue_messages, pdu_framing = load_messages(install_dir)
+    query = venue_messages.TradingStateQuery(operator_name=operator)
     context = tls_context(install_dir)
     listeners = deployed_listeners(install_dir)
     deadline = time.monotonic() + timeout
@@ -340,12 +340,12 @@ def trading_state(install_dir: Path, operator: str, *, timeout: float = 30.0, sa
     while True:
         result = PhaseAnswer(answered_by=None, answer=None, lines=[])
         for listener in listeners:
-            answer = ask(listener, context, query, leader_follower.TradingPhaseAnswer, pdu_framing, timeout=5.0)
+            answer = ask(listener, context, query, venue_messages.TradingPhaseAnswer, pdu_framing, timeout=5.0)
             if isinstance(answer, str):
                 result.lines.append(answer)
                 continue
             result.lines.append(f"{listener[0]}: {answer.outcome.name} -- {answer.explanation}")
-            if answer.outcome == leader_follower.TradingPhaseOutcome.StateOnly:
+            if answer.outcome == venue_messages.TradingPhaseOutcome.StateOnly:
                 result.answered_by = listener[0]
                 result.answer = answer
         if result.answer is not None or time.monotonic() > deadline:
@@ -379,8 +379,8 @@ def replace_schedule(install_dir: Path, trading_day: int, schedule: Schedule, op
     """Asks for the times that remain on trading_day to be replaced by schedule, which starts at the phase after the one the
     venue is in. The request is sent to every sequencer, again while none leads, until timeout seconds have passed. Returns
     the answer of the one that leads, or one with no answer when none led."""
-    leader_follower, pdu_framing = load_messages(install_dir)
-    request = leader_follower.TradingScheduleRequest(trading_day=trading_day, entries=schedule_entries(leader_follower, schedule),
+    venue_messages, pdu_framing = load_messages(install_dir)
+    request = venue_messages.TradingScheduleRequest(trading_day=trading_day, entries=schedule_entries(venue_messages, schedule),
                                                      operator_name=operator)
     context = tls_context(install_dir)
     listeners = deployed_listeners(install_dir)
@@ -392,12 +392,12 @@ def replace_schedule(install_dir: Path, trading_day: int, schedule: Schedule, op
     while True:
         result = ScheduleAnswer(answered_by=None, answer=None, lines=[])
         for listener in listeners:
-            answer = ask(listener, context, request, leader_follower.TradingScheduleAnswer, pdu_framing, timeout=5.0)
+            answer = ask(listener, context, request, venue_messages.TradingScheduleAnswer, pdu_framing, timeout=5.0)
             if isinstance(answer, str):
                 result.lines.append(answer)
                 continue
             result.lines.append(f"{listener[0]}: {answer.outcome.name} -- {answer.explanation}")
-            if answer.outcome != leader_follower.TradingScheduleOutcome.NotLeader:
+            if answer.outcome != venue_messages.TradingScheduleOutcome.NotLeader:
                 result.answered_by = listener[0]
                 result.answer = answer
         if result.answer is not None or time.monotonic() > deadline:

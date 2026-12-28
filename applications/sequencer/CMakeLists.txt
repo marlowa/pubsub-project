@@ -28,7 +28,7 @@ target_link_libraries(sequencer PRIVATE
         tsl::robin_map
 )
 
-add_dependencies(sequencer fix_orders_generated leader_follower_generated sequencer_test_events_generated topics_registry_generated)
+add_dependencies(sequencer fix_orders_generated venue_messages_generated sequencer_test_events_generated topics_registry_generated)
 
 # Header files listed explicitly so CLion indexes them correctly.
 target_sources(sequencer PRIVATE
@@ -80,7 +80,7 @@ target_link_libraries(inject_order PRIVATE
         pubsub_itc_fw
 )
 
-add_dependencies(inject_order fix_orders_generated leader_follower_generated authentication_generated)
+add_dependencies(inject_order fix_orders_generated venue_messages_generated authentication_generated)
 
 install(TARGETS inject_order
         RUNTIME DESTINATION bin
@@ -176,7 +176,7 @@ target_link_libraries(sequencer_tests PRIVATE
 # The same generated headers as the sequencer target, because the tests compile its sources. Without a dependency on a
 # generator, building only this target uses the header from before a change to its DSL file, and in a parallel build of
 # everything the order is left to chance.
-add_dependencies(sequencer_tests fix_orders_generated leader_follower_generated sequencer_test_events_generated topics_registry_generated)
+add_dependencies(sequencer_tests fix_orders_generated venue_messages_generated sequencer_test_events_generated topics_registry_generated)
 
 discover_project_tests(sequencer_tests)
 

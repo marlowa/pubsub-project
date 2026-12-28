@@ -18,12 +18,12 @@
 #include <gtest/gtest.h>
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/CommandIdentityInterface.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/ReplicatedWal.hpp>
+#include <venue_messages.hpp>
 
 #include "CommandChecks.hpp"
 #include "GatewayIds.hpp"

@@ -6,7 +6,7 @@
 
 #include <gtest/gtest.h>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 #include "TradingHaltState.hpp"
 

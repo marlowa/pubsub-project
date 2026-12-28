@@ -16,14 +16,14 @@
 #  See docs/pubsub/pubsub.md, D8.
 #
 #  The message definitions (and their pdu ids) come from fix_orders.dsl, for the
-#  orders and the execution reports, and from the framework's leader_follower.dsl,
+#  orders and the execution reports, and from the framework's venue_messages.dsl,
 #  for TechnicalEvent. Both are pulled in so that the topic members below resolve
 #  to real pdu ids. Only the registry and the catalog are generated from this
 #  file, so including both defines no message twice in any program.
 # -----------------------------------------------------------------------------
 
 include "fix_orders.dsl"
-include "leader_follower.dsl"
+include "venue_messages.dsl"
 
 # The "orders" topic: buy-side order flow (NewOrderSingle + OrderCancelRequest).
 topic orders {

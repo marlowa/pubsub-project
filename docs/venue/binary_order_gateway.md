@@ -242,7 +242,7 @@ The state uses the numbers FIX gives in TradSesStatus (340): pre-open (4) and op
 or halted (1) while trading is halted; closed (3) for the start of day, the close, the end of day, and the
 time before the trading day starts. The FIX gateway works out its 35=h with the same function
 (`fix_common/TradingSession.hpp`), so the two gateways report every moment alike. The phase is also given
-as a number, as `TradingPhase` numbers it in `leader_follower.dsl`, and the text is the one the FIX
+as a number, as `TradingPhase` numbers it in `venue_messages.dsl`, and the text is the one the FIX
 gateway gives in Text (58), such as "trading day 20261116: open". The design is
 [trading_day_plan.md](trading_day_plan.md), section 4.2.
 

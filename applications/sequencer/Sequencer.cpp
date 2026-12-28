@@ -46,7 +46,7 @@
 #include <pubsub_itc_fw/WalFollowing.hpp>
 #include <pubsub_itc_fw/WalReadingThread.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 #include <replication_messages.hpp>
 
@@ -93,7 +93,7 @@ Sequencer::Sequencer(SequencerConfiguration config, std::unique_ptr<pubsub_itc_f
                                         pubsub_itc_fw::ThreadID{1}, pubsub_itc_fw::ProtocolType{pubsub_itc_fw::ProtocolType::FrameworkPdu}, 0,
                                         pubsub_itc_fw::IdleTimeoutFlag{pubsub_itc_fw::IdleTimeoutFlag::BypassIdleTimeout});
 
-    // Inbound PDU listener for peer-to-peer leader-follower protocol PDUs.
+    // Inbound PDU listener for the messages of the other sequencer of the pair.
     // Exempt from idle timeout: the peer connection is long-lived; heartbeats are
     // application-level and do not produce TCP data on every interval.
     //

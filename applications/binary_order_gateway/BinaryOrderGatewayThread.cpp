@@ -28,7 +28,6 @@
 #include <authentication.hpp>
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
@@ -47,6 +46,7 @@
 #include <pubsub_itc_fw/TimerType.hpp>
 #include <scram_crypto/ScramCrypto.hpp>
 #include <test_events.hpp>
+#include <venue_messages.hpp>
 
 #include "BinaryCommandChecks.hpp"
 #include "BinaryOrderGatewayConfiguration.hpp"

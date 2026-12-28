@@ -28,7 +28,7 @@
 #include <SessionLayerOwnerInterface.hpp>
 #include <SessionLayerSettings.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace fix_order_gateway {
 

@@ -214,7 +214,7 @@ struct SequencerConfiguration {
      */
     bool ha_enabled{false};
 
-    // Peer -- sequencer-to-sequencer leader-follower protocol (slice 6)
+    // Peer -- the other sequencer of the pair
     //
     // Each sequencer binds a dedicated listener for peer PDUs and connects
     // outbound to the other sequencer's peer listener. Primary listens on

@@ -46,7 +46,7 @@
 // authentication.hpp first: it is the generated header that defines BytesView, which the others use.
 #include <authentication.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 #include "GatewayIds.hpp"
 

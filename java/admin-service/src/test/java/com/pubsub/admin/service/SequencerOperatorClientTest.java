@@ -4,7 +4,7 @@
 package com.pubsub.admin.service;
 
 import com.pubsub.admin.protocol.Authentication;
-import com.pubsub.admin.protocol.LeaderFollower;
+import com.pubsub.admin.protocol.VenueMessages;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -53,7 +53,7 @@ class SequencerOperatorClientTest {
         return server;
     }
 
-    private Future<LeaderFollower.FirmShareChangeRequest> answerOnce(SSLServerSocket server, LeaderFollower.FirmShareChangeOutcome outcome) {
+    private Future<VenueMessages.FirmShareChangeRequest> answerOnce(SSLServerSocket server, VenueMessages.FirmShareChangeOutcome outcome) {
         return listenerThread.submit(() -> {
             try (SSLSocket connection = (SSLSocket) server.accept()) {
                 DataInputStream in = new DataInputStream(connection.getInputStream());
@@ -62,16 +62,16 @@ class SequencerOperatorClientTest {
                 int[] decoded = Authentication.readHeader(ByteBuffer.wrap(header));
                 byte[] body = new byte[decoded[1]];
                 in.readFully(body);
-                assertEquals(LeaderFollower.FirmShareChangeRequest.PDU_ID, decoded[0]);
-                LeaderFollower.FirmShareChangeRequest request = LeaderFollower.FirmShareChangeRequest.decode(ByteBuffer.wrap(body));
-                LeaderFollower.FirmShareChangeAnswer answer = new LeaderFollower.FirmShareChangeAnswer();
+                assertEquals(VenueMessages.FirmShareChangeRequest.PDU_ID, decoded[0]);
+                VenueMessages.FirmShareChangeRequest request = VenueMessages.FirmShareChangeRequest.decode(ByteBuffer.wrap(body));
+                VenueMessages.FirmShareChangeAnswer answer = new VenueMessages.FirmShareChangeAnswer();
                 answer.outcome = outcome;
                 answer.record_seq_no = 42;
                 answer.explanation = "as the stand-in answers";
-                ByteBuffer payload = ByteBuffer.allocate(LeaderFollower.FirmShareChangeAnswer.encodedSize(answer));
-                LeaderFollower.FirmShareChangeAnswer.encode(answer, payload);
+                ByteBuffer payload = ByteBuffer.allocate(VenueMessages.FirmShareChangeAnswer.encodedSize(answer));
+                VenueMessages.FirmShareChangeAnswer.encode(answer, payload);
                 ByteBuffer answerHeader = ByteBuffer.allocate(Authentication.PDU_HEADER_SIZE);
-                Authentication.writeHeader(answerHeader, LeaderFollower.FirmShareChangeAnswer.PDU_ID, payload.capacity());
+                Authentication.writeHeader(answerHeader, VenueMessages.FirmShareChangeAnswer.PDU_ID, payload.capacity());
                 OutputStream out = connection.getOutputStream();
                 out.write(answerHeader.array());
                 out.write(payload.array());
@@ -89,9 +89,9 @@ class SequencerOperatorClientTest {
     @Test
     void theRequestReachesTheSequencerAndItsAnswerIsReported() throws Exception {
         try (SSLServerSocket server = listener("listener.crt", "listener.key")) {
-            Future<LeaderFollower.FirmShareChangeRequest> read = answerOnce(server, LeaderFollower.FirmShareChangeOutcome.Changed);
+            Future<VenueMessages.FirmShareChangeRequest> read = answerOnce(server, VenueMessages.FirmShareChangeOutcome.Changed);
             SequencerOperatorClient.Result result = client(server.getLocalPort()).changeFirmShare(20_261_129, "CAM", 2_000_000L, "a load test", "alice");
-            LeaderFollower.FirmShareChangeRequest request = read.get(10, TimeUnit.SECONDS);
+            VenueMessages.FirmShareChangeRequest request = read.get(10, TimeUnit.SECONDS);
             assertEquals(20_261_129, request.trading_day);
             assertEquals("CAM", request.firm_id);
             assertEquals(2_000_000L, request.new_share);
@@ -105,7 +105,7 @@ class SequencerOperatorClientTest {
     @Test
     void aRefusalIsReportedAsNotChanged() throws Exception {
         try (SSLServerSocket server = listener("listener.crt", "listener.key")) {
-            answerOnce(server, LeaderFollower.FirmShareChangeOutcome.SharesWouldNotFit);
+            answerOnce(server, VenueMessages.FirmShareChangeOutcome.SharesWouldNotFit);
             SequencerOperatorClient.Result result = client(server.getLocalPort()).changeFirmShare(20_261_129, "CAM", 99_000_000L, "too much", "alice");
             assertFalse(result.changed());
             assertTrue(result.explanation().contains("SharesWouldNotFit"), result.explanation());
@@ -115,7 +115,7 @@ class SequencerOperatorClientTest {
     @Test
     void aListenerTheAuthorityDidNotSignIsNotTrusted() throws Exception {
         try (SSLServerSocket server = listener("impostor.crt", "impostor.key")) {
-            answerOnce(server, LeaderFollower.FirmShareChangeOutcome.Changed);
+            answerOnce(server, VenueMessages.FirmShareChangeOutcome.Changed);
             SequencerOperatorClient.Result result = client(server.getLocalPort()).changeFirmShare(20_261_129, "CAM", 2_000_000L, "a load test", "alice");
             assertFalse(result.changed(), "a listener whose certificate the operator's authority did not sign must not be believed");
             assertTrue(result.explanation().contains("could not be asked"), result.explanation());

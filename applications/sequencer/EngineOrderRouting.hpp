@@ -10,7 +10,7 @@
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace sequencer {
 

@@ -54,9 +54,9 @@ def main() -> int:
     args = parser.parse_args()
 
     return operator_requests.ask_each_sequencer(
-        args, lambda leader_follower: leader_follower.FirmShareChangeRequest(trading_day=args.trading_day, firm_id=args.firm, new_share=args.share,
+        args, lambda venue_messages: venue_messages.FirmShareChangeRequest(trading_day=args.trading_day, firm_id=args.firm, new_share=args.share,
                                                                             reason=args.reason, operator_name=args.operator),
-        "FirmShareChangeAnswer", lambda leader_follower: {leader_follower.FirmShareChangeOutcome.Changed},
+        "FirmShareChangeAnswer", lambda venue_messages: {venue_messages.FirmShareChangeOutcome.Changed},
         lambda name, answer: f"{name}: {answer.outcome.name} -- {answer.explanation}")
 
 

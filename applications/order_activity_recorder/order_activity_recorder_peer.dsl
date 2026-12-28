@@ -8,7 +8,7 @@
 #  each other, apart from the lease messages by which they decide which
 #  of them leads. The lease messages are the library's, and are the
 #  same for every pair of the venue's components
-#  (pubsub_itc_fw/leader_follower.dsl). These concern the recorder
+#  (pubsub_itc_fw/venue_messages.dsl). These concern the recorder
 #  alone, and travel on the same connection as its lease messages.
 #
 #  The design is docs/pubsub/oar_external_stream.md, section 12.

@@ -5,7 +5,7 @@ package com.pubsub.admin.service;
 
 import com.pubsub.admin.model.VenuePhase;
 import com.pubsub.admin.protocol.Authentication;
-import com.pubsub.admin.protocol.LeaderFollower;
+import com.pubsub.admin.protocol.VenueMessages;
 import com.pubsub.admin.protocol.Topics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -45,16 +45,16 @@ class TechnicalEventsSubscriberTest {
     }
 
     /** A record of the topic: the TechnicalEvent entering {@code phase} on {@code tradingDay}, at {@code seqNo}. */
-    private static Topics.TopicRecord technicalEvent(long seqNo, LeaderFollower.TradingPhase phase, int tradingDay) {
-        LeaderFollower.TechnicalEvent event = new LeaderFollower.TechnicalEvent();
+    private static Topics.TopicRecord technicalEvent(long seqNo, VenueMessages.TradingPhase phase, int tradingDay) {
+        VenueMessages.TechnicalEvent event = new VenueMessages.TechnicalEvent();
         event.phase = phase;
         event.trading_day = tradingDay;
-        event.reason = LeaderFollower.TechnicalEventReason.Scheduled;
-        ByteBuffer bytes = ByteBuffer.allocate(LeaderFollower.TechnicalEvent.encodedSize(event));
-        LeaderFollower.TechnicalEvent.encode(event, bytes);
+        event.reason = VenueMessages.TechnicalEventReason.Scheduled;
+        ByteBuffer bytes = ByteBuffer.allocate(VenueMessages.TechnicalEvent.encodedSize(event));
+        VenueMessages.TechnicalEvent.encode(event, bytes);
         Topics.TopicRecord record = new Topics.TopicRecord();
         record.seq_no = seqNo;
-        record.pdu_id = (short) LeaderFollower.TechnicalEvent.PDU_ID;
+        record.pdu_id = (short) VenueMessages.TechnicalEvent.PDU_ID;
         record.payload = bytes.array();
         return record;
     }
@@ -163,8 +163,8 @@ class TechnicalEventsSubscriberTest {
 
     @Test
     void theEndOfDayEndOfItsOwnDayIsReported() throws Exception {
-        FakePublisher leader = publisher(true, List.of(technicalEvent(1, LeaderFollower.TradingPhase.StartOfDay, DAY),
-                technicalEvent(2, LeaderFollower.TradingPhase.EndOfDayEnd, DAY)));
+        FakePublisher leader = publisher(true, List.of(technicalEvent(1, VenueMessages.TradingPhase.StartOfDay, DAY),
+                technicalEvent(2, VenueMessages.TradingPhase.EndOfDayEnd, DAY)));
         CompletableFuture<Long> ended = new CompletableFuture<>();
         subscriber = new TechnicalEventsSubscriber(List.of(leader.endpoint()), DAY, "admin_service", Duration.ofMillis(50),
                 (day, seqNo) -> ended.complete(seqNo));
@@ -179,7 +179,7 @@ class TechnicalEventsSubscriberTest {
     /** A service started for one day stops only for that day's end; the page is acknowledged as applied. */
     @Test
     void theEndOfAnotherDayIsPassedOver() throws Exception {
-        FakePublisher leader = publisher(true, List.of(technicalEvent(1, LeaderFollower.TradingPhase.EndOfDayEnd, DAY - 1)));
+        FakePublisher leader = publisher(true, List.of(technicalEvent(1, VenueMessages.TradingPhase.EndOfDayEnd, DAY - 1)));
         CompletableFuture<Long> ended = new CompletableFuture<>();
         subscriber = new TechnicalEventsSubscriber(List.of(leader.endpoint()), DAY, "admin_service", Duration.ofMillis(50),
                 (day, seqNo) -> ended.complete(seqNo));
@@ -196,7 +196,7 @@ class TechnicalEventsSubscriberTest {
     @Test
     void theSubscriberIsServedByWhicheverPublisherLeads() throws Exception {
         FakePublisher follower = publisher(false, List.of());
-        FakePublisher leader = publisher(true, List.of(technicalEvent(5, LeaderFollower.TradingPhase.EndOfDayEnd, DAY)));
+        FakePublisher leader = publisher(true, List.of(technicalEvent(5, VenueMessages.TradingPhase.EndOfDayEnd, DAY)));
         CompletableFuture<Long> ended = new CompletableFuture<>();
         subscriber = new TechnicalEventsSubscriber(List.of(follower.endpoint(), leader.endpoint()), DAY, "admin_service",
                 Duration.ofMillis(50), (day, seqNo) -> ended.complete(seqNo));
@@ -211,7 +211,7 @@ class TechnicalEventsSubscriberTest {
     /** A subscriber waiting on a publisher that did not lead is served on that connection when it comes to lead. */
     @Test
     void aPublisherThatComesToLeadServesTheSubscriberWaitingOnIt() throws Exception {
-        FakePublisher comesToLead = publisher(false, List.of(technicalEvent(3, LeaderFollower.TradingPhase.EndOfDayEnd, DAY)), 300);
+        FakePublisher comesToLead = publisher(false, List.of(technicalEvent(3, VenueMessages.TradingPhase.EndOfDayEnd, DAY)), 300);
         CompletableFuture<Long> ended = new CompletableFuture<>();
         subscriber = new TechnicalEventsSubscriber(List.of(comesToLead.endpoint()), DAY, "admin_service", Duration.ofMillis(50),
                 (day, seqNo) -> ended.complete(seqNo));
@@ -230,8 +230,8 @@ class TechnicalEventsSubscriberTest {
     /** Every technical event's day and phase is recorded for the desktop, not only the end of the day (BUG-0266). */
     @Test
     void everyPhaseIsRecordedForTheDesktop() throws Exception {
-        FakePublisher leader = publisher(true, List.of(technicalEvent(1, LeaderFollower.TradingPhase.StartOfDay, DAY),
-                technicalEvent(2, LeaderFollower.TradingPhase.PreOpen, DAY), technicalEvent(3, LeaderFollower.TradingPhase.Open, DAY)));
+        FakePublisher leader = publisher(true, List.of(technicalEvent(1, VenueMessages.TradingPhase.StartOfDay, DAY),
+                technicalEvent(2, VenueMessages.TradingPhase.PreOpen, DAY), technicalEvent(3, VenueMessages.TradingPhase.Open, DAY)));
         VenuePhase venuePhase = new VenuePhase();
         assertEquals("Trading phase not yet known", venuePhase.describe());
         subscriber = new TechnicalEventsSubscriber(List.of(leader.endpoint()), DAY, "admin_service", Duration.ofMillis(50), (day, seqNo) -> { },

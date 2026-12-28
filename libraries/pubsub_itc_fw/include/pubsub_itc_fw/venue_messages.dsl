@@ -1,6 +1,13 @@
 # ============================================================
-#  Leader-Follower Protocol — PDU Definitions
+#  The messages the venue's components send one another
 # ============================================================
+#
+#  The envelope of a WAL record; the messages between the gateways, the
+#  sequencers and the matching engines about members' sessions, orders
+#  and reports; and an operator's requests and the answers to them. The
+#  messages by which an instance comes to lead its pair are in
+#  lease_messages.dsl, and the members' own orders and reports are in
+#  fix_orders.dsl.
 #
 #  WHICH INSTANCE LEADS
 #  ---------------------
@@ -88,40 +95,6 @@ enum ComponentGroup : i32 {
     arbiter                   = 4    # the two arbiters, deciding which of them is active
     order_activity_recorder   = 5
 }
-
-# ------------------------------------------------------------
-#  100 — StatusQuery
-#  Sent sequencer to sequencer immediately after TCP connect.
-#  Purpose:
-#    - Announce identity
-#    - Announce current epoch
-#    - Trigger peer to reply with StatusResponse
-#  It plays no part in deciding which instance leads, which is
-#  settled by leases.
-# ------------------------------------------------------------
-message StatusQuery (id=100, version=1)
-    i64 instance_id        # unique per node, configured
-    i32 epoch              # node's current generation number
-end
-
-# ------------------------------------------------------------
-#  101 — StatusResponse
-#  Reply to StatusQuery.
-#  Purpose:
-#    - Confirm identity of responder
-#    - Communicate responder's epoch and current role, for the log
-#    - Tell a restarting sequencer how far the sequence has reached,
-#      so that it does not stamp numbers already used
-#  Notes:
-#    - No sequence number needed because request/response is synchronous
-# ------------------------------------------------------------
-message StatusResponse (id=101, version=1)
-    i64 self_instance_id       # identity of responder
-    i64 peer_instance_id       # identity responder believes it is talking to
-    i32 epoch                  # responder's current epoch
-    Role current_role          # responder's current role; unknown if not yet elected
-    i64 next_sequence_number   # responder's current next_sequence_number_; restarting follower uses this to sync its counter after WAL recovery
-end
 
 # ------------------------------------------------------------
 #  103 — WalRecord

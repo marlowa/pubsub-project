@@ -13,13 +13,13 @@
 
 #include <fmt/format.h>
 
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/RequiredValue.hpp>
+#include <venue_messages.hpp>
 
 namespace sequencer {
 

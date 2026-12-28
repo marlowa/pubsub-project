@@ -48,7 +48,7 @@ matching engine publisher and the arbiter each own a `PairLeaseAgent`. The arbit
 component pairs (`ComponentLeaseVoters`) and the witness use `LeaseVoter` directly.
 
 The messages, `LeaseRequest` (130), `LeaseGrant` (131) and `LeaseRefusal` (132), with the enumeration
-`LeaseRefusalReason`, are defined in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl`.
+`LeaseRefusalReason`, are defined in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/venue_messages.dsl`.
 That file is in the library's directory, but it is generated into the namespace `pubsub_itc_fw_app` and
 also holds messages that belong to the venue alone, such as `WalRecord`, `SessionBound` and
 `OrderAcceptance`. Each lease message names its pair with the enumeration `ComponentGroup`, whose values
@@ -62,7 +62,7 @@ They stay header-only, as they are now. Code that includes them changes from, fo
 `#include <LeaseHolder.hpp>` to `#include <pubsub_itc_fw/LeaseHolder.hpp>`.
 
 **Where the messages go.** `LeaseRequest`, `LeaseGrant`, `LeaseRefusal` and `LeaseRefusalReason` move
-out of `leader_follower.dsl` into a new file of the library's own, `lease_messages.dsl`. The library
+out of `venue_messages.dsl` into a new file of the library's own, `lease_messages.dsl`. The library
 generates every message definition file in its directory into its own namespace, so this one becomes
 `lease_messages.hpp` in the namespace `pubsub_itc_fw`. Their message numbers stay 130, 131 and 132, so nothing on the wire changes.
 The code generator wraps the helper functions it writes into every header in a guard, so that two
@@ -71,7 +71,7 @@ helpers are defined inside the namespace and each namespace needs its own copy.
 
 **How a message names its pair.** The library cannot name the venue's components, so in the library's
 messages the pair is a plain number, `i32 pair_id`, in place of `ComponentGroup group`. `ComponentGroup`
-stays in `leader_follower.dsl` for the venue's own use, and the venue converts between the two where it
+stays in `venue_messages.dsl` for the venue's own use, and the venue converts between the two where it
 sends and receives lease messages, with `pair_id_of` and `group_of` in
 `applications/fix_common/LeasePairNumbers.hpp`. The values stay the same (sequencer 1, matching engine 2, matching
 engine publisher 3, arbiter 4), and an enumeration in the message definitions is already sent as a
@@ -93,7 +93,7 @@ its `[lease]` section, and its promise and epoch files are where they are now.
 **The documents that name the old places** are corrected in the same change:
 [majority_leases.md](majority_leases.md), [a_follower_behind_does_not_lead.md](a_follower_behind_does_not_lead.md),
 [design_principles.md](../design_principles.md), [ha_library_boundary.md](ha_library_boundary.md) and
-the comments at the top of `leader_follower.dsl`. The entries for `BackgroundPromiseRecorder` in
+the comments at the top of `venue_messages.dsl`. The entries for `BackgroundPromiseRecorder` in
 `_PERMITTED_LOCKS` in `scripts/check_standards.py` follow the file to its new path.
 
 **How step 1 is known to be right.**
@@ -137,7 +137,7 @@ nothing but vote. Two things in them name the venue:
   and the matching engine publisher (`is_component_group` in `ArbiterThread.cpp`), and the pair the
   witness votes in, written in as the arbiter pair;
 - the names of the pairs and of the arbiter's role printed in the Quill log, which come from the
-  venue's enumerations `ComponentGroup` and `Role` in `leader_follower.dsl`. Several of these log lines
+  venue's enumerations `ComponentGroup` and `Role` in `venue_messages.dsl`. Several of these log lines
   are matched by `ha_test.py`.
 
 So step 2 is mostly a move, like step 1. The one real change is that the pairs are configured.

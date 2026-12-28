@@ -11,11 +11,11 @@
 
 #include <gtest/gtest.h>
 
-#include <leader_follower.hpp>
 #include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <venue_messages.hpp>
 
 #include "EngineReportSending.hpp"
 #include "GatewayIds.hpp"

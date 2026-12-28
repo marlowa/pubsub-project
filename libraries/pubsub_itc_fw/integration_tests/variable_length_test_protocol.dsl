@@ -13,7 +13,7 @@
 #                                variable-length elements)
 #
 #  These are the three cases that require arena allocation
-#  during decode, unlike the fixed-size leader-follower PDUs.
+#  during decode, unlike a message whose fields are all of fixed size.
 #
 # ------------------------------------------------------------
 

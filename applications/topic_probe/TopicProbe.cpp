@@ -47,8 +47,8 @@ TopicNotLeader; point the probe at the leader instance's port instead.
 #include <argparse/argparse.hpp>
 
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
 #include <topics_registry.hpp>
+#include <venue_messages.hpp>
 
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>

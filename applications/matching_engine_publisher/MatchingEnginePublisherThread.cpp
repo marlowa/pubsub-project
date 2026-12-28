@@ -17,7 +17,6 @@
 
 #include <fmt/format.h>
 
-#include <leader_follower.hpp>
 #include <pubsub_itc_fw/AllocatorConfiguration.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
@@ -46,6 +45,7 @@
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 #include <replication_messages.hpp>
+#include <venue_messages.hpp>
 
 #include <LeasePairNumbers.hpp>
 #include <PublishedRecordFromEnvelope.hpp>

@@ -46,7 +46,8 @@
 #
 #  ID range:
 #    700-709 reserved for the binary session protocol (700 Logon, 701 LogonAck,
-#    702 RequestRefused, 703 TradingSessionStatus, 704 TradingSessionStatusRequest). 100-401 leader/follower, 500-519 authentication
+#    702 RequestRefused, 703 TradingSessionStatus, 704 TradingSessionStatusRequest). 100-401 the messages between
+#    components (venue_messages.dsl, lease_messages.dsl), 500-519 authentication
 #    service and its admin channel, 600-619 matching engine replication, 1000+
 #    the DD-derived order messages.
 # -----------------------------------------------------------------------------
@@ -186,7 +187,7 @@ message TradingSessionStatus (id=703, version=1)
     TradingSessionState state
     bool   day_started               # whether the trading day has started; when false, trading_day and phase say nothing
     i32    trading_day               # YYYYMMDD
-    i32    phase                     # the venue's phase, numbered as TradingPhase in leader_follower.dsl: 1 start of day, 2 pre-open, 3 open, 4 closed, 5 end of day
+    i32    phase                     # the venue's phase, numbered as TradingPhase in venue_messages.dsl: 1 start of day, 2 pre-open, 3 open, 4 closed, 5 end of day
     bool   halted                    # whether trading is halted
     bool   unsolicited               # true when sent because something changed or the member logged on; false in answer to a request
     string text                      # what the venue is doing, in words, as the FIX gateway gives it in Text (58)

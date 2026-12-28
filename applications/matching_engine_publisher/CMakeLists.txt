@@ -15,7 +15,7 @@ target_link_libraries(matching_engine_publisher PRIVATE
 )
 
 add_dependencies(matching_engine_publisher
-        leader_follower_generated
+        venue_messages_generated
         matching_engine_publisher_test_events_generated
         pubsub_itc_fw_dsl
         topics_registry_generated

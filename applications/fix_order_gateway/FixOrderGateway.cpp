@@ -33,7 +33,7 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/TlsListenerConfiguration.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace fix_order_gateway {
 

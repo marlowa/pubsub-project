@@ -26,7 +26,7 @@ target_link_libraries(matching_engine PRIVATE
         OpenSSL::Crypto
 )
 
-add_dependencies(matching_engine fix_orders_generated matching_engine_replication_generated matching_engine_test_events_generated leader_follower_generated)
+add_dependencies(matching_engine fix_orders_generated matching_engine_replication_generated matching_engine_test_events_generated venue_messages_generated)
 
 # Header files listed explicitly so CLion indexes them correctly.
 target_sources(matching_engine PRIVATE
@@ -81,7 +81,7 @@ target_link_libraries(wal_replay_check PRIVATE
         OpenSSL::Crypto
 )
 
-add_dependencies(wal_replay_check fix_orders_generated leader_follower_generated matching_engine_test_events_generated)
+add_dependencies(wal_replay_check fix_orders_generated venue_messages_generated matching_engine_test_events_generated)
 
 install(TARGETS wal_replay_check
         RUNTIME DESTINATION bin
@@ -168,7 +168,7 @@ target_link_libraries(matching_engine_tests PRIVATE
 # on a generator, building only this target uses the header from before a change to its DSL file, and in a parallel
 # build of everything the order is left to chance.
 add_dependencies(matching_engine_tests fix_orders_generated matching_engine_replication_generated matching_engine_test_events_generated
-                 leader_follower_generated)
+                 venue_messages_generated)
 
 discover_project_tests(matching_engine_tests)
 

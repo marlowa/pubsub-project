@@ -45,7 +45,7 @@
 
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace binary_order_gateway::tests {
 

@@ -12,7 +12,7 @@
 #include <pubsub_itc_fw/TopicPublisher.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace fix_common {
 

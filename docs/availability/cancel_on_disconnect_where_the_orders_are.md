@@ -124,7 +124,7 @@ also replaces the burst of per-order cancels a large session produces today.
 
 ## 8. Where it is built
 
-- **Messages** (`leader_follower.dsl`): the instruction on `SessionBound` and `SessionBoundAck`, and the binding gateway's
+- **Messages** (`venue_messages.dsl`): the instruction on `SessionBound` and `SessionBoundAck`, and the binding gateway's
   defaults on `SessionBound`; `logged_out` on `SessionUnbound`; the records `SessionEnded` and `SessionEndWithdrawn`; the
   command `CancelSessionOrders`.
 - **Sequencer**: `MemberSessions` keeps each session's instruction and the binding gateway's default

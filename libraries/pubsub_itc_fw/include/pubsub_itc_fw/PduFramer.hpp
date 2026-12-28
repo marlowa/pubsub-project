@@ -74,7 +74,7 @@ class PduFramer {
     /**
      * @brief Maximum payload size supported by the built mode (send()).
      *
-     * Sized to cover all leader-follower protocol PDUs. Variable-length PDUs
+     * Large enough for the messages between components whose fields are all of fixed size. Variable-length PDUs
      * that exceed this limit must use send_prebuilt() instead.
      */
     static constexpr size_t max_payload_size = 256;
@@ -111,7 +111,7 @@ class PduFramer {
      * @param[in] version  Message version.
      * @param[in] seq_no   Sequencer-assigned sequence number to stamp into the
      *                     PduHeader. Pass 0 for PDUs not yet stamped by the
-     *                     sequencer (e.g. leader-follower protocol PDUs).
+     *                     sequencer (e.g. a request to lead).
      * @param[in] payload  Pointer to encoded payload bytes. Must not be nullptr.
      * @param[in] size     Payload size in bytes. Must be > 0 and <= max_payload_size.
      * @return { success, error_string }.

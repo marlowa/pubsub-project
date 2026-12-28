@@ -10,7 +10,7 @@ and can be handed directly to deploy.py:
   bin/            application binaries (derived from the env TOML;
                   test/bench binaries are excluded)
   lib/            libpubsub_itc_fw.so; admin-service.jar if present;
-                  python/ with pdu_framing.py and leader_follower.py, which
+                  python/ with pdu_framing.py and venue_messages.py, which
                   operator_halt.py and trading_phase.py need
   etc/            component config templates
                   (credentials.toml, *.crt, *.key excluded — generated at
@@ -192,7 +192,7 @@ def stage_lib(install_dir: Path, stage: Path, jar_paths: set[str]) -> None:
     stage_python_dir.mkdir()
     # CMake installs them into lib/python beside the shared library, which is lib64 on Rocky and Red Hat 8, so they are
     # found where the library was found. The release always calls the directory lib, whatever the staging tree called it.
-    for module_name in ("pdu_framing.py", "leader_follower.py"):
+    for module_name in ("pdu_framing.py", "venue_messages.py"):
         source = so_lib_dir(install_dir) / "python" / module_name
         if not source.is_file():
             sys.exit(f"error: generated Python module not found: {source}")

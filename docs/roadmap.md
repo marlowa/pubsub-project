@@ -60,7 +60,7 @@ framework question gets answered, and the answer is not specific to FIX.
 **The extension point already exists, and is the most useful fact for whoever picks this up.**
 The session's sequence state does not live in the gateway: the sequencer holds it and hands it
 to whichever gateway binds the session, over `SessionUnbound` (121), `SessionBoundAck` (122)
-and `SessionSequenceUpdate` (126) in `leader_follower.dsl`. That is how the outbound number
+and `SessionSequenceUpdate` (126) in `venue_messages.dsl`. That is how the outbound number
 already survives a promotion, and it is the mechanism an inbound number would use unchanged.
 
 The DSL says so itself, at the `outbound_seq_num` field of `SessionUnbound`:

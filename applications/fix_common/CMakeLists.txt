@@ -31,8 +31,8 @@ target_include_directories(fix_common_tests PRIVATE
         ${FIX_DSL_INCLUDE_DIR}
 )
 
-# VoidedCommandList.hpp uses the application's copy of the messages in leader_follower.dsl.
-add_dependencies(fix_common_tests leader_follower_generated fix_orders_generated)
+# VoidedCommandList.hpp uses the application's copy of the messages in venue_messages.dsl.
+add_dependencies(fix_common_tests venue_messages_generated fix_orders_generated)
 
 target_link_libraries(fix_common_tests PRIVATE
         pubsub_itc_fw

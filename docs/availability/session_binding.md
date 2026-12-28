@@ -63,7 +63,7 @@ So building the first does not solve the second.
 
 ## The messages
 
-Nine PDUs, defined in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/leader_follower.dsl`. The binary
+Nine PDUs, defined in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/venue_messages.dsl`. The binary
 gateway sends only `SessionBound`, `SessionUnbound` and `SessionsAnnounced`; the others serve the FIX
 gateway's numbering and resend.
 

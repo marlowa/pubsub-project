@@ -236,7 +236,7 @@ end
 message TradingSessionChanged (id=208, version=1)
     bool day_started            # whether the trading day has started; when false, trading_day and phase say nothing
     i32  trading_day            # YYYYMMDD
-    i32  phase                  # numbered as TradingPhase in leader_follower.dsl: 1 start of day, 2 pre-open, 3 open, 4 closed, 5 end of day
+    i32  phase                  # numbered as TradingPhase in venue_messages.dsl: 1 start of day, 2 pre-open, 3 open, 4 closed, 5 end of day
     bool halted                 # whether trading is halted
     i32  members_told           # how many logged-on members were sent a TradingSessionStatus
 end

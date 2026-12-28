@@ -13,7 +13,7 @@
 
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 #include "GatewayIds.hpp"
 
@@ -117,7 +117,7 @@ TEST_F(BinaryProtocolTest, EnvelopeCarriesTheOriginatingGatewayId) {
     EXPECT_EQ(view.gateway_session_connection_id, 42);
 }
 
-// The compatibility promise made in leader_follower.dsl and relied on by every WAL
+// The compatibility promise made in venue_messages.dsl and relied on by every WAL
 // written before the binary gateway existed: origin_gateway_id is optional and
 // trailing, so a record without it still decodes, and its absence means the order
 // came from the only gateway there was at the time.

@@ -271,7 +271,7 @@ Under that recommendation:
 - The replication messages move into a message definition file of the library's own,
   `replication_messages.dsl`: `ReplicatedRecord`, carrying the number, the epoch, the time, the message
   type and the bytes of one entry; and `WalAck`, `LogPositionRequest` and `LogPositionReply`, moved from
-  the venue's `leader_follower.dsl` with their message numbers unchanged. `ReplicatedRecord` takes a new
+  the venue's `venue_messages.dsl` with their message numbers unchanged. `ReplicatedRecord` takes a new
   message number, because the venue's `WalRecord` keeps its own, 103, for the envelope sent to the
   matching engine, the gateways and the publishers.
 - The venue's `WalRecord` keeps its number. Its `leader_epoch` field is no longer read by the library.

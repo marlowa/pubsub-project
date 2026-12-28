@@ -30,7 +30,7 @@
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
-#include <leader_follower.hpp>
+#include <venue_messages.hpp>
 
 namespace matching_engine_publisher {
 
