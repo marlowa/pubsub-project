@@ -102,12 +102,13 @@ the member chooses in its `Logon` (R-0250):
 - **When nothing has arrived from the gateway for that long**, the member should close the connection and log on to another
   instance, as [What a member does when its gateway instance is down](../availability/gateway_ha.md#member_changes_instance) says.
 
-A `Logon` that asks for an interval of 0 or less is refused with `HeartbeatIntervalNotAccepted`. While the gateway has stopped
+A `Logon` that asks for an interval of 0 or less, or of 600 seconds or more, is refused with `HeartbeatIntervalNotAccepted`. While the gateway has stopped
 reading from its members (`[unanswered_commands] limit`), it does not count their silence, because what they have sent is
 waiting to be read. `MemberLiveness` holds the counting for one member.
 
-A connection on which nothing arrives for 600 seconds is closed whatever interval was asked for, so an interval of 600 seconds or more
-does not keep a quiet member's session open.
+A connection on which nothing arrives for 600 seconds is closed whatever interval was asked for
+(`fix_common::connection_inactivity_limit`), which is why a longer interval is refused: a quiet member that was well would lose its session. A member that
+asks for an interval close to 600 seconds has little time to spare when a heartbeat is late.
 
 ## Order and ER flow
 

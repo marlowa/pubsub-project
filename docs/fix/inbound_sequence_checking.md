@@ -61,7 +61,8 @@ sequence, the next number expected becomes its `NewSeqNo`, and a gap that number
 `SequenceReset` without `GapFillFlag` is a reset: FIXT.1.1 says its own `MsgSeqNum` is ignored, so it
 does not pass the gate, and the next number expected becomes its `NewSeqNo`. Either way a `NewSeqNo`
 below the number expected changes nothing, because a member's numbering never goes back; the gateway
-logs it and sends no Reject, which is [BUG-0309](../bug_list.md#bug_0309).
+answers it with a session-level Reject naming the message and its `NewSeqNo` (SessionRejectReason 5), and the
+session goes on with the numbers it had (R-0254).
 
 **Higher means lost, not late.** TCP already orders a single connection, so a gap on a live
 connection means the member genuinely skipped those numbers — the messages are not in flight
@@ -317,7 +318,9 @@ of these on what the member is handed:
   afterwards and requiring no resend request;
 - a gap answered with a gap fill — the gap is closed, and the order numbered `NewSeqNo` is processed
   with no further request;
-- a reset numbered 1 — the next number expected becomes its `NewSeqNo`, with no request and no Logout.
+- a reset numbered 1 — the next number expected becomes its `NewSeqNo`, with no request and no Logout;
+- a reset to a `NewSeqNo` below the number expected — Reject naming it, and the order numbered as if nothing had happened is
+  processed.
 
 With `classify_inbound_sequence` stubbed to return `InSequence`, the scenario fails on its first
 assertion: *"an order numbered 43 arrived when the venue expected 3 and it asked for nothing"*.

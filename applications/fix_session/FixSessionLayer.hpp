@@ -221,7 +221,8 @@ class FixSessionLayer {
     void on_logon(const ParsedFixMessage& message);
     void on_resend_request(const ParsedFixMessage& message);
     void reset_inbound_sequence(const ParsedFixMessage& message);
-    void advance_expected_inbound(int32_t new_seq_no, std::string_view what);
+    // Moves the number expected to the message's NewSeqNo, or answers with a Reject one that would move it back.
+    void advance_expected_inbound(const ParsedFixMessage& message, std::string_view what);
     bool set_expected_inbound(int32_t expected);
     void close_gap_if_passed(std::string_view how);
     void request_missing_messages(int32_t revealed_by_seq_num);

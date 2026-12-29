@@ -92,7 +92,8 @@ enum LogonOutcome : i32 {
     # database, do not include "order". A drop copy session's comp id is one. Its own outcome rather than
     # AuthenticationFailed, which would send a member off changing a password that was never the problem.
     NotPermittedToUseThisKindOfGateway = 9
-    # The Logon asked for a heartbeat interval of 0 or less, which would leave neither side able to tell that the other has gone.
+    # The Logon asked for a heartbeat interval of 0 or less, which would leave neither side able to tell that the other has gone, or of 600
+    # seconds or more, after which the gateway closes a connection on which nothing has arrived.
     HeartbeatIntervalNotAccepted = 10
 }
 
@@ -118,7 +119,7 @@ message Logon (id=700, version=1)
     # report for its session since the start of the day.
     i64    last_report_received
     i32    last_report_trading_day   # YYYYMMDD
-    # How many seconds either side may send nothing before it must send a Heartbeat, as HeartBtInt is in FIX. At least 1.
+    # How many seconds either side may send nothing before it must send a Heartbeat, as HeartBtInt is in FIX. At least 1, and less than 600.
     i32    heartbeat_interval_seconds
 end
 

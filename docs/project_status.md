@@ -17,7 +17,7 @@ what is known to be wrong, and where anyone picking it up should start.
 - **An external messaging library**, `libraries/external_messaging`, through which the order
   activity recorder publishes to Kafka, or to an implementation that keeps the events in memory.
 - **A Java admin service and FIX test client**, in `java/`.
-- **A functional specification**, `docs/book`, stating 241 requirements, with a chapter that
+- **A functional specification**, `docs/book`, stating 246 requirements, with a chapter that
   describes every setting each component reads.
 - **One list of design principles**, [design_principles.md](design_principles.md), agreed, with
   where each holds and where it is broken today.
@@ -48,11 +48,11 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 40 open entries, 3 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 39 open entries, 3 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
-- **The specification is mostly untested.** 87 of 241 requirements are verified by a scenario, and
+- **The specification is mostly untested.** 90 of 246 requirements are verified by a scenario, and
   one more by a TLA+ model (`scripts/check_book_requirements.py` counts them; the missing scenarios that matter most are
   [BUG-0371](bug_list.md#bug_0371) to [BUG-0377](bug_list.md#bug_0377)). A scenario
   passing has repeatedly been found to say less than it appeared to, so treat untested requirements

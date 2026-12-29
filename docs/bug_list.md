@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 40 (14 defects, 26 tasks) |
-| Closed | 368 |
+| Open | 39 (13 defects, 26 tasks) |
+| Closed | 369 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-3 high, 28 medium, 9 low.
+3 high, 28 medium, 8 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -51,7 +51,6 @@
 | [BUG-0280](#bug_0280) | low      | task   | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0296](#bug_0296) | low      | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0301](#bug_0301) | low      | task   | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
-| [BUG-0309](#bug_0309) | low      | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low      | task   | The long run of the lease model that matches the code is not repeated on any schedule |
 
 ---
@@ -358,25 +357,6 @@ the same message, when Java or `tla2tools.jar` is missing. The long lease run is
 
 The passing results also have no requirement naming them in the functional specification. R-0145 is deliberately
 about the counterexamples, so a new requirement is needed rather than a wider R-0145.
-
-### BUG-0309: The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject {#bug_0309}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-05 |
-| Recorded | 2026-12-05 |
-| How | Writing the fix for [BUG-0308](#bug_0308), which made the gateway act on a member's SequenceReset |
-| Impact | A member that asks to move its numbering back is not told that the request was refused, so it may go on numbering from the lower value and then be logged out for a number below the one expected, without having been told why the earlier request failed |
-| Description | When a member sends a SequenceReset whose NewSeqNo is below the number the gateway expects next, FIXT.1.1 says the gateway answers with a session-level Reject (SessionRejectReason 5, a value incorrect for the field). The gateway logs a warning and ignores the request, and sends nothing |
-
-**Where.** `FixSessionLayer::advance_expected_inbound` in `applications/fix_session/FixSessionLayer.cpp`.
-The gateway has a session-level Reject only for a refused OrderCancelRequest (`refuse_cancel`) and for a message that
-fails validation; neither fits a SequenceReset, so answering this one needs a small general Reject for session
-messages.
-
-**How to test it.** Scenario 41 drives the gateway with the raw FIX client, which can send a SequenceReset with any
-NewSeqNo; a ninth rule there would send one below the expected number and require a Reject with RefSeqNum naming it.
 
 ### BUG-0301: Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are {#bug_0301}
 
@@ -1982,6 +1962,26 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0309: The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject {#bug_0309}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-05 |
+| Recorded | 2026-12-05 |
+| Fixed | 2026-12-29 -- the gateway answers with a session-level Reject naming the message, NewSeqNo and SessionRejectReason 5, and goes on expecting the number it expected before |
+| How | Writing the fix for [BUG-0308](#bug_0308), which made the gateway act on a member's SequenceReset |
+| Impact | A member that asks to move its numbering back is not told that the request was refused, so it may go on numbering from the lower value and then be logged out for a number below the one expected, without having been told why the earlier request failed |
+| Description | When a member sends a SequenceReset whose NewSeqNo is below the number the gateway expects next, FIXT.1.1 says the gateway answers with a session-level Reject (SessionRejectReason 5, a value incorrect for the field). The gateway logs a warning and ignores the request, and sends nothing |
+
+**What was done.** `FixSessionLayer::advance_expected_inbound` in `applications/fix_session/FixSessionLayer.cpp` sends the Reject, for a
+gap fill and for a reset alike. The FIX gateway and the drop copy gateway share this code, so both answer the same way. The rule is
+R-0254 in the functional specification.
+
+**How it is tested.** Rule 9 of scenario 41 sends a SequenceReset whose NewSeqNo is 50 below the number expected, and requires the Reject and
+then the next order, numbered as if nothing had happened, to be accepted. `FixSessionLayerTest` checks both kinds of SequenceReset. Each check
+fails when the Reject is taken out of the code on purpose.
 
 ### BUG-0407: The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand {#bug_0407}
 
@@ -4958,7 +4958,7 @@ before kept the orders it sent and sent all 5,000 again, which is why the scenar
 **The fix.** In `FixOrderGatewayThread.cpp`, a SequenceReset with GapFillFlag=Y passes the ordinary check of its number
 first, as FIXT.1.1 requires; if it is in order, `advance_expected_inbound` moves the expected number to NewSeqNo. A
 SequenceReset without GapFillFlag is handled before that check, by `reset_inbound_sequence`, because its own number is
-ignored. A NewSeqNo below the expected number changes nothing, which is [BUG-0309](#bug_0309).
+ignored. A NewSeqNo below the expected number changes nothing, and is answered with a session-level Reject ([BUG-0309](#bug_0309)).
 
 ### BUG-0273: A matching engine holding reports for want of a connection, or until it knows whether it serves, allocates from the heap for each {#bug_0273}
 

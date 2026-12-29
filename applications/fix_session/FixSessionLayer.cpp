@@ -23,6 +23,9 @@
 
 #include <fix_codec/FixReject.hpp>
 #include <fix_codec/fix_dictionary.hpp>
+
+#include <ConnectionInactivityLimit.hpp>
+
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
@@ -177,7 +180,7 @@ bool FixSessionLayer::place_inbound(const ParsedFixMessage& message, InboundKind
             if (kind == InboundKind::SessionLevel && message.msg_type() == MsgType::SequenceReset) {
                 // A gap fill, numbered where the run it fills begins. The numbers from its own up to NewSeqNo carried
                 // nothing to act on, so the next message expected is NewSeqNo.
-                advance_expected_inbound(new_seq_no_of(message), "gap fill");
+                advance_expected_inbound(message, "gap fill");
             }
             close_gap_if_passed("caught up to");
             return true; // a rejected message goes on to be answered with a Reject: it used its number
@@ -215,10 +218,12 @@ void FixSessionLayer::on_logon(const ParsedFixMessage& message) {
     reset_requested_ = is_yes(message.get(Tag::ResetSeqNumFlag));
     const std::string_view heartbeat_interval = message.get(Tag::HeartBtInt);
     heartbeat_interval_seconds_ = 30;
-    if (!heartbeat_interval.empty() && !is_whole_number_above_zero(heartbeat_interval, heartbeat_interval_seconds_)) {
+    if (!heartbeat_interval.empty() && (!is_whole_number_above_zero(heartbeat_interval, heartbeat_interval_seconds_) ||
+                                        heartbeat_interval_seconds_ >= fix_common::connection_inactivity_limit.count())) {
         // With no interval there would be no Heartbeats and no TestRequests, and nothing would show either side that the other's machine or
-        // network had been lost.
-        end("HeartBtInt must be a whole number of seconds, at least 1", fmt::format("its Logon carried HeartBtInt '{}'", heartbeat_interval));
+        // network had been lost. With an interval as long as the inactivity limit, the connection of a quiet member that is well would be closed.
+        end(fmt::format("HeartBtInt must be a whole number of seconds, at least 1 and less than {}", fix_common::connection_inactivity_limit.count()),
+            fmt::format("its Logon carried HeartBtInt '{}'", heartbeat_interval));
         return;
     }
     if (reset_requested_) {
@@ -228,11 +233,12 @@ void FixSessionLayer::on_logon(const ParsedFixMessage& message) {
 }
 
 void FixSessionLayer::reset_inbound_sequence(const ParsedFixMessage& message) {
-    advance_expected_inbound(new_seq_no_of(message), "SequenceReset");
+    advance_expected_inbound(message, "SequenceReset");
     close_gap_if_passed("closed by a SequenceReset; the next MsgSeqNum expected is");
 }
 
-void FixSessionLayer::advance_expected_inbound(int32_t new_seq_no, std::string_view what) {
+void FixSessionLayer::advance_expected_inbound(const ParsedFixMessage& message, std::string_view what) {
+    const int32_t new_seq_no = new_seq_no_of(message);
     if (new_seq_no > expected_inbound_) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "{}: connection {} comp_id='{}' {} -- the next MsgSeqNum expected from the member moves from {} to {}", settings_.log_name,
@@ -241,11 +247,13 @@ void FixSessionLayer::advance_expected_inbound(int32_t new_seq_no, std::string_v
         return;
     }
     if (new_seq_no < expected_inbound_) {
-        // The far side's numbering never goes back. FIXT.1.1 answers such a request with a session-level Reject, which
-        // is not sent for it (docs/bug_list.md, BUG-0309); the request is refused by being ignored.
+        // The far side's numbering never goes back. FIXT.1.1 answers such a request with a session-level Reject, so that the far side knows it
+        // was refused, and goes on with the numbers it had.
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
-                   "{}: connection {} comp_id='{}' {} asked for NewSeqNo={}, below the {} expected -- ignored, since a member's numbering never goes back",
+                   "{}: connection {} comp_id='{}' {} asked for NewSeqNo={}, below the {} expected -- refused, since a member's numbering never goes back",
                    settings_.log_name, connection_id_.get_value(), comp_id_, what, new_seq_no, expected_inbound_);
+        send_reject(message,
+                    fix_codec::FixReject{fix_codec::RejectReason::ValueIsIncorrect, Tag::NewSeqNo, MsgType::SequenceReset, message.get(Tag::NewSeqNo)});
     }
 }
 

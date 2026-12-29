@@ -350,6 +350,31 @@ TEST_F(FixSessionLayerTest, ASequenceResetSetsTheNumberExpected) {
     EXPECT_EQ(session_.expected_inbound(), 25);
 }
 
+// Neither kind of SequenceReset can move the numbering back. The Reject says which message and which value were refused, and the session goes on
+// with the numbers it had.
+TEST_F(FixSessionLayerTest, ASequenceResetThatWouldMoveTheNumberingBackIsAnsweredWithAReject) {
+    log_on();
+    EXPECT_EQ(receive(MsgType::SequenceReset, "2", {{Tag::GapFillFlag, "Y"}, {Tag::NewSeqNo, "20"}}), FixSessionLayer::Disposition::Handled);
+    EXPECT_TRUE(owner_.sent.empty());
+
+    EXPECT_EQ(receive(MsgType::SequenceReset, "7", {{Tag::NewSeqNo, "5"}}), FixSessionLayer::Disposition::Handled);
+    ASSERT_EQ(owner_.sent.size(), 1U);
+    EXPECT_EQ(owner_.sent[0].type(), "3");
+    EXPECT_EQ(owner_.sent[0].field(Tag::RefSeqNum), "7");
+    EXPECT_EQ(owner_.sent[0].field(Tag::RefTagID), std::to_string(Tag::NewSeqNo));
+    EXPECT_EQ(owner_.sent[0].field(Tag::RefMsgType), "4");
+    EXPECT_EQ(owner_.sent[0].field(Tag::SessionRejectReason), "5");
+    EXPECT_EQ(session_.expected_inbound(), 20);
+
+    // A gap fill in sequence uses its own number, and then asks for one below it.
+    EXPECT_EQ(receive(MsgType::SequenceReset, "20", {{Tag::GapFillFlag, "Y"}, {Tag::NewSeqNo, "3"}}), FixSessionLayer::Disposition::Handled);
+    ASSERT_EQ(owner_.sent.size(), 2U);
+    EXPECT_EQ(owner_.sent[1].type(), "3");
+    EXPECT_EQ(owner_.sent[1].field(Tag::RefSeqNum), "20");
+    EXPECT_EQ(session_.expected_inbound(), 21);
+    EXPECT_TRUE(session_.is_open());
+}
+
 // A Logout is answered with a Logout, and the session is recorded as ended by it.
 TEST_F(FixSessionLayerTest, ALogoutIsAnsweredAndRecorded) {
     log_on();
@@ -518,7 +543,7 @@ TEST_F(FixSessionLayerTest, AnAnsweredTestRequestKeepsTheSessionOpen) {
 
 // Without an interval nothing would show that the far side had gone, so a Logon that gives none is refused, with the reason.
 TEST_F(FixSessionLayerTest, ALogonWithNoUsableHeartbeatIntervalIsRefused) {
-    for (const char* interval : {"0", "-1", "ten", "30x", "99999999999"}) {
+    for (const char* interval : {"0", "-1", "ten", "30x", "600", "3600", "99999999999"}) {
         RecordingOwner owner;
         FixSessionLayer session{connection_, owner, serialiser_, logger_.logger, settings()};
         ParsedFixMessage logon;
@@ -529,9 +554,15 @@ TEST_F(FixSessionLayerTest, ALogonWithNoUsableHeartbeatIntervalIsRefused) {
         EXPECT_EQ(session.on_message(logon), FixSessionLayer::Disposition::Handled) << interval;
         ASSERT_EQ(owner.sent.size(), 1U) << interval;
         EXPECT_EQ(owner.sent[0].type(), "5");
-        EXPECT_EQ(owner.sent[0].field(Tag::Text), "HeartBtInt must be a whole number of seconds, at least 1");
+        EXPECT_EQ(owner.sent[0].field(Tag::Text), "HeartBtInt must be a whole number of seconds, at least 1 and less than 600");
         EXPECT_TRUE(owner.closed_because.has_value());
     }
+}
+
+// The longest interval accepted is one second less than the limit.
+TEST_F(FixSessionLayerTest, TheLongestHeartbeatIntervalIsAccepted) {
+    EXPECT_EQ(receive(MsgType::Logon, "1", {{Tag::SenderCompID, "MEMBER"}, {Tag::HeartBtInt, "599"}}), FixSessionLayer::Disposition::LogonReceived);
+    EXPECT_EQ(session_.heartbeat_interval_seconds(), 599);
 }
 
 // While the program is not reading from the far side, its silence is not counted, before a TestRequest or after one.

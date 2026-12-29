@@ -19,6 +19,7 @@
 #include <fmt/format.h>
 
 #include <AuthenticationServiceLink.hpp>
+#include <ConnectionInactivityLimit.hpp>
 #include <GatewayIds.hpp>
 #include <GatewayRefusal.hpp>
 #include <RefusedCommand.hpp>
@@ -572,12 +573,14 @@ void BinaryOrderGatewayThread::act_on_logon(BinarySession& session, const pubsub
         return;
     }
 
-    // Without heartbeats nothing would show either side that the other's machine or network had been lost.
-    if (view.heartbeat_interval_seconds <= 0) {
+    // Without heartbeats nothing would show either side that the other's machine or network had been lost. With an interval as long as the
+    // inactivity limit, the connection of a quiet member that is well would be closed.
+    if (view.heartbeat_interval_seconds <= 0 || view.heartbeat_interval_seconds >= fix_common::connection_inactivity_limit.count()) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "BinaryOrderGatewayThread: connection {} Logon for comp id '{}' refused -- it asks for a heartbeat interval of {} seconds",
                    session.connection_id.get_value(), view.comp_id, view.heartbeat_interval_seconds);
-        refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::HeartbeatIntervalNotAccepted, "heartbeat_interval_seconds must be at least 1");
+        refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::HeartbeatIntervalNotAccepted,
+                     fmt::format("heartbeat_interval_seconds must be at least 1 and less than {}", fix_common::connection_inactivity_limit.count()));
         return;
     }
 

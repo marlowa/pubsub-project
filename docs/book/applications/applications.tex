@@ -358,10 +358,15 @@ is in \texttt{docs/fix/session\_layer.md}.
   \covers{ha_test:41}
 \end{requirement}
 
-\begin{gap}{BUG-0309}
-  The FIX gateway ignores a SequenceReset that would move the member's numbering back,
-  instead of answering it with a session-level Reject as FIXT.1.1 requires.
-\end{gap}
+\begin{requirement}{R-0254}{A member cannot move its numbering back}
+  Where a member sends a SequenceReset whose NewSeqNo is below the number expected next, the
+  gateway shall answer with a session-level Reject that names the message and NewSeqNo, and shall
+  go on expecting the number it expected before.
+  \rationale{Numbers that have been used once would come round again, and neither side could then tell
+  a new message from an old one sent again. A member that was told nothing would number its next
+  message from the lower value, and be logged out without knowing why.}
+  \covers{ha_test:41}
+\end{requirement}
 
 \begin{requirement}{R-0198}{A resend sends exactly the messages that carried the numbers asked for}
   Where a member asks for a range of the messages the venue sent it, the venue shall send
@@ -404,12 +409,14 @@ takes the other to have gone.
   Where the binary gateway has sent a member no report for the interval the member chose, it shall
   send a \texttt{Heartbeat}. Where nothing has arrived from the member for more than twice the
   interval, it shall end the session with a \texttt{Logout} that says why, and close the
-  connection. A Logon that asks for an interval of 0 or less shall be refused, with the reason, by
+  connection. A Logon that asks for an interval of 0 or less, or for one as long as
+  the time after which a gateway closes a connection that carries nothing, shall be refused, with the reason, by
   the binary gateway, the FIX gateway and the drop copy gateway. A gateway that has itself stopped
   reading from its members shall not count that time as silence of theirs.
   \rationale{Until the gateway knows that a member has gone, the member's orders go on trading at
   prices it can no longer change, even if it asked for them to be cancelled when it disconnects. An
-  interval of 0 would switch the check off.}
+  interval of 0 would switch the check off. With an interval that is too long, a quiet member that
+  was well would have its connection closed.}
   \covers{ha_test:145, ha_test:183}
 \end{requirement}
 

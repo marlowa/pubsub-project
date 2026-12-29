@@ -7,7 +7,6 @@
 #include "DropCopyScope.hpp"
 #include "DropCopyThread.hpp"
 #include "SessionNumbers.hpp"
-
 #include <cstddef>
 #include <exception>
 #include <fstream>
@@ -22,6 +21,8 @@
 #include <sys/stat.h>
 
 #include <fmt/format.h>
+
+#include <ConnectionInactivityLimit.hpp>
 
 #include <pubsub_itc_fw/ApplicationAnnouncer.hpp>
 #include <pubsub_itc_fw/ApplicationThread.hpp>
@@ -45,7 +46,7 @@ DropCopy::DropCopy(DropCopyConfiguration config, std::unique_ptr<pubsub_itc_fw::
     : config_(std::move(config)), logger_(std::move(logger)) {
     reactor_configuration_.connect_timeout = std::chrono::seconds{5};
     // A drop copy client sends at least a heartbeat in each of its heartbeat intervals, which are far shorter than this.
-    reactor_configuration_.socket_maximum_inactivity_interval_ = std::chrono::seconds{600};
+    reactor_configuration_.socket_maximum_inactivity_interval_ = fix_common::connection_inactivity_limit;
     reactor_configuration_.inactivity_check_interval_ = std::chrono::milliseconds{500};
     reactor_configuration_.shutdown_timeout_ = std::chrono::seconds{2};
     reactor_configuration_.cpu_pinning_enabled = config_.cpu_pinning_enabled;

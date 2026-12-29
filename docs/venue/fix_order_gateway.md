@@ -39,7 +39,7 @@ the reactor stops reading the socket until the gateway has taken enough out, so 
 faster than the gateway can process is slowed by TCP rather than disconnected.
 
 **A member that falls silent is noticed by heartbeats**, at the interval the member gives in HeartBtInt (108) (R-0199). A Logon whose
-HeartBtInt is not a whole number of seconds, at least 1, is refused with a Logout that says so (R-0250); one without the field is given 30
+HeartBtInt is not a whole number of seconds, at least 1 and less than 600, is refused with a Logout that says so (R-0250); one without the field is given 30
 seconds. While the gateway has stopped reading from its members (`[unanswered_commands] limit`), their silence is not counted. The
 drop copy gateway, which shares this session layer, treats HeartBtInt the same way.
 

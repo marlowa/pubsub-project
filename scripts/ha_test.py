@@ -3811,7 +3811,8 @@ _SCENARIOS: list[Scenario] = [
         expected_outcome=(
             "a gap is asked about once and nothing past it is processed; a marked retransmission "
             "is discarded; an unmarked low number ends the session; a message with no "
-            "sequence number is rejected without moving the counter; and a message type the "
+            "sequence number is rejected without moving the counter; a SequenceReset that would move the "
+            "numbering back is rejected and changes nothing; and a message type the "
             "gateway does not support is refused by name"
         ),
         orders_during_override=0,
@@ -6665,7 +6666,7 @@ _SCENARIOS: list[Scenario] = [
         short_name="heartbeats_and_test_requests",
         description="A quiet FIX session is sent a Heartbeat, then a TestRequest, then a Logout, by the FIX gateway and the drop copy service",
         expected_outcome=(
-            "a heartbeat interval of 0 is refused by each service; "
+            "a heartbeat interval of 0, and one of 600 seconds, are refused by each service; "
             "neither client is sent a Heartbeat in answer to its own; each is sent a Heartbeat once the venue has sent nothing "
             "for the interval, a TestRequest once it has received nothing for the interval and a fifth, and a Logout saying the "
             "TestRequest was not answered, a further interval later"
@@ -7071,7 +7072,7 @@ _SCENARIOS: list[Scenario] = [
         description="A binary member's program stops without its connection closing, while another binary member is well and merely quiet",
         expected_outcome=(
             "the silent member's session is ended within its heartbeats' time and its orders are cancelled after its grace period; the "
-            "quiet member is sent Heartbeats and stays logged on; and a Logon asking for a heartbeat interval of 0 is refused"
+            "quiet member is sent Heartbeats and stays logged on; and a Logon asking for a heartbeat interval of 0, or of 600 seconds, is refused"
         ),
         binary_gateway=True,
         skip_baseline_orders=True,
@@ -8709,25 +8710,26 @@ def check_simultaneous_logons(prefix: Path, bin_dir: Path, args) -> None:
 
 
 def check_heartbeats_and_test_requests(prefix: Path) -> None:
-    """Scenario 145: each service refuses a Logon that asks for an interval of 0. Then a member of FIX gateway a and the
+    """Scenario 145: each service refuses a Logon that asks for an interval of 0, or of 600 seconds. Then a member of FIX gateway a and the
     drop copy client each log on asking for a heartbeat interval of _QUIET_SESSION_HEARTBEAT_INTERVAL seconds, send one
     Heartbeat of their own, and then send nothing. Both are watched at once. Each must be sent, of the session's own
     messages, first a Heartbeat that is not an answer to theirs, then a TestRequest, and last a Logout saying the
     TestRequest was not answered, sent at least an interval after the TestRequest, with the numbering unbroken
     throughout."""
     what = "heartbeats and test requests"
-    # First, an interval of 0 is refused by each, with the reason (R-0250).
+    # First, an interval of 0, and one as long as a quiet connection is kept, are refused by each, with the reason (R-0250).
     for name, port, comp_id in (("the FIX gateway", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID),
                                 ("the drop copy service", drop_copy_listen_port(prefix), DROP_COPY_COMP_ID)):
-        asking = FixRawClient("127.0.0.1", port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
-        asking.set_next_send_seq_num(1)
-        asking.connect()
-        asking.logon(heartbeat_interval=0)
-        answer = asking.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
-        asking.close()
-        if answer is None or answer.get(35) != "5" or "HeartBtInt" not in answer.get(58, ""):
-            die(f"{what}: {name} did not refuse a Logon asking for a heartbeat interval of 0, with the reason; it answered {answer}")
-        log(f"  {name} refuses a heartbeat interval of 0: {answer.get(58)!r} -- OK")
+        for refused in (0, 600):
+            asking = FixRawClient("127.0.0.1", port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
+            asking.set_next_send_seq_num(1)
+            asking.connect()
+            asking.logon(heartbeat_interval=refused)
+            answer = asking.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+            asking.close()
+            if answer is None or answer.get(35) != "5" or "HeartBtInt" not in answer.get(58, ""):
+                die(f"{what}: {name} did not refuse a Logon asking for a heartbeat interval of {refused}, with the reason; it answered {answer}")
+            log(f"  {name} refuses a heartbeat interval of {refused}: {answer.get(58)!r} -- OK")
     interval = float(_QUIET_SESSION_HEARTBEAT_INTERVAL)
     member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
     member.connect()
@@ -12515,11 +12517,11 @@ def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -
     what = "binary member falls silent"
     port = binary_gateway_listen_port(prefix)
     interval = _SILENT_MEMBER_HEARTBEAT_INTERVAL
-    for refused in ("0", "-1"):
+    for refused in ("0", "-1", "600"):
         status, _, output = run_binary_client(bin_dir, port, "--heartbeat-interval", refused, "--orders", "0")
         if status == 0 or "HeartbeatIntervalNotAccepted" not in output:
             die(f"{what}: a Logon asking for a heartbeat interval of {refused} was not refused for that reason (exit status {status}):\n{output}")
-    log("  a Logon asking for a heartbeat interval of 0, and one asking for -1, are refused with the reason -- OK")
+    log("  a Logon asking for a heartbeat interval of 0, one asking for -1, and one asking for 600, are refused with the reason -- OK")
 
     # The gateway may take twice the interval, and a second or two, to end the session; the orders are then held for the grace period.
     silence_allowed = 2 * interval + 2
@@ -14487,7 +14489,20 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     "number as the member's numbering instead of ignoring it.")
             log(f"  inbound sequence: a SequenceReset moves the expected number to {reset_to} -- OK")
 
-            # 9. A message type the gateway does not support is refused by name, and the session goes on. An amend
+            # 9. A reset that would move the expected number back is answered with a Reject that names it, and changes nothing: the next
+            #    order, numbered as it would have been, is processed.
+            asked_for = str(reset_to - 50)
+            member.send("4", [(36, asked_for)], seq_num=7, advance=False)
+            refusal = member.receive_until("3", "5", timeout=_RAW_REPLY_TIMEOUT)
+            if refusal is None or tuple(refusal.get(tag) for tag in (35, 45, 371, 372, 373)) != ("3", "7", "36", "4", "5"):
+                die(f"inbound sequence: a SequenceReset to NewSeqNo={asked_for}, below the number expected, was not answered with a Reject naming "
+                    f"message 7, NewSeqNo and reason 5. The answer was {refusal}.")
+            member.new_order_single("after-refused-reset")
+            if member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die("inbound sequence: an order sent after the refused SequenceReset was not processed, so the refusal changed the numbering.")
+            log("  inbound sequence: a SequenceReset that would move the numbering back is answered with a Reject and changes nothing -- OK")
+
+            # 10. A message type the gateway does not support is refused by name, and the session goes on. An amend
             #    (OrderCancelReplaceRequest) is one, since the venue cannot amend an order.
             amend_number = member.next_send_seq_num
             member.send("G", [(41, "reset-after"), (11, "amend-1"), (55, "VOD.L"), (54, "1"), (60, utc_timestamp()), (38, "50"), (40, "2"), (44, "10")])

@@ -252,3 +252,8 @@ R-0246     active    2026-12-23  A session's deadline is acted on no earlier tha
 R-0247     active    2026-12-23  Removing a deadline that has gone never removes another
 R-0248     active    2026-12-25  A write-ahead log is kept whole for its trading day
 R-0249     active    2026-12-27  A comp id has one session at a time on a gateway
+R-0250     active    2026-12-29  A member that has gone without closing its connection is noticed
+R-0251     active    2026-12-29  A second copy of a program stops before it changes anything
+R-0252     active    2026-12-29  A development value that must be replaced stops the deployment
+R-0253     active    2026-12-29  Programs on the wrong machines stop the deployment
+R-0254     active    2026-12-29  A member cannot move its numbering back
