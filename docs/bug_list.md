@@ -2124,6 +2124,12 @@ an address such as `127.100.100.100` gives on one machine, counts the reactor th
 | Impact | A FIX member that asks for messages again, from before a change of sequencer leader, may be sent reports on numbers one or a few away from the ones they had, and so be left with a wrong picture of what happened to its orders |
 | Description | A resend finds its reports by counting the member's reports back from the last one its gateway sent, and expects one report in the WAL for each number that held one. A report the old leader wrote to the WAL and died before forwarding has no number. The new leader writes it to the WAL again, and forwards that copy. The WAL then holds two records for one number, and the count for any report before them is one too many |
 
+**What the code does.** `select_session_report` in `SequencerThread.cpp` takes every execution report in the WAL that belongs to the
+member, and nothing tells it that a report was never forwarded. A new leader forwards the reports it kept with `forward_kept_report`,
+which writes each to the WAL again. The count is then too high by the number of reports the old leader had written and its gateway
+never received. That can be many: a report counts as forwarded once it is handed to the connection to the gateway, so when a
+machine is lost, every report still waiting to be sent is lost with it. This is from reading the code, and no run has shown it.
+
 **What is to be done.** First show it with a test: a leader that stops between writing a report and forwarding it, and then a
 member that asks for all its messages again. If it is so, the count must pass over a record that was never forwarded. One way is
 for the gateway to remember, for each run of numbers that held reports, the WAL sequence number of the first report in it, so that the
