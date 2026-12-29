@@ -68,9 +68,13 @@ operating system for nothing. They are the next section.
 | A message arriving wakes a reader that is asleep | A write to memory wakes nobody |
 | A faulty program can send a bad message, but cannot change the other's memory | A faulty program can damage whatever both can write to |
 
-**Keeping a socket open beside the shared memory would answer the first and the third.** The two programs connect by socket as now. The
+**Recommended: keep a socket open beside the shared memory, which answers the first and the third.** The technique is known to work. The two programs connect by socket as now. The
 messages go through memory made for that connection alone, and the socket carries none of them. When a program dies, its socket closes
 and the other is told, exactly as today; when it returns, a new connection has new memory.
+
+The socket tells of a program that has died, not of one that is alive and has stopped working, because the operating system keeps the
+connections of such a program open. That is the same with sockets alone, so nothing is lost by the change, and the leases go on dealing
+with it: a leader that stops renewing its lease loses the lead.
 
 **Waking the reader** needs care. A reactor thread that is awake (`reactor.spin_before_block`) can look at the memory each time round. One
 that has gone to sleep has to be woken with a system call, and the sender must be able to tell which it is, without a moment in which
