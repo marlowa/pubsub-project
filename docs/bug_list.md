@@ -9,12 +9,14 @@
 
 ## Open bugs by severity
 
-3 high, 27 medium, 18 low.
+5 high, 30 medium, 13 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
+| [BUG-0313](#bug_0313) | high | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
+| [BUG-0325](#bug_0325) | high | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 | [BUG-0398](#bug_0398) | high | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
@@ -32,8 +34,11 @@
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
+| [BUG-0352](#bug_0352) | medium | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
+| [BUG-0356](#bug_0356) | medium | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
 | [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
+| [BUG-0367](#bug_0367) | medium | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 | [BUG-0371](#bug_0371) | medium | task | No scenario restarts every instance of a pair together |
 | [BUG-0372](#bug_0372) | medium | task | No scenario checks that a leader whose lease runs out while it stays connected stops acting at once |
 | [BUG-0373](#bug_0373) | medium | task | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
@@ -55,12 +60,7 @@
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
-| [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
-| [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
-| [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
 | [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
-| [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
-| [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 
 ---
 
@@ -100,6 +100,14 @@ follow, before the sections below go into the technical detail.
 - **medium** -- degrades operation, costs a run or recovery time, or leaves a risk unbounded,
   without losing orders by itself.
 - **low** -- documentation, tooling ergonomics, or contained to a developer workflow.
+
+**How likely a defect is does not lower its severity.** Severity is judged by what happens when the defect strikes. At
+millions of orders a day, something that happens once in a million orders happens every day; and a defect that needs a
+restart, a change of leader or a heavy load strikes when the venue is least able to bear it. How likely a defect is helps
+to decide which of two entries of the same severity is worked on first, and the entry says what is known about it.
+
+**A defect whose effect is not known is not low.** It is at least medium until somebody has found out what it can do. Low
+means that the effect is known, and is small.
 
 ## Two shapes that keep coming back {#bug_list_shapes}
 
@@ -166,11 +174,11 @@ went looking.
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | medium |
 | Found | 2026-12-21 |
 | Recorded | 2026-12-21 |
 | How | Placing 3 million orders, starting the venue again with both publishers' WALs removed, and ending the day 10 seconds after the venue was up. No component has been seen to miss the end of the day this way: this is concluded from the times in that run and from reading `EndOfDayStop::decide` |
-| Impact | A component that misses the end of the day goes on running until an operator stops it. It needs a restart shortly before the end of a day with millions of records, so it is unlikely |
+| Impact | A component that misses the end of the day goes on running until an operator stops it. `devenv.py start` leaves alone a component that is already running, so unless it is stopped first it goes on into the next trading day with the settings, and whatever else it holds, of the day before. What that does to the next day has not been found out. It needs a restart shortly before the end of a day with millions of records |
 | Description | After the end of the day a matching engine publisher stays up for `stay_up_after_the_end_seconds`, 10 seconds, and then stops. The leading publisher stays longer only while the order activity recorder has not acknowledged the day's last execution report. Neither publisher considers whether its subscribers to the technical events topic have been sent the end of the day |
 
 In that run the end of the day was written at 18:32:12, as record 8,000,017, and the witness, the arbiters, the authentication
@@ -213,7 +221,7 @@ change the order book to add to an order in place and to copy only for the page,
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | medium |
 | Found | 2026-12-21 |
 | Recorded | 2026-12-21 |
 | How | Making again the run that showed BUG-0349: 3 million orders placed with `scripts/perf_run.py`, then the venue started again on that WAL, so that the four sessions' orders were cancelled |
@@ -266,7 +274,7 @@ waiting for a processor when its queue grows; then a fix for each.
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | high |
 | Found | 2026-12-09 |
 | Recorded | 2026-12-09 |
 | How | Reasoning about the rule that marks copies PossResend, while building the drop copy gateway's two instances. Not shown by a run |
@@ -335,12 +343,12 @@ two waits as separate steps if the property depends on their order.
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | high |
 | Kind | task |
 | Found | 2026-12-06 |
 | Recorded | 2026-12-06 |
 | How | An outside review of the model checking, checked against `docs/framework/tla/findings.md` |
-| Impact | If the C++ memory ordering on the free list's head is weaker than the model assumes, two threads could take the same block, and neither the model nor the tests would show it |
+| Impact | If the C++ memory ordering on the free list's head is weaker than the model assumes, two threads could take the same block and each write over what the other put there, an order among them, and neither the model nor the tests would show it |
 | Description | The TLA+ models of the allocators assume that every thread sees memory writes in one order. The C++ code uses atomic operations whose ordering is weaker than that in places, and the findings say so: checking it needs a checker for C++ atomics, such as GenMC. The 16-byte read of the free list's head is the place where the assumption matters most |
 
 **Where.** The findings: `docs/framework/tla/findings.md`, which names GenMC. The pool chain is not in question:
@@ -1912,7 +1920,7 @@ in the record's list of stages, and `--quick` leaves it out.
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | medium |
 | Found | 2026-12-24 |
 | Recorded | 2026-12-24 |
 | How | Running every unit test program at once, the larger ones in four parts, with the framework library's integration tests beside them: 14 test processes together on a machine of 16 hardware threads |
