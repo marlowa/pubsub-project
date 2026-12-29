@@ -14,6 +14,7 @@
 #include <pubsub_itc_fw/IdleTimeoutFlag.hpp>
 #include <pubsub_itc_fw/PduFramer.hpp>
 #include <pubsub_itc_fw/ProtocolHandlerInterface.hpp>
+#include <pubsub_itc_fw/ReadingStops.hpp>
 #include <pubsub_itc_fw/TcpSocket.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/WaitingSendQueue.hpp>
@@ -180,6 +181,11 @@ class InboundConnection {
         return reading_paused_by_application_;
     }
 
+    /// The times the reactor has stopped reading this connection because its buffer was filling.
+    [[nodiscard]] ReadingStops& reading_stops() {
+        return reading_stops_;
+    }
+
     /// The sends asked for on this connection while it was still writing an earlier one.
     [[nodiscard]] WaitingSendQueue& waiting_sends() {
         return waiting_sends_;
@@ -253,6 +259,7 @@ class InboundConnection {
     std::chrono::steady_clock::time_point last_activity_time_;
     IdleTimeoutFlag idle_timeout_;
     bool reading_paused_by_application_{false};
+    ReadingStops reading_stops_;
     WaitingSendQueue waiting_sends_;
     GatheredSends gathered_sends_;
     bool writable_notification_wanted_{false};

@@ -95,6 +95,7 @@
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
@@ -665,6 +666,94 @@ TEST_F(RawBytesBackpressureIntegrationTest, SustainedThroughputThroughManyBackpr
     EXPECT_TRUE(wait_for([&]() { return listener_thread->connection_lost.load(std::memory_order_acquire); }))
         << "Listener: ConnectionLost not received after peer closed: " << last_wait_failure_description();
 
+    guard.release();
+    shutdown_and_join(*listener_reactor, listener_reactor_thread);
+}
+
+// Test: a connection that is stopped and started many times does not fill the log.
+//
+// The peer sends as fast as the socket takes it, to an application that uses every byte at once, so reading stops and
+// starts over and over. Each housekeeping tick writes at most one line about it, at Info, and there is no Warning.
+TEST_F(RawBytesBackpressureIntegrationTest, ManyStopsAreReportedTogetherAndNotAsWarnings) {
+    LoggerWithSink logger_at_info{FwLogLevel::Info};
+    const ServiceRegistry listener_registry;
+    const ReactorConfiguration configuration = make_backpressure_reactor_config();
+    auto listener_reactor = std::make_unique<Reactor>(configuration, listener_registry, logger_at_info.logger);
+    set_current_reactor(*listener_reactor);
+    listener_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2}, ProtocolType{ProtocolType::RawBytes},
+                                                backpressure_buffer_capacity);
+    auto listener_thread = ApplicationThread::create<BackpressureListenerThread>(logger_at_info.logger, *listener_reactor);
+    listener_thread->drain_enabled.store(true, std::memory_order_release);
+    listener_reactor->register_thread(listener_thread);
+    std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
+    ReactorGuard guard(*listener_reactor, listener_reactor_thread);
+    const uint16_t listen_port = start_listener_reactor(*listener_reactor);
+
+    const int socket_fd = connect_nonblocking_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect non-blocking peer socket";
+
+    const std::vector<uint8_t> block(static_cast<size_t>(4 * backpressure_buffer_capacity), 0xCC);
+    const auto started = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - started < std::chrono::seconds(1)) {
+        if (try_send_chunk(socket_fd, block.data(), block.size()) == -1) {
+            ASSERT_TRUE(errno == EAGAIN || errno == EWOULDBLOCK) << std::strerror(errno);
+            std::this_thread::yield();
+        }
+    }
+    // Long enough for the tick that reports the last of the stops.
+    std::this_thread::sleep_for(3 * configuration.inactivity_check_interval_);
+    const auto taken = std::chrono::steady_clock::now() - started;
+
+    int64_t lines = 0;
+    int64_t stops = 0;
+    const std::string before_the_count = "reading was stopped ";
+    for (const std::string& record : logger_at_info.records()) {
+        EXPECT_EQ(record.find("read backpressure"), std::string::npos) << "a single stop or start was logged above Debug: " << record;
+        EXPECT_EQ(record.find("has not been read for"), std::string::npos) << "a working application was reported as stuck: " << record;
+        const size_t found = record.find(before_the_count);
+        if (found != std::string::npos) {
+            ++lines;
+            stops += std::stoll(record.substr(found + before_the_count.size()));
+        }
+    }
+    EXPECT_GT(stops, 100) << "reading was hardly ever stopped, so the test shows nothing";
+    EXPECT_LE(lines, taken / configuration.inactivity_check_interval_ + 1) << "more than one line was written at a housekeeping tick";
+    EXPECT_FALSE(listener_thread->connection_lost.load(std::memory_order_acquire));
+
+    ::close(socket_fd);
+    guard.release();
+    shutdown_and_join(*listener_reactor, listener_reactor_thread);
+}
+
+// Test: an application that stops using what it is sent is reported, once, at Warning.
+TEST_F(RawBytesBackpressureIntegrationTest, AnApplicationThatStaysStoppedIsReportedOnce) {
+    const ServiceRegistry listener_registry;
+    auto listener_reactor = std::make_unique<Reactor>(make_backpressure_reactor_config(), listener_registry, logger_->logger);
+    set_current_reactor(*listener_reactor);
+    listener_reactor->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2}, ProtocolType{ProtocolType::RawBytes},
+                                                backpressure_buffer_capacity);
+    auto listener_thread = ApplicationThread::create<BackpressureListenerThread>(logger_->logger, *listener_reactor);
+    listener_reactor->register_thread(listener_thread);
+    std::thread listener_reactor_thread([&]() { listener_reactor->run(); });
+    ReactorGuard guard(*listener_reactor, listener_reactor_thread);
+    const uint16_t listen_port = start_listener_reactor(*listener_reactor);
+
+    const int socket_fd = connect_nonblocking_socket(listen_port);
+    ASSERT_NE(socket_fd, -1) << "Failed to connect non-blocking peer socket";
+    const std::vector<uint8_t> buffer_full(static_cast<size_t>(backpressure_buffer_capacity), 0xCC);
+    ASSERT_EQ(try_send_chunk(socket_fd, buffer_full.data(), buffer_full.size()), static_cast<ssize_t>(buffer_full.size()));
+
+    const std::string warning = "has not been read for";
+    EXPECT_TRUE(wait_for([&]() { return logger_->contains_message(warning); }, 15'000)) << last_wait_failure_description();
+    // Several housekeeping ticks more, each of which could report it again.
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    int64_t warnings = 0;
+    for (const std::string& record : logger_->records()) {
+        warnings += record.find(warning) != std::string::npos ? 1 : 0;
+    }
+    EXPECT_EQ(warnings, 1);
+
+    ::close(socket_fd);
     guard.release();
     shutdown_and_join(*listener_reactor, listener_reactor_thread);
 }

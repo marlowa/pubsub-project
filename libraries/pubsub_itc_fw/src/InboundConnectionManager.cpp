@@ -30,6 +30,7 @@
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/ReactorControlCommand.hpp>
+#include <pubsub_itc_fw/ReadingStops.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/ThreadLookupInterface.hpp>
 
@@ -212,7 +213,9 @@ void InboundConnectionManager::on_accept(InboundListener& listener, ConnectionID
 
 void InboundConnectionManager::on_data_ready(InboundConnection& connection) {
     const ConnectionID id = connection.id();
-    const std::string peer_desc = connection.peer_description();
+    // Not copied: this runs each time data arrives, and copying an address of more than 15 characters uses the heap. It is
+    // not used after the teardown below, which destroys the connection that holds it.
+    const std::string& peer_desc = connection.peer_description();
 
     auto [ok, error, pause_reads] = connection.handle_read();
     if (!ok) {
@@ -248,9 +251,12 @@ void InboundConnectionManager::on_data_ready(InboundConnection& connection) {
                        "for connection from '{}': {}",
                        peer_desc, StringUtils::get_errno_string());
         } else {
-            // A limit on the messages waiting stops and starts reading routinely while a thread catches up with its peer,
-            // so it is said at Debug; a raw-bytes buffer filling is said at Warning.
-            PUBSUB_LOG(logger_, connection.handler()->counts_messages_waiting() ? FwLogLevel::Debug : FwLogLevel::Warning,
+            // Reading stops and starts routinely while a thread catches up with its peer, so each stop is said at Debug.
+            // The stops for a raw-bytes buffer are also counted, for report_reading_stops() to report together.
+            if (!connection.handler()->counts_messages_waiting()) {
+                connection.reading_stops().stopped(std::chrono::steady_clock::now());
+            }
+            PUBSUB_LOG(logger_, FwLogLevel::Debug,
                        "InboundConnectionManager::on_data_ready: read backpressure engaged on "
                        "connection {} from '{}' -- EPOLLIN deregistered",
                        id.get_value(), peer_desc);
@@ -390,6 +396,27 @@ void InboundConnectionManager::check_for_inactive_connections() {
         PUBSUB_LOG(logger_, FwLogLevel::Warning, "InboundConnectionManager::check_for_inactive_connections: {}", reason);
 
         teardown_connection(id, reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
+    }
+}
+
+void InboundConnectionManager::report_reading_stops() {
+    const auto now = std::chrono::steady_clock::now();
+    for (const auto& [id, connection] : connections_) {
+        ReadingStops& reading_stops = connection->reading_stops();
+        const int64_t stops = reading_stops.take_stops_to_report();
+        if (stops > 0) {
+            PUBSUB_LOG(logger_, FwLogLevel::Info,
+                       "InboundConnectionManager: connection {} from '{}' is sending faster than its application takes it: reading was stopped {} "
+                       "time(s) since the last housekeeping tick",
+                       id.get_value(), connection->peer_description(), stops);
+        }
+        const auto long_stop = reading_stops.long_stop(now, longest_usual_stop);
+        if (long_stop.has_value()) {
+            PUBSUB_LOG(logger_, FwLogLevel::Warning,
+                       "InboundConnectionManager: connection {} from '{}' has not been read for {} ms, because its application is not using what it "
+                       "was sent",
+                       id.get_value(), connection->peer_description(), std::chrono::duration_cast<std::chrono::milliseconds>(*long_stop).count());
+        }
     }
 }
 
@@ -574,6 +601,16 @@ bool InboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_t
     InboundConnection& connection = *it->second;
     const bool resume_reads = connection.handler()->commit_bytes(bytes_consumed);
 
+    if (resume_reads) {
+        const auto reported_stop_lasted = connection.reading_stops().started_again(std::chrono::steady_clock::now());
+        if (reported_stop_lasted.has_value()) {
+            PUBSUB_LOG(logger_, FwLogLevel::Info,
+                       "InboundConnectionManager::process_commit_raw_bytes: the application is using what connection {} from '{}' sent again, "
+                       "after {} ms",
+                       id.get_value(), connection.peer_description(), std::chrono::duration_cast<std::chrono::milliseconds>(*reported_stop_lasted).count());
+        }
+    }
+
     if (resume_reads && !connection.reading_paused_by_application()) {
         // Read-side backpressure released: re-register EPOLLIN, unless the application has paused
         // reading too. Preserve EPOLLOUT if a send is currently in flight, and always keep EPOLLERR.
@@ -590,7 +627,7 @@ bool InboundConnectionManager::process_commit_raw_bytes(ConnectionID id, int64_t
                        "(resume) failed for connection {} from '{}': {}",
                        id.get_value(), connection.peer_description(), StringUtils::get_errno_string());
         } else {
-            PUBSUB_LOG(logger_, FwLogLevel::Info,
+            PUBSUB_LOG(logger_, FwLogLevel::Debug,
                        "InboundConnectionManager::process_commit_raw_bytes: read backpressure "
                        "released on connection {} from '{}' -- EPOLLIN re-registered",
                        id.get_value(), connection.peer_description());

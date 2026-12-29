@@ -1231,21 +1231,25 @@ def test_environment_for(build_dir, use_tsan, tsan_suppressions):
 
 def run_tests(build_dir, use_tsan=False, tsan_suppressions=None):
     """Run the test suite"""
-    test_binary = build_dir / "libraries" / "pubsub_itc_fw" / "tests" / "pubsub_itc_fw_tests"
+    tests_dir = build_dir / "libraries" / "pubsub_itc_fw" / "tests"
+    # The second is a program of its own because it compiles the slab allocator differently (see SlabSwitchRaceTest.cpp).
+    test_binaries = [tests_dir / "pubsub_itc_fw_tests", tests_dir / "pubsub_itc_fw_slab_switch_race_tests"]
 
-    if not test_binary.exists():
-        print(f"ERROR: Test binary not found at {test_binary}", file=sys.stderr)
-        sys.exit(1)
+    for test_binary in test_binaries:
+        if not test_binary.exists():
+            print(f"ERROR: Test binary not found at {test_binary}", file=sys.stderr)
+            sys.exit(1)
 
     if use_tsan and tsan_suppressions is not None:
         print(f"NOTE: Using TSan suppressions from {Path(tsan_suppressions).resolve()}")
 
-    run_command(
-        test_command(test_binary, use_tsan),
-        cwd=build_dir,
-        description="Running test suite",
-        env=test_environment_for(build_dir, use_tsan, tsan_suppressions)
-    )
+    for test_binary in test_binaries:
+        run_command(
+            test_command(test_binary, use_tsan),
+            cwd=build_dir,
+            description=f"Running test suite {test_binary.name}",
+            env=test_environment_for(build_dir, use_tsan, tsan_suppressions)
+        )
 
     print("\n✓ All tests passed")
 

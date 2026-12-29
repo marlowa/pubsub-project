@@ -185,6 +185,11 @@ reactor reads again. Only that connection is affected. A connection whose buffer
 completely full when data arrives is torn down; with the pause in place that should not happen. The
 FIX gateway gives each session 16 MiB, so a burst that fits in 12 MiB never slows the member.
 
+A connection can be stopped and started many times a second, so each stop and start is logged at Debug
+only. At each housekeeping tick the reactor writes one Info line for each connection that was stopped
+since the last, with the number of stops. A connection that has been stopped for five seconds without a
+break is logged once at Warning: its application is not using what it was sent.
+
 **PDU connections** do not pause on their own. The inbound slab allocator adds a new slab when the
 current one is full, so `PduParser` always has somewhere to put the next payload. An application
 thread that needs to slow a peer asks the reactor to stop reading that connection, with

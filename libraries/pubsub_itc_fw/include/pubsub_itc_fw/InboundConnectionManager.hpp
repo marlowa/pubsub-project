@@ -196,6 +196,19 @@ class InboundConnectionManager {
     void check_for_inactive_connections();
 
     /**
+     * @brief Says, for each connection whose buffer has been filling, how many times it was stopped being read since the
+     *        last call, in one Info line, and writes a Warning for each that has now been stopped for longest_usual_stop.
+     *
+     * Called at each housekeeping tick. A connection that is stopped and started again is only being slowed, which is
+     * routine under load. One that stays stopped has an application that is not using what it was sent.
+     */
+    void report_reading_stops();
+
+    /// How long a connection may stay stopped before report_reading_stops() writes a Warning. An application that is
+    /// working uses a quarter of a buffer, which is what starts reading again, in a small part of this.
+    static constexpr std::chrono::seconds longest_usual_stop{5};
+
+    /**
      * @brief Sends a framed message on an inbound connection, or queues it behind the sends the
      * connection is still writing.
      *

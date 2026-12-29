@@ -21,6 +21,11 @@
 
 namespace pubsub_itc_fw {
 
+#ifdef PUBSUB_ITC_FW_PAUSE_BEFORE_SLAB_SWITCH
+// Defined by tests/SlabSwitchRaceTest.cpp, the only program that compiles this file with the macro defined.
+void pause_before_slab_switch(const SlabAllocator& full_slab);
+#endif
+
 namespace {
 // Far above any honest drain -- that is bounded by the live slab count, single digits in
 // practice -- and far below a real spin, which reaches millions within the budget.
@@ -335,6 +340,9 @@ SlabAllocator* ExpandableSlabAllocator::append_new_slab() {
     if (current_slab_slot_ >= 0) {
         SlabAllocator* old_current = load_slab_reactor(current_slab_slot_);
         if (old_current != nullptr) {
+#ifdef PUBSUB_ITC_FW_PAUSE_BEFORE_SLAB_SWITCH
+            pause_before_slab_switch(*old_current);
+#endif
             if (old_current->stop_being_current()) {
                 old_current->queue_node().next.store(nullptr, std::memory_order_relaxed);
                 empty_slab_queue_.enqueue(&old_current->queue_node());

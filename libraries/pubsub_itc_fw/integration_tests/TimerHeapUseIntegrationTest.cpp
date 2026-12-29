@@ -1,5 +1,10 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -23,6 +28,7 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
+#include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
@@ -556,6 +562,80 @@ TEST_F(TimerHeapUseIntegrationTest, CarryingMessagesAndHousekeepingUseNoHeapOnTh
     reactor_->shutdown("test complete");
     echoing_reactor.shutdown("test complete");
     EXPECT_TRUE(echoing_reactor_thread.join_with_timeout(std::chrono::seconds(10)));
+}
+
+namespace {
+
+/// Uses every byte it is sent, at once, and counts how many times it was sent some.
+class TakingThread : public ApplicationThread {
+  public:
+    TakingThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "TakingThread", ThreadID{1}, make_queue_config(), make_allocator_config("TakingPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int64_t> bytes_taken{0};
+
+  protected:
+    void on_raw_socket_message(const EventMessage& message) override {
+        const int64_t received = message.tail_position() + message.payload_size();
+        const int64_t new_bytes = received - bytes_taken.load(std::memory_order_relaxed);
+        if (new_bytes > 0) {
+            commit_raw_bytes(message.connection_id(), new_bytes);
+            bytes_taken.store(received, std::memory_order_release);
+        }
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+};
+
+} // namespaces
+
+// The reactor thread does not use the heap to read from a connection it accepted, however long the peer's address. The
+// peer's address here is longer than the 15 characters that a string holds without the heap. 127.0.0.1 with a port of
+// five digits is exactly 15, so a peer at that address would not show a copy being made.
+TEST_F(TimerHeapUseIntegrationTest, ReadingFromAPeerWithALongAddressUsesNoHeapOnTheReactorThread) {
+    constexpr int64_t raw_buffer_capacity = 65'536;
+    configuration_.inactivity_check_interval_ = std::chrono::milliseconds(2);
+    reactor_ = std::make_unique<Reactor>(configuration_, registry_, logger_.logger);
+    reactor_->register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{1}, ProtocolType{ProtocolType::RawBytes}, raw_buffer_capacity);
+    auto taking = ApplicationThread::create<TakingThread>(logger_.logger, *reactor_);
+    reactor_->register_thread(taking);
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] {
+        count_for_this_thread = &allocations_on_the_reactor_thread;
+        reactor_->run();
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!reactor_->is_initialized() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    const int peer = ::socket(AF_INET, SOCK_STREAM, 0);
+    ASSERT_NE(peer, -1);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = ::inet_addr("127.100.100.100");
+    ASSERT_EQ(::bind(peer, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
+    address.sin_addr.s_addr = ::inet_addr("127.0.0.1");
+    address.sin_port = htons(reactor_->get_inbound_listener_port(0));
+    ASSERT_EQ(::connect(peer, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
+
+    // One byte at a time, each sent once the one before it has been taken, so that each is a read of its own.
+    int64_t sent = 0;
+    while (sent < exchanges_before_counting + exchanges_counted && std::chrono::steady_clock::now() < deadline) {
+        if (sent == exchanges_before_counting) {
+            counting_switched_on.store(true);
+        }
+        ASSERT_EQ(::send(peer, "x", 1, MSG_NOSIGNAL), 1);
+        ++sent;
+        while (taking->bytes_taken.load(std::memory_order_acquire) < sent && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
+    }
+    counting_switched_on.store(false);
+    ::close(peer);
+
+    EXPECT_EQ(taking->bytes_taken.load(), exchanges_before_counting + exchanges_counted);
+    EXPECT_EQ(allocations_on_the_reactor_thread.load(), 0) << "the reactor thread used the heap while it read from a peer";
 }
 
 } // namespaces

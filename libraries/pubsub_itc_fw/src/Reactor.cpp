@@ -1080,6 +1080,7 @@ void Reactor::on_housekeeping_tick() {
         PUBSUB_LOG(logger_, FwLogLevel::Warning, "Reactor: {} send(s) dropped since the last housekeeping tick, because connection id {} has gone", sends,
                    connection_id);
     });
+    inbound_manager_.report_reading_stops();
     inbound_manager_.check_for_inactive_connections();
     outbound_manager_.check_for_timed_out_connections();
 

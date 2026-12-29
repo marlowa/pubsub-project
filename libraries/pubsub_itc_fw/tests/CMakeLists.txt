@@ -9,6 +9,7 @@ add_executable(pubsub_itc_fw_tests
     CpuRegistryTest.cpp
     ExternalWalSubscriberRegistryTest.cpp
     Crc32cTest.cpp
+    ReadingStopsTest.cpp
     SendsToGoneConnectionsTest.cpp
     MetricKeyTest.cpp
     PrometheusEndpointTest.cpp
@@ -131,6 +132,20 @@ else()
 endif()
 
 discover_project_tests(pubsub_itc_fw_tests)
+
+# Compiles the slab allocator again, with a point at which the test can act between two of its steps. The library's own
+# copy has no such point (see SlabSwitchRaceTest.cpp).
+add_executable(pubsub_itc_fw_slab_switch_race_tests
+    SlabSwitchRaceTest.cpp
+    ../src/ExpandableSlabAllocator.cpp
+)
+target_compile_definitions(pubsub_itc_fw_slab_switch_race_tests PRIVATE PUBSUB_ITC_FW_PAUSE_BEFORE_SLAB_SWITCH)
+target_link_libraries(pubsub_itc_fw_slab_switch_race_tests PRIVATE
+    pubsub_itc_fw
+    pubsub_itc_fw_test_helpers
+    GTest::gtest_main
+)
+discover_project_tests(pubsub_itc_fw_slab_switch_race_tests)
 
 # Install test executable -> bin
 install(TARGETS pubsub_itc_fw_tests
