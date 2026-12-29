@@ -119,6 +119,7 @@ MatchingEnginePublisherThread::MatchingEnginePublisherThread(pubsub_itc_fw::Appl
           *this, std::string(pubsub_itc_fw_app::to_string(pubsub_itc_fw_app::Topic::technical_events)),
           [](int16_t pdu_id) { return pubsub_itc_fw_app::pdu_in_topic(pdu_id, pubsub_itc_fw_app::Topic::technical_events); }, wal_, 0,
           pubsub_itc_fw::TopicPublisher::default_max_records_per_page, fix_common::make_envelope_record_reader(envelope_arena_bytes)) {
+    register_extra_thread(last_state_.writer_pthread_id(), last_state_thread_name);
     if (config.recorder_backlog_enabled) {
         recorder_backlog_.emplace(config.recorder_backlog_alarm_after, recorder_backlog_check_interval);
         register_recorder_backlog_metrics();
@@ -917,10 +918,10 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
     }
     if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
         // The other components stop from now on; their leaving is expected (docs/venue/start_and_end_of_day.md, section
-        // 4.4). Noted first, because writing the last-state file takes some milliseconds.
+        // 4.4).
         note_the_day_has_ended();
     }
-    last_state_.record(pubsub_itc_fw_app::to_string(event.phase));
+    last_state_.record(event.phase);
     last_phase_recorded_ = event.phase;
     if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayBegin) {
         end_of_day_stop_.last_execution_report_is(event.last_execution_report_seq_no);
@@ -965,6 +966,8 @@ void MatchingEnginePublisherThread::stop_if_the_day_is_done() {
     if (decision == EndOfDayStop::Decision::NothingYet) {
         return;
     }
+    // The next start must find the end on the disk, or the component would take itself to have the day still to do.
+    last_state_.wait_until_written();
     const std::string the_end = fmt::format("the end-of-day end of trading day {} at seq={}, published, and the time to stay up after it passed",
                                             config_.trading_day, end_of_day_seq_no_);
     const int64_t last_report = end_of_day_stop_.last_execution_report(newest_written);

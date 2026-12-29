@@ -68,6 +68,10 @@ change in any release.
 
 ### Fixed
 
+- **A slow disk no longer holds up the threads that handle orders when the trading phase changes.** The matching engine, the
+  sequencer, the order gateways and the matching engine publisher have a thread of their own write their last-state files, and wait
+  for it only before stopping for the end of the day. A write that fails during the day is logged as an Error and no longer stops
+  the component (BUG-0399). Scenario 180 checks this.
 - **After a change of sequencer leader at a busy time, members are no longer sent again nearly every report they already
   had.** The new leader repeats only those of about the last 100 milliseconds, as intended (BUG-0395).
 - **A gateway that asks again for a member's reports, while an earlier request is still being answered, no longer mixes the

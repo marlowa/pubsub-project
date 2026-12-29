@@ -3,20 +3,19 @@
 | | |
 |---|---|
 | Bugs recorded | 403 |
-| Open | 70 (36 defects, 34 tasks) |
-| Closed | 333 |
+| Open | 69 (35 defects, 34 tasks) |
+| Closed | 334 |
 | Next id | BUG-0404 |
 
 ## Open bugs by severity
 
-4 high, 26 medium, 40 low.
+3 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
-| [BUG-0399](#bug_0399) | high | defect | Each change of trading phase makes the threads that handle orders wait for the disk, to write the last-state file; an engine waited 4.9 seconds and lost the lead |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -2566,6 +2565,8 @@ arrives in the new message. Andrew confirmed the severity as high on the same da
 **Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
 possible repeat.
 
+## Closed
+
 ### BUG-0399: Each change of trading phase makes the threads that handle orders wait for the disk, to write the last-state file; an engine waited 4.9 seconds and lost the lead {#bug_0399}
 
 | | |
@@ -2573,6 +2574,7 @@ possible repeat.
 | Severity | high |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
+| Fixed | 2026-12-29 -- a thread of its own writes the last-state file, and the component waits for it only before stopping for the end of the day |
 | How | A run of `ha_test.py` scenario 176 in which the trading day never opened, a minute after a build on the same disk |
 | Impact | When the disk is slow at a change of phase, such as the open, a leading matching engine or sequencer can stop for longer than its lease and lose the lead. Where no other instance can take over, trading does not start. A gateway stops serving its members for as long as its own write takes |
 | Description | Each component keeps a small file saying the last trading phase it has seen, so that one started again after the end of the day knows to stop. It writes the file at every change of phase, on the thread that handles orders and renews the lease, and flushes the file and then its directory to the disk before going on |
@@ -2588,13 +2590,18 @@ the scenario runs no second engine, and the day did not open within the minute t
 **Where.** `LastStateFile::record`, called by `MatchingEngineThread`, `SequencerThread`, `FixOrderGatewayThread`,
 `BinaryOrderGatewayThread` and `MatchingEnginePublisherThread` when they learn of a new phase.
 
-**What is wanted.** The file is written by another thread. `BackgroundRecorder` already does this for lease promises and for the
-arbiter's statements ([BUG-0142](#bug_0142)). Only the end-of-day end has to be on the disk before the component stops, and by then it
-handles no orders, so it can wait there. A scenario makes the write slow at a change of phase, and checks that no lease runs out.
+**The correction.** Each of the five components has a `LastStateRecorder`, whose own thread writes the file. The thread that handles
+orders hands over the new phase and goes on at once. If several phases pass while one write is under way, only the latest is written
+after it. A component waits for the file only just before it stops for the end of the day, when it handles no more orders. A write that
+fails during the day is logged as an Error and the component goes on; one that fails at the end of the day stops the component with a
+failure status.
 
-**Principle.** Breaks F4: no order-handling thread waits for the disk.
+**Tests.** `LastStateRecorderTest` has six tests. `ha_test.py` scenario 180 makes every flush of a last-state file take 5 seconds, opens the
+day, trades, and closes the market. No sequencer or matching engine may lose its lease, and at the end of the day every component's file must
+say that the day has ended. The scenario failed with the matching engine made, on purpose, to wait for the file at each change of phase, and
+again with the sequencer made, on purpose, to stop without waiting for it.
 
-## Closed
+**Principle.** It broke F4: no order-handling thread waits for the disk.
 
 ### BUG-0403: Scenarios 81 and 101 cannot pass, because the member they use is not up to date when its reports are to be held {#bug_0403}
 

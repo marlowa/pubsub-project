@@ -24,6 +24,7 @@
 #include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/InstancesBarredFromLeading.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
+#include <pubsub_itc_fw/LastStateRecorder.hpp>
 #include <pubsub_itc_fw/LeasePromiseStore.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -472,7 +473,10 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
 
     // The file of this instance's last trading state, written as each phase is noted (docs/venue/start_and_end_of_day.md,
     // section 4.2, decision 5).
-    pubsub_itc_fw::LastStateFile last_state_{config_.last_state_file, config_.trading_day};
+    // Writes the last-state file on a thread of its own, whose Linux name this is; a name can hold at most 15 characters.
+    static constexpr const char* last_state_thread_name = "seqLastState";
+    pubsub_itc_fw::LastStateRecorder<pubsub_itc_fw_app::TradingPhase> last_state_{
+        get_logger(), pubsub_itc_fw::LastStateFile(config_.last_state_file, config_.trading_day), last_state_thread_name};
     // After a record has been noted in the venue's state: records a change of phase in the last-state file, and, for the
     // end-of-day end held as a follower, stops this instance for the end of day. A leader stops
     // once its follower holds the end (TradingPhaseRequests).

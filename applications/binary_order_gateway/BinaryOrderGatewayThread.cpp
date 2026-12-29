@@ -113,6 +113,7 @@ BinaryOrderGatewayThread::BinaryOrderGatewayThread(pubsub_itc_fw::ApplicationThr
     , sequencer_secondary_connection_id_{}
     , client_inbound_service_("inbound:" + std::to_string(config.listen_port))
     , execution_report_inbound_service_("inbound:" + std::to_string(config.execution_report_listen_port)) {
+    register_extra_thread(last_state_.writer_pthread_id(), last_state_thread_name);
     // Registered here rather than in the initialiser list because the handle is a value and
     // default-constructs unbound, so unconfigured bounds simply leave it recording
     // nowhere. Deliberately identical to the FIX gateway's registration -- same metric name,
@@ -1164,7 +1165,7 @@ void BinaryOrderGatewayThread::note_phase_for_the_end_of_day(const fix_common::T
     if (!told.day_started || last_phase_recorded_ == told.phase) {
         return;
     }
-    last_state_.record(pubsub_itc_fw_app::to_string(told.phase));
+    last_state_.record(told.phase);
     last_phase_recorded_ = told.phase;
     if (told.phase != pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
         return;
@@ -1185,6 +1186,8 @@ void BinaryOrderGatewayThread::note_phase_for_the_end_of_day(const fix_common::T
                "BinaryOrderGatewayThread: the end-of-day end of trading day {} -- {} logged-on member(s) sent Logout saying the trading day has ended; "
                "stopping for the end of day",
                told.trading_day, members_logged_out);
+    // The next start must find the end on the disk, or the component would take itself to have the day still to do.
+    last_state_.wait_until_written();
     stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}, every member logged out", told.trading_day));
 }
 

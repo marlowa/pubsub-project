@@ -1836,6 +1836,10 @@ class Scenario(NamedTuple):
     # writing the end, while the follower sequencer, stopped, cannot acknowledge it. Either way the day must end and every
     # other component stop by itself for the end of day (docs/venue/start_and_end_of_day.md, section 4.2, decision 4).
     end_of_day_leader_stops: str = ""
+    # How long each write of a last-state file takes to reach the disk, in every component that follows the trading phases;
+    # 0 for as long as the disk itself takes. The trading day is opened, traded on and ended with the disk so slow, and no
+    # sequencer or matching engine may lose its lease meanwhile (BUG-0399). See run_scenario's "slow last-state files" block.
+    slow_last_state_writes_ms: int = 0
     # When True, the primary sequencer, matching engine, arbiter and publisher are stopped once the venue is open, and each
     # is started by hand for the next trading day on the files this day left. Each must refuse to start, naming a file and
     # the day it belongs to; with its small files moved aside, the sequencer and the publisher must refuse the WAL and the
@@ -6986,6 +6990,31 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 180 -- a disk slow to take the last-state files holds up nothing.
+    #
+    # docs/bug_list.md, BUG-0399. Every component that follows the trading phases writes its last-state file at each change
+    # of phase, and each such write is made to take 5 seconds, longer than the 3-second lease. The day is opened, a member
+    # trades, and the market is closed. No sequencer or matching engine may lose its lease, as one that waited for the disk
+    # on the thread that renews it would, and every order must be answered. Then the day is ended: each component must stop
+    # by itself, and must have waited until the end was in its last-state file, because that is what tells it, if it is
+    # started again, that its day is done.
+    Scenario(
+        number=180,
+        short_name="slow_disk_at_changes_of_phase",
+        description="A disk that takes 5 seconds to store each last-state file holds up no component when the trading phase changes",
+        expected_outcome=(
+            "no sequencer or matching engine loses its lease as the day opens and the market closes, every order is answered, and every "
+            "component stops for the end of day with the end in its last-state file"
+        ),
+        me_ha=True,
+        with_publishers=True,
+        binary_gateway=True,
+        slow_last_state_writes_ms=5000,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -8375,6 +8404,39 @@ def check_gateway_types(prefix: Path) -> None:
 # counts in whole seconds and asks with a TestRequest after the interval and a fifth: with an interval below five the
 # TestRequest falls due in the same second as the Heartbeat, and takes its place.
 _QUIET_SESSION_HEARTBEAT_INTERVAL = 5
+
+
+def check_slow_last_state_files(prefix: Path, processes: dict[str, subprocess.Popen], milliseconds: int) -> None:
+    """Scenario 180: closes the market and ends the day with every write of a last-state file taking milliseconds, and requires that
+    no sequencer or matching engine has lost its lease since it started, and that each component stops with the end in its file."""
+    slowed = [name for name in processes if keeps_a_last_state_at_each_phase(name)]
+    never_slowed = [name for name in slowed if not slow_sync_confirmation(prefix, name).is_file()]
+    if never_slowed:
+        die(f"slow last-state files: {never_slowed} never had a write slowed, so nothing has been tested")
+    closed = operator_requests.enter_phases(prefix, TRADING_DAY, ("Closed",), "ha_test", timeout=60.0, say=log)
+    if not operator_requests.entered(prefix, closed):
+        die(f"slow last-state files: the market did not close: {closed.lines}")
+    # Long enough for the write to end, and for a lease that was not renewed meanwhile to be reported as run out.
+    time.sleep(milliseconds / 1000 + 2.0)
+    for name in ("sequencer_primary", "sequencer_secondary", "matching_engine_primary", "matching_engine_secondary"):
+        if await_expectation(expect_lease(name, "RanOut"), 0.0, 0)[0]:
+            die(f"slow last-state files: {name}'s lease ran out, while a write of its last-state file took {milliseconds} ms")
+    log(f"  the day opened and the market closed, each write of a last-state file taking {milliseconds} ms, and no lease ran out -- OK")
+
+    ended = operator_requests.enter_phases(prefix, TRADING_DAY, ("EndOfDayBegin",), "ha_test", timeout=60.0, say=log)
+    if not operator_requests.entered(prefix, ended):
+        die(f"slow last-state files: the end of day did not begin: {ended.lines}")
+    deadline = time.monotonic() + _END_OF_DAY_STOP_TIMEOUT
+    while time.monotonic() < deadline and any(process.poll() is None for process in processes.values()):
+        time.sleep(0.2)
+    statuses = {name: process.poll() for name, process in processes.items()}
+    if any(status != _STOPPED_FOR_THE_END_OF_DAY for status in statuses.values()):
+        die(f"slow last-state files: every component was to stop for the end of day within {_END_OF_DAY_STOP_TIMEOUT:.0f}s, with status "
+            f"{_STOPPED_FOR_THE_END_OF_DAY}; their statuses are {statuses} (None is still running)")
+    said = {name: (prefix / "run" / f"{name}.last_state").read_text(encoding="utf-8").strip() for name in slowed}
+    if any(text != f"trading_day={TRADING_DAY} EndOfDayEnd" for text in said.values()):
+        die(f"slow last-state files: a component stopped before the end of the day was in its last-state file: {said}")
+    log(f"  every component stopped for the end of day, and the last-state files of {', '.join(slowed)} say the day has ended -- OK")
 
 
 def check_drop_copy_end_of_day(prefix: Path, args, app_procs: list) -> None:
@@ -9973,6 +10035,25 @@ def blocked_peer_environment(prefix: Path, flag: Path) -> dict[str, str]:
              for which in ("primary", "secondary")]
     return {"LD_PRELOAD": str(library), "PUBSUB_TEST_BLOCK_PORTS": ",".join(ports), "PUBSUB_TEST_BLOCK_FLAG": str(flag),
             "PUBSUB_TEST_BLOCK_CONFIRMATION": str(block_confirmation(flag))}
+
+
+def slow_last_state_environment(prefix: Path, name: str, milliseconds: int) -> dict[str, str]:
+    """The environment that makes libslow_syncs.so slow each write of the named component's last-state file to the disk."""
+    library = prefix / "lib" / "libslow_syncs.so"
+    if not library.is_file():
+        die(f"{library} is not installed; it is built with the sequencer and installed by devsetup.sh")
+    return {"LD_PRELOAD": str(library), "PUBSUB_TEST_SLOW_SYNC_FILES": ".last_state", "PUBSUB_TEST_SLOW_SYNC_MILLISECONDS": str(milliseconds),
+            "PUBSUB_TEST_SLOW_SYNC_CONFIRMATION": str(slow_sync_confirmation(prefix, name))}
+
+
+def slow_sync_confirmation(prefix: Path, name: str) -> Path:
+    """The file libslow_syncs.so creates when it first slows a write of the named component's last-state file."""
+    return prefix / "var" / f"slow_syncs_{name}.confirmed"
+
+
+def keeps_a_last_state_at_each_phase(name: str) -> bool:
+    """Whether the named component writes its last-state file at every change of phase, and not only at the end of the day."""
+    return name.startswith(("sequencer_", "matching_engine", "fix_order_gateway", "binary_order_gateway"))
 
 
 def block_confirmation(flag: Path) -> Path:
@@ -12670,6 +12751,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 extra_environment = broken_engine_link_environment(prefix, block_flag)
             if (scenario.assert_kept_reports_sent_on_promotion or scenario.block_leading_engine_reports) and name == leading_at_launch:
                 extra_environment = blocked_engine_reports_environment(prefix, block_flag, name)
+            if scenario.slow_last_state_writes_ms > 0 and keeps_a_last_state_at_each_phase(name):
+                slow_sync_confirmation(prefix, name).unlink(missing_ok=True)
+                extra_environment = slow_last_state_environment(prefix, name, scenario.slow_last_state_writes_ms)
+                log(f"  {name} takes {scenario.slow_last_state_writes_ms} ms to write its last-state file to the disk")
             if scenario.assert_reports_held_for_unconnected_gateway and name in ("sequencer_primary", "sequencer_secondary"):
                 config = config_with_gateway_report_relay(config)
                 log(f"  {name} sends reports to fix_order_gateway_a through a relay on port {sorted(_GATEWAY_REPORT_RELAY_PORTS)}, which accepts nothing yet")
@@ -13262,7 +13347,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 and not scenario.assert_engine_death_not_voided and not scenario.assert_crashing_cancel_voided and not scenario.assert_lease_lost_and_regained
                 and not scenario.assert_engine_stops_working and not scenario.assert_following_engine_stop_signalled
                 and not scenario.assert_restarted_engine_repeats_few_reports
-                and not scenario.end_of_day_leader_stops):
+                and not scenario.end_of_day_leader_stops and not scenario.slow_last_state_writes_ms):
             # The promotion has already been observed by the time this runs, so this confirms an absence: the engine is
             # asked for a checkpoint first, and a cancel it sent cannot still be on its way.
             promoted_engine = resolved(ENGINE_FOLLOWING_AT_START)
@@ -15620,6 +15705,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
             stopped_for_the_end_of_day(others, 60.0)
             log(f"  every {'' if scenario.end_of_day_leader_stops == 'between_the_events' else 'other '}component, {follower} among them, "
                 f"stops for the end of day, with status 3 -- OK")
+
+        # ── Slow last-state files (BUG-0399) ──
+        if scenario.slow_last_state_writes_ms > 0:
+            check_slow_last_state_files(prefix, dict(app_procs), scenario.slow_last_state_writes_ms)
 
         if scenario.assert_trading_day_by_schedule:
             venue_messages, _ = operator_requests.load_messages(prefix)

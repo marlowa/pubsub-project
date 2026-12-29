@@ -542,6 +542,12 @@ loss is treated as it is during the day.
 - `LastStateFile`: the file of decision 5, at the path in the component's configuration; it writes the trading day and
   the phase under a temporary name and renames it into place, and reads it at start-up, so that a component finding
   the end-of-day end of its own day exits at once with status 3.
+- `LastStateRecorder`: writes that file on a thread of its own, for a component that follows every phase, because
+  flushing the file can take seconds on a busy disk, and the component's own thread handles orders and renews its
+  lease. The component waits for the write only just before it stops for the end of the day, so that the end is
+  on the disk before it exits. A write that fails during the day is logged as an Error and the component goes on; one
+  that fails at the end of the day stops the component with a failure status, because the file would not say that
+  its day is done.
 - A way for a component to stop the reactor for the end of day, after which its `main` returns status 3
   (`STOPPED_FOR_THE_END_OF_DAY`, the status `scripts/launch.py` already acts on).
 

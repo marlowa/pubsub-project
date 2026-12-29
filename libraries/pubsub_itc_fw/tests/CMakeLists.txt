@@ -85,6 +85,7 @@ add_executable(pubsub_itc_fw_tests
     UnansweredCommandsTest.cpp
     GatheredWritingTest.cpp
     LastStateFileTest.cpp
+    LastStateRecorderTest.cpp
     PacedResendTest.cpp
     WalFollowerClientTest.cpp
     WalFollowerServiceTest.cpp

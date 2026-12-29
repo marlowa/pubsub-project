@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/IncrementalRehashMap.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
+#include <pubsub_itc_fw/LastStateRecorder.hpp>
 #include <pubsub_itc_fw/MappedRecordRing.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -440,7 +441,10 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
 
     // The file of this instance's last trading state, written as each phase is applied (docs/venue/start_and_end_of_day.md,
     // section 4.2, decision 5).
-    pubsub_itc_fw::LastStateFile last_state_{config_.last_state_file, config_.trading_day};
+    // Writes the last-state file on a thread of its own, whose Linux name this is; a name can hold at most 15 characters.
+    static constexpr const char* last_state_thread_name = "meLastState";
+    pubsub_itc_fw::LastStateRecorder<pubsub_itc_fw_app::TradingPhase> last_state_{
+        get_logger(), pubsub_itc_fw::LastStateFile(config_.last_state_file, config_.trading_day), last_state_thread_name};
     // The end-of-day end was applied while this instance was catching up: it stops for the end of day once caught up, not
     // part of the way through (decision 8).
     bool end_of_day_met_while_catching_up_{false};

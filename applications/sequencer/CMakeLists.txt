@@ -110,6 +110,25 @@ install(TARGETS block_sends_to_ports
         LIBRARY DESTINATION lib
 )
 
+# Loaded with LD_PRELOAD into a venue's components by ha_test.py, to make syncing chosen files to the disk take seconds,
+# as a busy disk does (BUG-0399). Not for a live venue. It defines its own fsync, so the same clang-tidy check is turned
+# off for it, for the same reason.
+add_library(slow_syncs SHARED
+        tools/SlowSyncs.cpp
+)
+
+target_link_libraries(slow_syncs PRIVATE
+        ${CMAKE_DL_LIBS}
+)
+
+if(CMAKE_CXX_CLANG_TIDY)
+    set_target_properties(slow_syncs PROPERTIES CXX_CLANG_TIDY "${block_sends_to_ports_clang_tidy}")
+endif()
+
+install(TARGETS slow_syncs
+        LIBRARY DESTINATION lib
+)
+
 # ── Unit tests ────────────────────────────────────────────────────────────────
 # The configuration loader is the part worth testing here: it grew an array-of-tables
 # parse with duplicate detection and an enabled filter, and a mistake in it produces a

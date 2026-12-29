@@ -24,6 +24,7 @@
 #include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/HistogramHandle.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
+#include <pubsub_itc_fw/LastStateRecorder.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
@@ -698,7 +699,10 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // day has ended, and stops this gateway for the end of day (docs/venue/start_and_end_of_day.md, section 4.4, decision
     // 12).
     void note_phase_for_the_end_of_day(const fix_common::TradingSessionState& told);
-    pubsub_itc_fw::LastStateFile last_state_{config_.last_state_file, config_.trading_day};
+    // Writes the last-state file on a thread of its own, whose Linux name this is; a name can hold at most 15 characters.
+    static constexpr const char* last_state_thread_name = "fixLastState";
+    pubsub_itc_fw::LastStateRecorder<pubsub_itc_fw_app::TradingPhase> last_state_{
+        get_logger(), pubsub_itc_fw::LastStateFile(config_.last_state_file, config_.trading_day), last_state_thread_name};
     std::optional<pubsub_itc_fw_app::TradingPhase> last_phase_recorded_;
     // Sends @p session a TradingSessionStatus (35=h) saying what the venue is doing: unsolicited when @p request_id is
     // empty, otherwise in answer to the TradingSessionStatusRequest (35=g) that carried it as TradSesReqID (335).

@@ -240,6 +240,7 @@ SequencerThread::SequencerThread(pubsub_itc_fw::ApplicationThread::ConstructorTo
         background_promise_recorder_.emplace(*lease_promise_store_, promise_recorder_thread_name);
         register_extra_thread(background_promise_recorder_->writer_pthread_id(), promise_recorder_thread_name);
     }
+    register_extra_thread(last_state_.writer_pthread_id(), last_state_thread_name);
 }
 
 void SequencerThread::on_initial_event() {
@@ -2413,6 +2414,8 @@ int32_t SequencerThread::PhaseLinks::trading_day_started_for() const {
 }
 
 void SequencerThread::PhaseLinks::stop_for_end_of_day(int64_t end_seq_no) {
+    // The next start must find the end on the disk, or the component would take itself to have the day still to do.
+    owner_.last_state_.wait_until_written();
     owner_.ApplicationThread::stop_for_end_of_day(fmt::format(
         "the end-of-day end of trading day {} at seq={}, held by both sequencers or waited for as long as allowed", owner_.config_.trading_day, end_seq_no));
 }
@@ -2432,15 +2435,14 @@ void SequencerThread::after_noting(const VenueStateFromTheWal::Noted& noted, Ven
         pubsub_itc_fw::required_value(venue_state_.trading_phase().latest(), "SequencerThread: the latest trading phase").phase;
     if (phase == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
         // From now on every other component stops, so their leaving is expected: no Warning, no halt for an absent engine,
-        // and no Error for a follower gone (docs/venue/start_and_end_of_day.md, section 4.4, item 5). Noted before the
-        // last-state file is written, which takes some milliseconds.
+        // and no Error for a follower gone (docs/venue/start_and_end_of_day.md, section 4.4, item 5).
         note_the_day_has_ended();
         presence_.note_the_day_has_ended();
         if (replicated_wal_.has_value()) {
             replicated_wal_->note_the_day_has_ended();
         }
     }
-    last_state_.record(pubsub_itc_fw_app::to_string(phase));
+    last_state_.record(phase);
     // Only the follower stops here. The leader stops once the follower holds the end (TradingPhaseRequests). A sequencer
     // opening a WAL that already ends the day goes on: one restarted after the end has already exited on its last-state
     // file, and one started on a copy of a day's WAL, as a check does, has to serve it.
@@ -2452,6 +2454,8 @@ void SequencerThread::after_noting(const VenueStateFromTheWal::Noted& noted, Ven
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "SequencerThread: the end-of-day end of trading day {} at seq={} is held, as the follower -- stopping for the end of day", config_.trading_day,
                seq_no);
+    // The next start must find the end on the disk, or the component would take itself to have the day still to do.
+    last_state_.wait_until_written();
     ApplicationThread::stop_for_end_of_day(fmt::format("the end-of-day end of trading day {} at seq={}", config_.trading_day, seq_no));
 }
 

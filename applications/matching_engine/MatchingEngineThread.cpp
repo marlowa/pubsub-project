@@ -259,6 +259,7 @@ MatchingEngineThread::MatchingEngineThread(pubsub_itc_fw::ApplicationThread::Con
         background_promise_recorder_.emplace(lease_promise_store_, promise_recorder_thread_name);
         register_extra_thread(background_promise_recorder_->writer_pthread_id(), promise_recorder_thread_name);
     }
+    register_extra_thread(last_state_.writer_pthread_id(), last_state_thread_name);
 }
 
 void MatchingEngineThread::on_initial_event() {
@@ -2396,10 +2397,10 @@ void MatchingEngineThread::apply_technical_event_command(const pubsub_itc_fw_app
     if (result.applied) {
         if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
             // The other components stop from now on; their leaving is expected (docs/venue/start_and_end_of_day.md,
-            // section 4.4, item 5). Noted before the last-state file is written, which takes some milliseconds.
+            // section 4.4, item 5).
             note_the_day_has_ended();
         }
-        last_state_.record(pubsub_itc_fw_app::to_string(event.phase));
+        last_state_.record(event.phase);
         if (event.phase == pubsub_itc_fw_app::TradingPhase::EndOfDayEnd) {
             if (role_.catching_up()) {
                 end_of_day_met_while_catching_up_ = true;
@@ -2453,6 +2454,8 @@ void MatchingEngineThread::stop_for_end_of_day_at(int64_t sequence_number) {
     // section 4.1).
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MatchingEngineThread: the end-of-day end of trading day {} at seq={} -- stopping for the end of day", config_.trading_day, sequence_number);
+    // The next start must find the end on the disk, or the component would take itself to have the day still to do.
+    last_state_.wait_until_written();
     ApplicationThread::stop_for_end_of_day(fmt::format("the end-of-day end of trading day {}, at seq={}", config_.trading_day, sequence_number));
 }
 

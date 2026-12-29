@@ -182,6 +182,13 @@ most about a second of records; the thread that handles orders never waits for i
 outcome at a later lease tick, without a lock and without waiting; a promise to the peer that the record on disk does not
 yet cover is refused until the write has finished.
 
+Each component that follows the trading phases writes the phase to its last-state file on a thread of its own, with
+`LastStateRecorder`, and goes on handling orders meanwhile. It waits for the disk only just before it stops for the end
+of the day, when it has no more orders to handle, because a component started again must find there that its day has
+ended ([start_and_end_of_day.md](venue/start_and_end_of_day.md), section 4.4). `ha_test.py` scenario 180 makes every such
+write take 5 seconds, longer than a lease, and requires that no sequencer or matching engine loses its lease when the
+day opens or the market closes.
+
 **Reading the log for another component.** A component that follows the sequencer's log (the follower
 sequencer when it rejoins, a matching engine when it starts or is promoted, and the matching engine
 publishers) is sent the records it lacks by the leading sequencer's reading thread, a thread of its own, and

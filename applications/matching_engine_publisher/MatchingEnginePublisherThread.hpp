@@ -13,6 +13,7 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/LastStateFile.hpp>
+#include <pubsub_itc_fw/LastStateRecorder.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/RequiredValue.hpp>
@@ -145,7 +146,10 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // End of day (docs/venue/start_and_end_of_day.md, section 4.4). The phase of each TechnicalEvent written to the copy
     // of the WAL is recorded in the last-state file; once the end-of-day end has been written, the publisher stays up for
     // the configured time, so that a subscriber reconnecting meanwhile still receives the end, and then stops.
-    pubsub_itc_fw::LastStateFile last_state_{config_.last_state_file, config_.trading_day};
+    // Writes the last-state file on a thread of its own, whose Linux name this is; a name can hold at most 15 characters.
+    static constexpr const char* last_state_thread_name = "mepLastState";
+    pubsub_itc_fw::LastStateRecorder<pubsub_itc_fw_app::TradingPhase> last_state_{
+        get_logger(), pubsub_itc_fw::LastStateFile(config_.last_state_file, config_.trading_day), last_state_thread_name};
     std::optional<pubsub_itc_fw_app::TradingPhase> last_phase_recorded_;
     pubsub_itc_fw::TimerID end_of_day_timer_id_{};
     int64_t end_of_day_seq_no_{0};
