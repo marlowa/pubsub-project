@@ -5023,7 +5023,7 @@ _SCENARIOS: list[Scenario] = [
 
     # 71 -- commands discarded with a closed connection to the leader are sent again when it reconnects.
     #
-    # Gateway a is started allowing only 100 sends to wait on a connection, with a 16 KiB socket send
+    # Gateway a is started allowing only 4,096 sends to wait on a connection, with a 16 KiB socket send
     # buffer. The leading sequencer is stopped, as a debugger or a long pause of the machine would stop
     # it, for less than its lease, so that it still leads when it runs again. A member sends orders until
     # the gateway's queue for the sequencer is full and the gateway closes the connection, discarding the
@@ -9203,9 +9203,10 @@ def wait_for_fix_logon(gateway: str, since: int, timeout: float) -> str:
 
 
 # How many sends gateway a may hold waiting on one connection in scenario 71, and its socket send buffer:
-# small enough that a member's orders fill the queue for a stopped sequencer within a second. The
-# smallest limit a gateway accepts, because it must hold several batches of a resend.
-_SMALL_SEND_QUEUE  = 1024
+# small enough that a member's orders fill the queue for a stopped sequencer within a second. A gateway lets at most half as
+# many of a member's reports wait for its connection, and accepts no limit on those below 2,048, so this is the smallest.
+_SMALL_SEND_QUEUE  = 4096
+_FEWEST_REPORTS_WAITING = 2048
 _SMALL_SEND_BUFFER = 16384
 
 
@@ -9223,6 +9224,7 @@ def config_with_small_send_queue(config: Path) -> Path:
     instead of it for one scenario. The original is not touched, so nothing has to be put back if the
     scenario fails part-way."""
     return config_with_values(config, {("reactor", "connection_waiting_sends_maximum"): str(_SMALL_SEND_QUEUE),
+                                       ("members", "reports_waiting_maximum"): str(_FEWEST_REPORTS_WAITING),
                                        ("reactor", "socket_send_buffer_size"): str(_SMALL_SEND_BUFFER)},
                               config.with_name(config.stem + "_small_send_queue.toml"))
 

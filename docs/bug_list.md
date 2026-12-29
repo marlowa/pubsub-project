@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 401 |
+| Bugs recorded | 402 |
 | Open | 70 (36 defects, 34 tasks) |
-| Closed | 331 |
-| Next id | BUG-0402 |
+| Closed | 332 |
+| Next id | BUG-0403 |
 
 ## Open bugs by severity
 
@@ -2595,6 +2595,18 @@ handles no orders, so it can wait there. A scenario makes the write slow at a ch
 **Principle.** Breaks F4: no order-handling thread waits for the disk.
 
 ## Closed
+
+### BUG-0402: Scenario 71 cannot pass, because it gives the FIX gateway a configuration the gateway refuses {#bug_0402}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- the scenario starts the gateway with limits it accepts: 4,096 sends waiting on a connection and 2,048 of a member's reports. It passed three times running, and each time the gateway's queue for the stopped sequencer still filled |
+| How | A run of the whole set of scenarios |
+| Impact | On the venue, none: the gateway was right to refuse. The scenario tests that orders discarded with a closed connection to the leading sequencer are sent again, and that was not tested until this was found |
+| Description | The scenario lets few sends wait on the gateway's connections, so that the queue for a stopped sequencer fills quickly. The gateway requires `[members] reports_waiting_maximum` to be at most half that number, a rule that came with [BUG-0379](#bug_0379), and the scenario did not lower that setting to match. The gateway stopped at start-up, naming both settings |
 
 ### BUG-0401: An order gateway says it will cancel a member's orders when a logon it refused ends, though it cancels nothing {#bug_0401}
 
