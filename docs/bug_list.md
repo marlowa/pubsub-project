@@ -9,7 +9,7 @@
 
 ## Open bugs by severity
 
-5 high, 30 medium, 13 low.
+5 high, 32 medium, 11 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -22,6 +22,7 @@
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
+| [BUG-0104](#bug_0104) | medium | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0113](#bug_0113) | medium | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
 | [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
@@ -30,6 +31,7 @@
 | [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
+| [BUG-0291](#bug_0291) | medium | defect | While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds |
 | [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
@@ -49,13 +51,11 @@
 | [BUG-0383](#bug_0383) | medium | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
 | [BUG-0404](#bug_0404) | medium | defect | The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
-| [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
 | [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
 | [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
-| [BUG-0291](#bug_0291) | low | defect | While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds |
 | [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
@@ -987,7 +987,7 @@ full size and maps it into memory, which is not built for files that large.
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | medium |
 | Found | 2026-10-03 |
 | Recorded | 2026-10-03 |
 | How | Finding the cause of [BUG-0102](#bug_0102) |
@@ -1547,26 +1547,34 @@ as not run are test events only the sequencer and the matching engine send, whic
 3. Each new test made to fail on purpose before it is trusted, and `coverage_baseline.txt` regenerated in the same
    commit.
 
-### BUG-0291: While the reading thread sends a member 100,000 reports, about one order in a thousand from another member waits about 100 milliseconds {#bug_0291}
+### BUG-0291: While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds {#bug_0291}
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | medium |
 | Found | 2026-11-23 |
 | Recorded | 2026-11-23 |
 | How | `ha_test.py` scenario 132, written for [BUG-0113](#bug_0113) |
-| Impact | A member trading while another is sent a large answer sees a few acknowledgements delayed by about 100 milliseconds; the thread that sequences orders is not blocked, so most of its orders are answered as quickly as ever |
-| Description | While the sequencer's reading thread sends one member a large batch of its reports, about one order in a thousand from another member waits about 100 milliseconds for its acknowledgement. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
+| Impact | One member's recovery slows other members who did nothing to cause it, which is unfair to them. The usual wait for an acknowledgement is about 95 microseconds; while a large answer is being sent, some orders wait a thousand times that. After a fault that disconnects many members together, there are many large answers one after another, at a time when members most want to trade. No order is lost |
+| Description | While the sequencer's reading thread sends one member a large batch of its reports, other members' orders wait longer for their acknowledgements, some for about 100 milliseconds. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
 
 **What was measured, 23 November 2026.** Scenario 132: a member owed 100,000 undelivered reports logs on again while a
 binary member trades at 2,000 orders a second. The reading thread reads and sends the 100,000 reports in about 408
 milliseconds. The trading member's waits for an acknowledgement, over its 20,000 orders: median 95 microseconds, 99th
 percentile 7.4 milliseconds, 99.9th percentile 96 milliseconds, longest 106 milliseconds.
 
+**What those figures mean while the answer is being sent.** They are shares of the whole ten seconds of the test, and the
+answer took 0.4 seconds of it, in which the member sent about 800 orders. About 200 orders waited 7.4 milliseconds or
+more, and about 20 waited 96 or more. If those fell within the 0.4 seconds, which was not measured, one order in four
+sent at that time waited 7 milliseconds or more, and one in forty about 100.
+
 **Not yet known: why.** The thread that sequences orders no longer reads the WAL for the answer. One candidate is the
 sequencer process's reactor, which carries every send of the process: the reading thread gives it 100,000 report
 messages in about 400 milliseconds, and the order path's own sends wait behind them in its queue. Another is the FIX
 gateway relaying the same 100,000 reports. Neither has been measured.
+
+**Also not known.** Whether anything limits how often one member can ask for a large answer. If nothing does, a member
+could slow the others by asking again and again.
 
 **What is wanted.** The delay attributed by measurement, stage by stage along the order path, as
 [latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
