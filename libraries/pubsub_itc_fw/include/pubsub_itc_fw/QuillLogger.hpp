@@ -12,6 +12,7 @@
 #include <quill/core/LogLevel.h>
 #include <quill/sinks/Sink.h>
 
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 #include <pubsub_itc_fw/FileOpenMode.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/QuillLoggerFrontendOptions.hpp>
@@ -220,6 +221,8 @@ class QuillLogger {
     FwLogLevel applog_level_;
     FwLogLevel syslog_level_;
     RollingLogfileConfiguration m_rolling_logfile_configuration;
+    // Holds the log file, so that a second copy of the program is refused and does not empty it. Unset for a logger with no file.
+    std::unique_ptr<ExclusiveUse> exclusive_use_;
 
     quill::LoggerImpl<QuillLoggerFrontendOptions>* quill_logger_{nullptr};
 };

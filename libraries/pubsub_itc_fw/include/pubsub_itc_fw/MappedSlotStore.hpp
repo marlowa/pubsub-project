@@ -6,7 +6,10 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 
 namespace pubsub_itc_fw {
 
@@ -212,6 +215,9 @@ class MappedSlotStore {
     [[nodiscard]] const SlotHeader* slot(SlotIndex index) const;
 
     void* base_{nullptr};
+    // Held while the store is open, so that a second copy of the program is refused.
+    std::unique_ptr<ExclusiveUse> exclusive_use_;
+
     size_t mapped_size_{0};
     uint32_t payload_size_{0};
     SlotIndex slot_count_{0};

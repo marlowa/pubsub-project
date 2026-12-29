@@ -5,8 +5,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
+
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 
 namespace pubsub_itc_fw {
 
@@ -148,6 +151,9 @@ class MappedRecordRing {
     void write_frame(uint64_t position, int64_t key, uint32_t size, uint32_t kind, size_t total);
 
     void* base_{nullptr};
+    // Held while the ring is open, so that a second copy of the program is refused.
+    std::unique_ptr<ExclusiveUse> exclusive_use_;
+
     size_t mapped_size_{0};
     size_t capacity_bytes_{0};
 };

@@ -38,10 +38,12 @@
 // relies on <syslog.h>, read here for the first time, to define them again as syslog's levels.
 #include <quill/sinks/SyslogSink.h>
 
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 #include <pubsub_itc_fw/FileOpenMode.hpp>
 #include <pubsub_itc_fw/FileSystemUtils.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggerUtils.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/QuillLoggerFrontendOptions.hpp>
 #include <pubsub_itc_fw/RollingLogfileConfiguration.hpp>
@@ -148,6 +150,13 @@ std::string QuillLogger::ensure_log_file_writable(const std::string& file_path) 
         return "QuillLogger::ensure_log_file_writable: cannot open '" + file_path + "' for writing";
     }
 
+    // Held only for this check. The logger takes it for as long as it lasts.
+    try {
+        const ExclusiveUse check(file_path);
+    } catch (const PubSubItcException& in_use) {
+        return in_use.what();
+    }
+
     return "";
 }
 
@@ -165,7 +174,10 @@ QuillLogger::~QuillLogger() {
 
 QuillLogger::QuillLogger(const std::string& file_path, FileOpenMode file_mode, FwLogLevel applog_level, FwLogLevel syslog_level,
                          const RollingLogfileConfiguration& rolling_logfile_configuration)
-    : applog_level_{applog_level}, syslog_level_{syslog_level}, m_rolling_logfile_configuration(rolling_logfile_configuration) {
+    : applog_level_{applog_level}
+    , syslog_level_{syslog_level}
+    , m_rolling_logfile_configuration(rolling_logfile_configuration)
+    , exclusive_use_(std::make_unique<ExclusiveUse>(file_path)) {
     ensure_backend_started();
 
     quill::FileSinkConfig file_config;

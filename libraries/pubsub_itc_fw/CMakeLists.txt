@@ -82,6 +82,7 @@ set(PUBSUB_ITC_FW_SRC
         src/Reactor.cpp
         src/SlabAllocator.cpp
         src/StringUtils.cpp
+        src/ExclusiveUse.cpp
         src/FileSystemUtils.cpp
         src/TcpAcceptor.cpp
         src/TcpConnector.cpp

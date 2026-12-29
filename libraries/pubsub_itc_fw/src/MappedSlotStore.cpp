@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <utility>
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -17,6 +19,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/StoreCapacityDiffersException.hpp>
@@ -145,6 +148,8 @@ bool MappedSlotStore::open(const std::string& path, uint32_t payload_size, SlotI
     struct stat st {};
     const bool existed = ::stat(path.c_str(), &st) == 0 && st.st_size > 0;
 
+    // Before anything in the file is changed.
+    auto exclusive_use = std::make_unique<ExclusiveUse>(path);
     const int fd = ::open(path.c_str(), O_RDWR | O_CREAT, 0644);
     if (fd < 0) {
         throw PubSubItcException("MappedSlotStore: open(" + path + "): " + StringUtils::get_errno_string());
@@ -176,6 +181,7 @@ bool MappedSlotStore::open(const std::string& path, uint32_t payload_size, SlotI
         throw PubSubItcException("MappedSlotStore: mmap(" + path + "): " + StringUtils::get_errno_string());
     }
 
+    exclusive_use_ = std::move(exclusive_use);
     if (existed) {
         return true;
     }
@@ -207,6 +213,7 @@ void MappedSlotStore::close() {
         ::munmap(base_, mapped_size_);
         base_ = nullptr;
     }
+    exclusive_use_.reset();
     mapped_size_ = 0;
 }
 

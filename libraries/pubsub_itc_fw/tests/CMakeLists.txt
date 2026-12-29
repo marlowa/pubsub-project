@@ -19,6 +19,7 @@ add_executable(pubsub_itc_fw_tests
     EventMessageTest.cpp
     ExpandablePoolAllocatorTest.cpp
     ExpandableSlabAllocatorTest.cpp
+    ExclusiveUseTest.cpp
     FileLockTest.cpp
     FixedSizeMemoryPoolTest.cpp
     FwLogLevelTest.cpp

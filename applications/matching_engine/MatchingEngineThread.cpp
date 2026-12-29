@@ -38,6 +38,7 @@
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/FileInUseException.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/InstancesBarredFromLeading.hpp>
 #include <pubsub_itc_fw/LeaderStatement.hpp>
@@ -181,6 +182,10 @@ MatchingEngineThread::MatchingEngineThread(pubsub_itc_fw::ApplicationThread::Con
         throw pubsub_itc_fw::ConfigurationException("the order book region at " + config_.order_book_region_path + " was created holding " +
                                                     std::to_string(error.capacity_held()) + " order(s), and [order_book] region_capacity is " +
                                                     std::to_string(config_.order_book_region_capacity));
+    } catch (const pubsub_itc_fw::FileInUseException&) {
+        // Another matching engine is running on this region. Nothing is wrong with it, so it is not moved aside: that would take the running
+        // engine's open orders away from it. This process stops instead.
+        throw;
     } catch (const pubsub_itc_fw::PubSubItcException& error) {
         // Damaged, or written by a different build. R-0102 says such a record is not to be
         // used, and it is not: it is moved aside intact so that somebody can look at it, and a
@@ -1713,6 +1718,8 @@ void MatchingEngineThread::open_recent_reports(bool region_existed) {
         } else if (recent_reports_.owner_value(recent_reports_trading_day_value) != config_.trading_day) {
             replaced_because = "it belongs to trading day " + std::to_string(recent_reports_.owner_value(recent_reports_trading_day_value));
         }
+    } catch (const pubsub_itc_fw::FileInUseException&) {
+        throw; // Another matching engine is using it, so it must not be replaced.
     } catch (const pubsub_itc_fw::PubSubItcException& error) {
         replaced_because = error.what();
     }

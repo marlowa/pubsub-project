@@ -10,7 +10,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <fcntl.h>
@@ -19,6 +21,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
@@ -128,6 +131,8 @@ bool MappedRecordRing::open(const std::string& path, size_t capacity_bytes, uint
     struct stat st {};
     const bool existed = ::stat(path.c_str(), &st) == 0 && st.st_size > 0;
 
+    // Before anything in the file is changed.
+    auto exclusive_use = std::make_unique<ExclusiveUse>(path);
     const int fd = ::open(path.c_str(), O_RDWR | O_CREAT, 0644);
     if (fd < 0) {
         throw PubSubItcException("MappedRecordRing: open(" + path + "): " + StringUtils::get_errno_string());
@@ -151,6 +156,7 @@ bool MappedRecordRing::open(const std::string& path, size_t capacity_bytes, uint
         base_ = nullptr;
         throw PubSubItcException("MappedRecordRing: mmap(" + path + "): " + StringUtils::get_errno_string());
     }
+    exclusive_use_ = std::move(exclusive_use);
     if (existed) {
         return true;
     }
@@ -173,6 +179,7 @@ void MappedRecordRing::close() {
         ::munmap(base_, mapped_size_);
         base_ = nullptr;
     }
+    exclusive_use_.reset();
     mapped_size_ = 0;
 }
 

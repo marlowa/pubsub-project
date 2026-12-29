@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <pubsub_itc_fw/CpuPinning.hpp>
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 #include <pubsub_itc_fw/ThreadWithJoinTimeout.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
@@ -376,6 +377,9 @@ class WalWriter {
     void release_all_slots();
 
     std::string directory_;
+    // Holds the directory while the writer is open, so that a second copy of the program is refused.
+    std::unique_ptr<ExclusiveUse> exclusive_use_;
+
     size_t segment_size_{0};
     uint64_t current_segment_{0};
     size_t write_offset_{0};

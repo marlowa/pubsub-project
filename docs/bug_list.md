@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 43 (15 defects, 28 tasks) |
-| Closed | 365 |
+| Open | 42 (14 defects, 28 tasks) |
+| Closed | 366 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-4 high, 30 medium, 9 low.
+4 high, 29 medium, 9 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -46,7 +46,6 @@
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium   | task   | No scenario withholds a record from a component catching up, to check that it refuses to act |
 | [BUG-0407](#bug_0407) | medium   | task   | The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand |
-| [BUG-0408](#bug_0408) | medium   | defect | A second copy of a program, started by mistake, empties the running copy's log before it finds the port in use, and with metrics switched off it also opens the running copy's WAL first |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -2060,6 +2059,8 @@ engine can be considered; [the idea and its open questions](framework/shared_mem
 
 **Order.** After the heartbeats ([BUG-0045](#bug_0045), [BUG-0406](#bug_0406) and [BUG-0405](#bug_0405)).
 
+## Closed
+
 ### BUG-0408: A second copy of a program, started by mistake, empties the running copy's log before it finds the port in use, and with metrics switched off it also opens the running copy's WAL first {#bug_0408}
 
 | | |
@@ -2067,25 +2068,30 @@ engine can be considered; [the idea and its open questions](framework/shared_mem
 | Severity | medium |
 | Found | 2026-12-29 |
 | Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- a program holds its log, its WAL and its open orders for itself while it has them open (`ExclusiveUse`), so a second copy is refused before it changes any of them, and says so on standard error. Scenario 184; R-0251 |
 | How | Reading what happens when a program is started twice, for [shared memory between programs](framework/shared_memory_between_programs.md). Read in the code, and not yet tried |
 | Impact | An operator who starts a program that is already running loses the running program's log of the day so far. With metrics switched off, two sequencers would have the same WAL open at once; what that does is not known, and if it can damage the WAL this entry becomes high |
 | Description | A second copy cannot use the ports the first one has, and stops for that reason. But it looks at the ports too late, after it has already opened files that belong to the copy that is running |
 
-**What happens now.** Every program opens its log first, and empties it (`FileOpenMode::Truncate`), before anything else can stop it.
-`Reactor::initialize_threads()` then opens the metrics port, has the threads prepare themselves, and only after that opens the ports the
-program accepts connections on. The sequencer opens its WAL, and the matching engine its open orders, while the threads prepare. So with
-metrics on, the metrics port being in use stops the second copy in time to protect those files, though nothing says that it is meant to.
-With metrics off, nothing does.
+**The rule.** Whatever writes one of these files first takes a lock on it with `flock()`, and never waits for it. If another program holds
+the lock, the second one stops with "is in use by another program: this program is probably running already". `QuillLogger` holds the log file,
+`WalWriter` the WAL's directory, and `MappedSlotStore` and `MappedRecordRing` their files. The log comes first, before the configuration is read, so it
+is what stops an ordinary second copy. The others stop one started with a different log file.
 
-**What is wanted.** A program takes its own listening ports before it opens any file that a running copy might have open, its log
-included. If a port is in use it says on standard error which port, and that the program is probably running already, and stops. It must
-not accept connections any sooner than it does now, so taking the port and accepting on it have to be separate steps. A program with no
-listening port of its own needs another way.
+**A file in use is not a damaged file.** The matching engine moves a damaged open-order file aside and starts a new one. It must not do that to
+one a running engine is using, so a file in use is reported by an exception of its own, `FileInUseException`, and the second engine stops.
 
-**Test.** Start a second copy of the sequencer and of the matching engine beside the running ones, with metrics on and with metrics off.
-Each must stop, and the log, the WAL and the open orders of the running copy must be as they were.
+**Why not the ports.** This entry first asked for a program to take its listening ports before it opened any file. The lock protects the
+files themselves, works for a program that has no port, does not depend on metrics being on, and lets nothing connect any sooner
+than before. A port in use still stops a program, as it did, later in its start.
 
-## Closed
+**What it does not cover.** The lock belongs to the file, not to its name. If a running program's log is renamed or deleted, a second copy
+makes a new log and is stopped by its WAL or its ports instead. No program in the venue moves its log to a new file while it runs.
+
+**Tests.** `ExclusiveUseTest` covers each kind of file, and a program that is killed, which leaves nothing held. Scenario 184 starts every
+component a second time while it runs, then the sequencer and the matching engine again with a log of their own and metrics switched off.
+Each must stop, the running copies' logs must not have been emptied, the WAL and the open-order file must be the same files as before, and
+an order must still be accepted. Without the locks it fails at the first component, whose log is emptied.
 
 ### BUG-0045: A member has no defined way to discover its gateway instance is down {#bug_0045}
 

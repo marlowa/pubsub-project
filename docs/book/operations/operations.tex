@@ -203,6 +203,24 @@ accepts or acts on new work. Existing requirements for open orders, sequencing,
 session numbering and execution reports apply: an order already committed shall
 remain accounted for; a sequence number shall not be issued twice.
 
+\subsection{A program started twice}
+\label{subsec:operations:program_started_twice}
+
+\begin{requirement}{R-0251}{A second copy of a program stops before it changes anything}
+  A component started while a copy of it is running shall stop, and say on standard error that it is
+  probably running already. It shall not empty or write to the running copy's application log,
+  write-ahead log or open orders.
+  \rationale{Starting a program twice is an ordinary mistake. The second copy has the same
+  configuration and so the same files. If it found out too late, the operator would lose the running
+  program's log, and two sequencers could write in one write-ahead log.}
+  \covers{ha_test:184}
+\end{requirement}
+
+Each program holds a lock on its application log, and a sequencer or matching engine on its
+write-ahead log and open orders too, for as long as it has them open. The operating system lets go
+of the locks when the program ends, however it ends, so a crash leaves nothing that has to be cleared
+before the next start. Reading or copying the files is not affected.
+
 \subsection{Missing or damaged local state}
 \label{subsec:operations:missing_state}
 

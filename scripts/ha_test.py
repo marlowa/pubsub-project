@@ -382,6 +382,10 @@ _THROTTLE_RETRIES = _THROTTLE_PLACE_LIMIT + 1
 # How long the gateway may take to send a test event about a member's throttle after the member sees the cause.
 _THROTTLE_EVENT_TIMEOUT = 5.0
 
+# Scenario 184: how many seconds a second copy of a program has to stop, and how much of the running copy's log is compared.
+_SECOND_COPY_TIMEOUT = 30.0
+_START_OF_LOG_COMPARED = 4096
+
 # Scenario 183: the heartbeat interval both binary members ask for, in seconds, how many orders the one that is stopped has resting,
 # and how long, beyond what its heartbeats and grace period allow, the matching engine may take to cancel them.
 _SILENT_MEMBER_HEARTBEAT_INTERVAL = 2
@@ -1985,6 +1989,9 @@ class Scenario(NamedTuple):
     # its session must be ended and its orders cancelled in the time its heartbeat interval and grace period allow. A second
     # member, quiet but running, must stay logged on throughout (R-0250).
     binary_member_falls_silent: bool = False
+    # When True, every component is started a second time while it runs. Each second copy must stop at once, and leave the running
+    # copy's files alone.
+    second_copies_refused: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -7069,6 +7076,28 @@ _SCENARIOS: list[Scenario] = [
         binary_gateway=True,
         skip_baseline_orders=True,
         binary_member_falls_silent=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 184 -- a second copy of each program, started by mistake.
+    #
+    # docs/bug_list.md, BUG-0408. Every component is started again, with the command that started it, while the first copy runs. The
+    # sequencer and the matching engine are then started again with a log of their own and metrics switched off, so that neither their
+    # log nor their metrics port stops them, and only their other files can.
+    Scenario(
+        number=184,
+        short_name="second_copies_refused",
+        description="Every component is started a second time while it is running",
+        expected_outcome=(
+            "each second copy stops at once, saying that the program is probably running already; the running copy's log is not emptied, its "
+            "WAL and open orders are undamaged, and the venue goes on trading"
+        ),
+        binary_gateway=True,
+        with_publishers=True,
+        with_drop_copy=True,
+        second_copies_refused=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -12441,6 +12470,46 @@ def check_binary_member_names_each_kind_of_number(prefix: Path, bin_dir: Path) -
         log(f"  the member says it has received {said}, and is sent {len(sent):,} reports, {len(repeats):,} of them as possible repeats -- OK")
 
 
+def check_second_copies_refused(prefix: Path, bin_dir: Path, running: dict[str, subprocess.Popen], configs: dict[str, Path], engine: str) -> None:
+    """Scenario 184. The running copy's log file is looked at only for whether it was emptied, not for what it says."""
+    what = "second copies"
+    for name, first in running.items():
+        log_file = Path(first.args[1])
+        size, start = log_file.stat().st_size, log_file.read_bytes()[:_START_OF_LOG_COMPARED]
+        second = subprocess.run(first.args, cwd=str(configs[name].parent), capture_output=True, text=True, check=False, timeout=_SECOND_COPY_TIMEOUT)
+        if log_file.stat().st_size < size or not log_file.read_bytes().startswith(start):
+            die(f"{what}: starting {name} a second time emptied the running copy's log")
+        if second.returncode == 0 or "is in use by another program" not in second.stderr:
+            die(f"{what}: a second {name} did not stop and say why (exit status {second.returncode}): {second.stderr}")
+        if first.poll() is not None:
+            die(f"{what}: the running {name} ended with status {first.returncode} when it was started a second time")
+    log(f"  a second copy of each of {len(running)} components stopped, said why, and left the running copy's log alone -- OK")
+
+    for name in ("sequencer_primary", engine):
+        first = running[name]
+        # The files the running copy holds. One that had been moved aside and replaced, as a damaged one is, would be another file.
+        kept = [Path(line.split("=", 1)[1].strip().strip('"')) for line in configs[name].read_text().splitlines()
+                if re.match(r"^(region_path|directory)\s*=", line)]
+        if len(kept) != 1:
+            die(f"{what}: {configs[name]} was to name one directory for the WAL or one file for the open orders, and names {kept}")
+        file_before = kept[0].stat().st_ino
+        config = config_with_values(configs[name], {("metrics", "enabled"): "false"}, configs[name].with_name(f"{name}_second_copy.toml"))
+        own_log = Path(first.args[1]).with_name(f"{name}_second_copy.log")
+        second = subprocess.run([first.args[0], str(own_log), str(config), *first.args[3:]], cwd=str(config.parent), capture_output=True, text=True,
+                                check=False, timeout=_SECOND_COPY_TIMEOUT)
+        if second.returncode == 0 or first.poll() is not None:
+            die(f"{what}: a second {name} with a log of its own ended with status {second.returncode}, and the running one with {first.poll()}; "
+                "the second was to fail and the first to go on running")
+        if kept[0].stat().st_ino != file_before:
+            die(f"{what}: a second {name} replaced {kept[0]}, which the running one is using")
+        log(f"  a second {name} with a log of its own and no metrics stopped too, and left {kept[0].name} in place -- OK")
+
+    status, replies, output = run_binary_client(bin_dir, binary_gateway_listen_port(prefix), "--cl-ord-id", f"after-copies-{datetime.now():%H%M%S}")
+    if status != 0 or len(replies) != 1:
+        die(f"{what}: an order placed after the second copies was not answered once:\n{output}")
+    log("  an order placed afterwards is accepted -- OK")
+
+
 def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -> None:
     """Scenario 183."""
     what = "binary member falls silent"
@@ -15753,6 +15822,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
             else:
                 check_binary_member_names_each_kind_of_number(prefix, bin_dir)
 
+        # ── A second copy of each program (BUG-0408) ─────────────────────────
+        if scenario.second_copies_refused:
+            log("=== Every component is started a second time ===")
+            if not has_happened(expect_connection_made("binary_order_gateway_a", "sequencer_primary"), _BINARY_READY_TIMEOUT):
+                die("second copies: binary_order_gateway_a never connected to the primary sequencer")
+            check_second_copies_refused(prefix, bin_dir, proc_by_name, launched_configs, me_log.stem)
+
         # ── A binary member whose machine is lost (BUG-0405) ──────────────────
         if scenario.binary_member_falls_silent:
             log("=== A binary member falls silent without its connection closing ===")
@@ -16508,7 +16584,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_heartbeats_and_test_requests(prefix)
             elif scenario.drop_copy_check == DropCopyCheck.END_OF_DAY:
                 check_drop_copy_end_of_day(prefix, args, app_procs)
-            else:
+            elif not scenario.second_copies_refused:
                 die(f"scenario {scenario.number} starts the drop copy service but names no drop_copy_check")
 
         # ── What the order activity recorder publishes ──

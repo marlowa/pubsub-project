@@ -34,6 +34,7 @@
 #include <pubsub_itc_fw/CpuPinning.hpp>
 
 #include <pubsub_itc_fw/Crc32c.hpp>
+#include <pubsub_itc_fw/ExclusiveUse.hpp>
 #include <pubsub_itc_fw/FileSystemUtils.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
@@ -66,6 +67,7 @@ void WalWriter::close() {
     stop_helper();
     release_all_slots();
     close_segment();
+    exclusive_use_.reset();
 }
 
 void WalWriter::set_segments_kept_ready(size_t count) {
@@ -103,6 +105,9 @@ void WalWriter::open(const std::string& directory, size_t segment_size, WalPosit
     if (!mkdir_error.empty()) {
         throw PubSubItcException("WalWriter: " + mkdir_error);
     }
+    // Before anything in the directory is changed. Let go of first, because a writer may be opened again without being closed.
+    exclusive_use_.reset();
+    exclusive_use_ = std::make_unique<ExclusiveUse>(directory_);
 
     // Before anything maps a segment: a temporary file is a fill cut short, and a short segment can
     // only have been left by a writer that filled segments under their final names. Mapped in full, a

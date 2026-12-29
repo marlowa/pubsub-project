@@ -246,6 +246,14 @@ class MatchingEngineStateMachineTest : public ::testing::Test {
         book_.open(dir_ + "/open_orders.region", region_capacity, map_capacity);
     }
 
+    // A copy of the region as it is now, for a test to open as the next process would. The region itself is held by book_ for as long
+    // as the test runs, as a running engine holds its own.
+    [[nodiscard]] std::string region_as_a_dead_process_left_it() const {
+        const std::string copy = dir_ + "/left_by_a_dead_process.region";
+        std::filesystem::copy_file(dir_ + "/open_orders.region", copy, std::filesystem::copy_options::overwrite_existing);
+        return copy;
+    }
+
     void TearDown() override {
         std::error_code ec;
         std::filesystem::remove_all(dir_, ec);
@@ -794,7 +802,7 @@ TEST_F(MatchingEngineStateMachineTest, TheHaltIsFoundInTheRegionByTheNextProcess
     ASSERT_TRUE(machine_.halted());
 
     OrderBook reopened;
-    ASSERT_TRUE(reopened.open(dir_ + "/open_orders.region", region_capacity, map_capacity));
+    ASSERT_TRUE(reopened.open(region_as_a_dead_process_left_it(), region_capacity, map_capacity));
     EXPECT_TRUE(reopened.halted());
     EXPECT_EQ(reopened.published(), 2);
 }
@@ -805,12 +813,12 @@ TEST_F(MatchingEngineStateMachineTest, TheCommandBeingAppliedIsFoundInTheRegionB
     book_.set_applying(7);
     {
         OrderBook reopened;
-        ASSERT_TRUE(reopened.open(dir_ + "/open_orders.region", region_capacity, map_capacity));
+        ASSERT_TRUE(reopened.open(region_as_a_dead_process_left_it(), region_capacity, map_capacity));
         EXPECT_EQ(reopened.applying_when_opened(), 7);
     }
     book_.set_applying(0);
     OrderBook reopened;
-    ASSERT_TRUE(reopened.open(dir_ + "/open_orders.region", region_capacity, map_capacity));
+    ASSERT_TRUE(reopened.open(region_as_a_dead_process_left_it(), region_capacity, map_capacity));
     EXPECT_EQ(reopened.applying_when_opened(), 0);
 }
 
@@ -1400,10 +1408,9 @@ TEST_F(MatchingEngineStateMachineTest, AVoidAnEarlierProcessWasToldOfIsNotNewToT
     machine_.apply_new_order(new_order("ORD-1"), 1, taken_at, trading_day, member, CommandSource::live);
     machine_.apply_new_order(new_order("ORD-2"), 2, taken_at, trading_day, member, CommandSource::live);
     machine_.apply_new_order(new_order("ORD-3"), 3, taken_at, trading_day, member, CommandSource::live);
-    const std::string region = dir_ + "/open_orders.region";
 
     OrderBook reopened;
-    reopened.open(region, region_capacity, map_capacity);
+    reopened.open(region_as_a_dead_process_left_it(), region_capacity, map_capacity);
     static_cast<void>(reopened.recover());
     RecordingOutputs second_outputs;
     MatchingEngineStateMachine restarted{reopened, second_identifiers_, second_outputs, logger_};

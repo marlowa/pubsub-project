@@ -1209,6 +1209,8 @@ _PERMITTED_LOCKS = [
      _NOT_ORDER_HANDLING),
     # Start-up only.
     ('libraries/pubsub_itc_fw/include/pubsub_itc_fw/FileLock.hpp', 'flock', _START_UP_AND_SHUTDOWN),
+    # Taken when a program opens its log, its WAL or its open orders, and let go when it closes them. It never waits.
+    ('libraries/pubsub_itc_fw/src/ExclusiveUse.cpp', 'flock', _START_UP_AND_SHUTDOWN),
     # The logging library's backend thread is started once, when the first logger is created.
     ('libraries/pubsub_itc_fw/src/QuillLogger.cpp', 'backend_started', _START_UP_AND_SHUTDOWN),
     # The implementation of external messaging for tests, which a test, the program's thread and the producer's thread all use.
