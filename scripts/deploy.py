@@ -66,10 +66,10 @@ import cpu_layout
 import development_kafka
 import development_schema_registry
 import environment_components
+import environment_file
 import kafka_administration
 import schema_registry
 import target_platform
-from toml_parser import read_toml
 
 # Matches intentional ${placeholder} patterns — used to catch unresolved
 # placeholders after safe_substitute (which silently skips unknowns).
@@ -87,8 +87,8 @@ _DEFAULT_ENV_FILE = _PROJECT_ROOT / "environments" / "dev.toml"
 
 
 def load_env(path: Path) -> dict:
-    """The environment file at @p path, parsed."""
-    return read_toml(path)
+    """The settings of the environment whose file is at @p path, combined with the file it starts from."""
+    return environment_file.read_environment(path).settings
 
 
 def flatten_toml(data: dict, prefix: str = "") -> dict[str, str]:
@@ -326,6 +326,13 @@ def map_config_files_to_components(env: dict, install_dir: Path) -> dict[Path, s
             continue
         owners[(install_dir / config).resolve()] = name
     return owners
+
+
+def remove_configurations_left_out(install_dir: Path, configurations: list[str]) -> None:
+    """Removes the configurations of the programs that the environment leaves out. A release holds every program's, and one that the
+    environment does not have has no settings to fill its configuration in with."""
+    for configuration in configurations:
+        (install_dir / configuration).unlink(missing_ok=True)
 
 
 def expand_templates(install_dir: Path, namespace: dict[str, str], config_owners: dict[Path, str] | None = None) -> None:
@@ -1172,6 +1179,66 @@ def refuse_a_placeholder_environment(env: dict, env_path: Path, allowed: bool) -
                  "Bring it up to date with dev.toml before deploying it, or pass --placeholder-environment to deploy it as it is.")
 
 
+def placeholder_values(env: dict, install_dir: Path, state_dir: Path) -> dict[str, str]:
+    """The value of every placeholder in the components' configurations: the environment's settings, and those worked out here.
+
+    @param[in] env         The environment's settings.
+    @param[in] install_dir The installation, as an absolute path.
+    @param[in] state_dir   Where each component keeps the file of its last trading state.
+    """
+    namespace = flatten_toml(env)
+    # Override paths_install_dir with the resolved absolute path so that any
+    # namespace values that reference ${paths_install_dir} expand correctly.
+    namespace["paths_install_dir"] = str(install_dir)
+    # CPU registry files live under install_dir/run/.  This is the only place
+    # that decides where, so the env TOMLs carry no value for it: two
+    # installations on one machine must not share a registry.  The absolute paths
+    # are injected here so operators can see the resolved paths in installed/etc/.
+    cpu_run_dir = install_dir / "run"
+    cpu_registry_path = cpu_run_dir / "pubsub_cpu_registry"
+    cpu_registry_lock_path = cpu_run_dir / "pubsub_cpu_registry.lock"
+    namespace["shared_reactor_cpu_registry_shm_path"] = str(cpu_registry_path)
+    namespace["shared_reactor_cpu_registry_lock_file"] = str(cpu_registry_lock_path)
+    # Written below by resolve_cpu_layout(); the path is injected here because
+    # the component TOMLs are expanded before the layout is computed, and it is
+    # this file that decides where run/ lives.
+    namespace["shared_reactor_cpu_layout_file"] = str(cpu_run_dir / "cpu_layout.toml")
+    # How many matching engine publishers the leading sequencer waits for at the end of day: those the environment
+    # starts. Counted here rather than declared, so that it cannot disagree with the components the environment lists
+    # (docs/venue/start_and_end_of_day.md, section 4.2).
+    namespace["end_of_day_publishers"] = str(publishers_started(env))
+    # Where the publishers serve the technical_events topic, for the arbiters, the witness and the authentication services
+    # (docs/venue/start_and_end_of_day.md, section 4.4, decision 10c).
+    namespace.update(technical_events_publishers(env))
+    # The file of each firm's share and each comp id's firm, which db/export_credentials.py writes and the leading sequencer
+    # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
+    # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
+    # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md). And
+    # the order activity recorder's files of trusted certificates, made absolute. And whether the matching engine publishers measure how far
+    # behind the recorder is, and the age at which they report it. And how long the leading recorder goes on after the end of the day.
+    namespace.update({"sequencer_firm_shares_file": str(install_dir / "etc" / "sequencer" / "firm_shares.toml"),
+                      **sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir),
+                      **recorder_namespace(env, install_dir), **recorder_backlog_namespace(env),
+                      **recorder_end_of_day_namespace(env)})
+    # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
+    # made absolute as the install directory is, or the installation's own when one is given on the command line
+    # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
+    namespace["last_state_dir"] = str(state_dir)
+    return namespace
+
+
+def environment_to_deploy(env_path: Path, placeholder_allowed: bool) -> environment_file.Environment:
+    """The environment described by the file at @p env_path. Stops, saying why, if the file cannot be used, if it puts a program on the
+    wrong machine, or if it is a placeholder and @p placeholder_allowed is false."""
+    try:
+        environment = environment_file.read_environment(env_path)
+        environment_file.check_layout(environment.settings, env_path)
+    except environment_file.EnvironmentFileError as error:
+        sys.exit(f"error: {error}")
+    refuse_a_placeholder_environment(environment.settings, env_path, placeholder_allowed)
+    return environment
+
+
 def main() -> None:
     """Reads the arguments and the environment file, then deploys: unpacks the release if one is given, expands each
     configuration's placeholders, makes the certificates, and sets up the database unless told not to."""
@@ -1184,8 +1251,8 @@ def main() -> None:
     )
     if not env_path.is_file():
         sys.exit(f"error: env file not found: {env_path}")
-    env = load_env(env_path)
-    refuse_a_placeholder_environment(env, env_path, args.placeholder_environment)
+    environment = environment_to_deploy(env_path, args.placeholder_environment)
+    env = environment.settings
     if args.db_port is not None:
         override_db_port(env, args.db_port)
     check_admin_service_db_url(env)
@@ -1215,50 +1282,15 @@ def main() -> None:
 
     # Step 2: template expansion
     print("=== expanding templates ===")
-    namespace = flatten_toml(env)
-    # Override paths_install_dir with the resolved absolute path so that any
-    # namespace values that reference ${paths_install_dir} expand correctly.
-    namespace["paths_install_dir"] = str(install_dir)
-    # CPU registry files live under install_dir/run/.  This is the only place
-    # that decides where, so the env TOMLs carry no value for it: two
-    # installations on one machine must not share a registry.  The absolute paths
-    # are injected here so operators can see the resolved paths in installed/etc/.
     cpu_run_dir = install_dir / "run"
     cpu_run_dir.mkdir(parents=True, exist_ok=True)
-    cpu_registry_path = cpu_run_dir / "pubsub_cpu_registry"
-    cpu_registry_lock_path = cpu_run_dir / "pubsub_cpu_registry.lock"
-    namespace["shared_reactor_cpu_registry_shm_path"] = str(cpu_registry_path)
-    namespace["shared_reactor_cpu_registry_lock_file"] = str(cpu_registry_lock_path)
-    # Written below by resolve_cpu_layout(); the path is injected here because
-    # the component TOMLs are expanded before the layout is computed, and it is
-    # this file that decides where run/ lives.
-    namespace["shared_reactor_cpu_layout_file"] = str(cpu_run_dir / "cpu_layout.toml")
-    # How many matching engine publishers the leading sequencer waits for at the end of day: those the environment
-    # starts. Counted here rather than declared, so that it cannot disagree with the components the environment lists
-    # (docs/venue/start_and_end_of_day.md, section 4.2).
-    namespace["end_of_day_publishers"] = str(publishers_started(env))
-    # Where the publishers serve the technical_events topic, for the arbiters, the witness and the authentication services
-    # (docs/venue/start_and_end_of_day.md, section 4.4, decision 10c).
-    namespace.update(technical_events_publishers(env))
-    # The file of each firm's share and each comp id's firm, which db/export_credentials.py writes and the leading sequencer
-    # reads at start (docs/availability/the_record_of_commands_never_stops_trading.md, section 5).
-    # Where the administration service asks the sequencers, as an operator, to change a firm's share for today (section 5.1).
-    # And the drop copy service's file of sessions, written here, and the directory of its files of numbers (docs/venue/drop_copy.md). And
-    # the order activity recorder's files of trusted certificates, made absolute. And whether the matching engine publishers measure how far
-    # behind the recorder is, and the age at which they report it. And how long the leading recorder goes on after the end of the day.
-    namespace.update({"sequencer_firm_shares_file": str(install_dir / "etc" / "sequencer" / "firm_shares.toml"),
-                      **sequencer_operator_listeners(env, install_dir), **drop_copy_namespace(env, install_dir),
-                      **recorder_namespace(env, install_dir), **recorder_backlog_namespace(env),
-                      **recorder_end_of_day_namespace(env)})
-    # Where each component keeps the file of its last trading state, which outlives the day: the environment's run directory,
-    # made absolute as the install directory is, or the installation's own when one is given on the command line
-    # (docs/venue/start_and_end_of_day.md, section 4.2, decision 5).
-    namespace["last_state_dir"] = str(install_dir / "run" if args.install_dir else target_platform.environment_path(_PROJECT_ROOT, env["paths"]["run_dir"]))
+    state_dir = cpu_run_dir if args.install_dir else target_platform.environment_path(_PROJECT_ROOT, env["paths"]["run_dir"])
+    namespace = placeholder_values(env, install_dir, state_dir)
 
     # Nothing else clears these -- they are ordinary files, not tmpfs entries that
     # a reboot would remove -- so a fresh install starts from an empty registry
     # rather than inheriting core claims recorded by a previous install.
-    for stale in (cpu_registry_path, cpu_registry_lock_path):
+    for stale in (Path(namespace["shared_reactor_cpu_registry_shm_path"]), Path(namespace["shared_reactor_cpu_registry_lock_file"])):
         if stale.exists():
             stale.unlink()
             print(f"removed stale {stale.name}")
@@ -1355,6 +1387,8 @@ def main() -> None:
 
     provide_identifier_secrets(install_dir, namespace)
 
+    remove_configurations_left_out(install_dir, environment.configurations_left_out)
+    (install_dir / "environment_deployed.txt").write_text(environment_file.settings_with_sources(environment), encoding="utf-8")
     expand_templates(install_dir, namespace, map_config_files_to_components(env, install_dir))
     patch_jar_properties(env, install_dir, namespace)
     print()

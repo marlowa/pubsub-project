@@ -56,8 +56,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import environment_file
 import target_platform
-from toml_parser import toml_module
 
 _SCRIPT_DIR       = Path(__file__).resolve().parent
 # The tree above scripts/. Sibling scripts are reached through the script directory;
@@ -412,8 +412,7 @@ def main() -> None:
     env_path = args.env.resolve() if args.env.is_absolute() else (_PROJECT_ROOT / args.env).resolve()
     if not env_path.is_file():
         sys.exit(f"error: env file not found: {env_path}")
-    with open(env_path, "rb") as file_handle:
-        env = toml_module().load(file_handle)
+    env = environment_file.read_environment(env_path).settings
 
     version  = args.version or read_cmake_version(_CMAKE_LISTS)
     git_hash = None if args.no_git_hash else git_short_hash()

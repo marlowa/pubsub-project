@@ -18,7 +18,7 @@ the two share a machine ([the layout](../availability/wal_and_ha.md#ha_machine_l
   fast enough.
 
 **Decided by Andrew, 2026-12-29:** sockets stay, because programs must be able to run on different machines; and shared memory is
-considered only once a check enforces the layout ([BUG-0407](../bug_list.md#bug_0407)).
+considered only once a check enforces the layout. `deploy.py` and the tests [check it](../availability/wal_and_ha.md#ha_machine_layout).
 
 ## Both kinds of connection are needed all the time
 

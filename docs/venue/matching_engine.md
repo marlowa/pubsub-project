@@ -40,8 +40,8 @@ In order, the engine:
    OrdRejReason Duplicate order.
 5. **Refuses an order when the book is full**, with OrdRejReason Other and the text "the venue is
    holding as many open orders as it can". The book has a fixed number of records
-   (`[order_book] region_capacity`: two million in the development environment, one million in the
-   preprod and test-1 environments, and one hundred million in prod), and it is never grown on the engine's thread.
+   (`[order_book] region_capacity`: two million in the development environment, and one hundred
+   million in the others), and it is never grown on the engine's thread.
 6. **Otherwise accepts it**: the order is written to the book, and the member is sent an execution report with ExecType and OrdStatus New,
    LeavesQty equal to OrderQty, and CumQty 0. The report carries every field the order message has, with the value the
    member sent, including those the engine does not act on, such as `Account`, `StopPx` and `ExecInst`. The exception is
@@ -221,11 +221,6 @@ environment, primary first:
 | `[order_book] initial_capacity`, `growth_report_threshold_bytes` | The size reserved for the map from order identity to record, and when its growth is reported |
 | `[event_queue_pool]`, `[command_queue_pool]` | The pools the reactor's queues take their entries from |
 | `[reactor]`, `[logging]`, `[metrics]` | CPU pinning and waiting, log levels, and the Prometheus endpoint |
-
-The preprod, prod and test-1 environment files define a single engine, named `matching_engine`,
-whose configuration file is `etc/matching_engine/matching_engine.toml`. The build installs no
-template of that name: it installs only `matching_engine_primary.toml` and
-`matching_engine_secondary.toml`.
 
 ## Replaying a WAL to debug the engine
 

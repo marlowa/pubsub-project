@@ -8,14 +8,14 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 41 open entries, and each is judged below. The figures:
+There are 40 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 1: BUG-0119; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
-| Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0407, the environment files |
+| Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 6 |
 | Investigation | 11 |
 | Test or tool | 14 |
@@ -263,7 +263,6 @@ Twelve entries.
 | [BUG-0069](bug_list.md#bug_0069): the arbiters, the witness and the authentication services report no metrics of their own | **Partly done** | The sequencer registers its metrics, among them `sequencer_running_alone` and the measures of a slow disk. The arbiter, the witness and the authentication service register none of their own | Metrics for the arbiters (which is active, leases granted and refused, statements held) and the witness |
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
-| [BUG-0407](bug_list.md#bug_0407): the test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand | **Decided, and waiting to be built** | `preprod.toml` compared with `dev.toml` on 29 December 2026: 414 of development's settings are missing from it | The three files reduced to what differs, one function that combines them with `dev.toml`, a refusal of development's passwords, and a test that every environment is complete |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists.

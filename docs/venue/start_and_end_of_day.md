@@ -215,7 +215,7 @@ Three things follow from this design:
   stopping it, leaves every file in place for a restart.
 - **No machine depends on another.** Each launcher archives the files of its own component, on the machine they both
   run on, so `archive_dir` need not be shared between machines, and the components can be spread over as many
-  machines as the environment file says. The pre-production environment, `environments/preprod.toml`, uses ten.
+  machines as the environment file says. The pre-production environment, `environments/preprod.toml`, uses eight.
 
 ### 4.2 What the design has to settle
 

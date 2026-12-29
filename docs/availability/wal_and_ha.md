@@ -508,6 +508,14 @@ at exactly the moment it was needed.
 
 The order gateways and the other programs run on machines of their own, with the two instances of each on different machines.
 
+**The layout is checked.** `deploy.py` refuses an environment that breaks one of these rules, naming the program, the machine and the rule, and
+the tests check the environment files on every build (`scripts/environment_file.py`):
+
+- The primary sequencer and the primary matching engine are on the same machine, and so are the secondary two.
+- Every program is on exactly one machine.
+- Where there is more than one machine, the two instances of a program are on different ones, and the witness shares a machine with neither
+  arbiter.
+
 **The sequencer and the matching engine share a machine because each order crosses between them twice**: the sequencer sends the
 command to the engine, and the engine sends its report back. On one machine neither message crosses the network. Little safety is given
 up. Trading needs both programs, so the loss of either one's machine means a change of leader whether they share it or not, and one
@@ -520,8 +528,8 @@ the connection between them has to work across the network.
 **The leading sequencer always waits for the network once for each record**, until the other sequencer confirms that it holds it. That is
 what protects an order when a machine is lost.
 
-In the development environment every program runs on one machine, so the loss of that machine is the loss of the venue. The files for the
-other environments do not follow this layout, and nothing checks it; [BUG-0407](../bug_list.md#bug_0407) is to do both.
+In the development environment every program runs on one machine, so the loss of that machine is the loss of the venue. `prod.toml`,
+`preprod.toml` and `test-1.toml` follow the layout.
 
 ### Why not a consensus library
 

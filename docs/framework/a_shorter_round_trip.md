@@ -131,8 +131,8 @@ venue recovers from. The two are the parts of the venue that have been examined 
    above rests on older measurements, and this replaces them. It is small, and changes no behaviour.
 2. **Try fewer changes of thread on one connection**, from the sequencer to the matching engine, in a trial that need not survive a failure.
    It answers the question for all six crossings, and for shared memory as well, because shared memory needs it to be worth building.
-3. **Then try shared memory** on that same connection, once the check on the machine layout exists
-   ([BUG-0407](../bug_list.md#bug_0407)). The difference between trials 2 and 3 is what the memory itself is worth.
+3. **Then try shared memory** on that same connection. [The machine layout is checked](../availability/wal_and_ha.md#ha_machine_layout), so the two
+   programs can be relied on to share a machine when both leaders are where they start. The difference between trials 2 and 3 is what the memory itself is worth.
 4. **Leave the network card until there are two machines to try it on**, and until a crossing is cheap enough for it to matter.
 
 Each trial compares the two builds in turn, at least three runs of each, and is kept only if the median and the 99th percentile both

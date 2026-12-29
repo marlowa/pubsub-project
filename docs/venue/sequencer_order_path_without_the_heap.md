@@ -105,8 +105,8 @@ spilling to the heap, would bring back what this removes, in exactly the moment 
 
 [BUG-0072](../bug_list.md#bug_0072) needs it for the gateways' pools of
 open orders, which today disagree with each other by a factor of 256. The matching engine's region is sized per
-environment by `order_book_region_capacity`: 2,000,000 in development, 1,000,000 in the preprod and test-1 environments,
-and 100,000,000 in production, where the engine never fills an order, so a day of 100 million orders with none cancelled
+environment by `order_book_region_capacity`: 2,000,000 in development and 100,000,000
+in the other environments, where the engine never fills an order, so a day of 100 million orders with none cancelled
 must still be accepted.
 
 Agreed with Andrew on 9 November 2026: **the figure is each environment's own `order_book_region_capacity`**, so that the

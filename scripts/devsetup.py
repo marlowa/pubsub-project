@@ -36,7 +36,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from toml_parser import read_toml
+import environment_file
 import target_platform
 import build
 
@@ -308,7 +308,7 @@ def _print_fix_test_client_details(env_file: Path) -> None:
     Both are read from the environment file that was deployed, so the reminder stays right when that file changes.
     The passwords are the development ones that the environment file holds in plain text.
     """
-    environment = read_toml(env_file)
+    environment = environment_file.read_environment(env_file).settings
     server_port = environment.get("fix_test_client", {}).get("server_port")
     if server_port is None:
         return

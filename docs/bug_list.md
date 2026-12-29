@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 41 (14 defects, 27 tasks) |
-| Closed | 367 |
+| Open | 40 (14 defects, 26 tasks) |
+| Closed | 368 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-3 high, 29 medium, 9 low.
+3 high, 28 medium, 9 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -44,7 +44,6 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium   | task   | No scenario withholds a record from a component catching up, to check that it refuses to act |
-| [BUG-0407](#bug_0407) | medium   | task   | The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1982,6 +1981,8 @@ R-0101 in the book's chapter on the shape of recovery.
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
+## Closed
+
 ### BUG-0407: The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand {#bug_0407}
 
 | | |
@@ -1990,49 +1991,24 @@ The scenario must assert what the requirement states, not merely name it: a scen
 | Kind | task |
 | Found | 2026-12-29 |
 | Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- `prod.toml`, `preprod.toml` and `test-1.toml` hold only what differs from `dev.toml`; `scripts/environment_file.py` combines them, and refuses a development value that was not replaced and a program on the wrong machine |
 | How | Comparing `environments/dev.toml` with `environments/preprod.toml` and `environments/test-1.toml`, when deciding what `reactor_spin_before_block` should be in each environment |
 | Impact | Whoever starts a real environment from one of these files gets settings chosen for an older venue. A missing setting stops the deployment, but one that is present and out of date is used without a word, such as programs left to sleep between orders, which doubled the round trip where it was measured |
 | Description | Work is done in the development environment, so a new or changed setting goes into its file, and the other three get it only if someone remembers. Pre-production has none of the settings of the publishers, the drop copy gateways, the order activity recorders, the secondary matching engine or the second order gateways |
 
-**What was measured.** Of the 311 settings in `preprod.toml`, 186 have the same value as in `dev.toml`, 98 have another value, and 27 are
-not in `dev.toml`. 61 of the 98 are the names, addresses and ports of machines. 414 settings of `dev.toml` are not in `preprod.toml` at
-all. `test-1.toml` is almost the same: 187, 97, 27 and 414. `preprod.toml` also names configuration files that the project does not have,
-such as `matching_engine.toml` and `sequencer.toml`. `prod.toml` was not compared.
+**What was done.** Each of the three files says `starts_from = "dev.toml"` and holds about 340 lines in place of 850. `scripts/environment_file.py`
+combines the two, and `deploy.py`, `devenv.py`, `devsetup.py` and `release.py`, and every script that uses their functions, read environments
+with it. [How the files are combined](orientation/running.md#environment_files) and [the layout and its rules](availability/wal_and_ha.md#ha_machine_layout) are
+documented, and they are requirements R-0252 and R-0253 in the book. `deploy.py` writes `environment_deployed.txt` in the installation: every
+setting, and the file it came from.
 
-**What is wanted.** Decided by Andrew, 2026-12-29: the other environments take their values from development, except where they are known
-to have to differ.
+**One rule was added to those agreed.** A setting that `dev.toml` does not have is refused, because it is probably a spelling mistake, and the
+setting that was meant would keep its development value unnoticed.
 
-- Each of the other three files names `dev.toml` as the file it starts from, and holds only what differs: its machines and which programs
-  run on each, addresses, directories, sizes and passwords. A setting added to `dev.toml` then reaches every environment by itself.
-- A comment at the top of each says that most of its values come from development, and must be judged again for that environment before it
-  is used.
-- A table in one of these files changes only the settings it names. A list is replaced whole, and so is the `machines` section, so that
-  `localhost` never appears among the machines of another environment. A program that only development runs, such as the FIX test client, is
-  left out by naming it, and naming one that `dev.toml` does not have is an error.
-- `dev.toml` marks the settings that every environment must give for itself, such as passwords, certificates and addresses. Deployment
-  stops, and names them, if another environment has not given its own. Without this, a development password could reach production.
-- One function combines the two files, and every script that reads an environment file uses it. Deployment writes the combined settings to
-  one file in the installation, with the file each value came from.
-- The three files place the programs on machines as [the layout](availability/wal_and_ha.md#ha_machine_layout) says. Decided by Andrew,
-  2026-12-29. Today they give the sequencer and the matching engine a machine each.
-- The layout is checked, at deployment and on every build. In every environment the primary sequencer and the primary matching engine must
-  be on the same machine, and so must the secondary two. In an environment with more than one machine, the two instances of any program
-  must be on different machines, and the witness must share a machine with neither arbiter. Every program must be on exactly one machine. A
-  failure names the program, the machine and the rule, and stops the deployment.
-- The three files remain examples, and deployment goes on refusing them as it does now ([BUG-0003](#bug_0003)): their machine names are
-  invented.
-
-**Tests.** One combines every environment and expands every component's configuration from the result, so a setting that is missing, or
-that an environment had to give and did not, fails the build. Others check that a list is replaced, that a program is left out, and that
-a development password not replaced is refused. For each rule of the layout, one breaks it on purpose and expects the refusal. The book's
-configuration chapter is to describe the arrangement, and the layout and its check are to be a requirement in the book.
-
-**What this makes possible.** Once the check guarantees that the two share a machine, shared memory between the sequencer and the matching
-engine can be considered; [the idea and its open questions](framework/shared_memory_between_programs.md) are written down.
-
-**Order.** After the heartbeats ([BUG-0045](#bug_0045), [BUG-0406](#bug_0406) and [BUG-0405](#bug_0405)).
-
-## Closed
+**How it was checked.** `scripts/tests/test_environment_file.py` fills in every program's configuration for every environment, and breaks each rule of
+the layout. Its tests were shown to fail with each rule switched off on purpose, and with a `prod.toml` that does not start from `dev.toml`. The
+configurations written for development are the same, byte for byte, as those the earlier scripts wrote. The three files are still examples with invented
+machine names ([BUG-0003](#bug_0003)), so no deployment to several machines has been made with them.
 
 ### BUG-0313: The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked {#bug_0313}
 

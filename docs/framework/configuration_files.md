@@ -125,7 +125,8 @@ the same form as section 3.1, with the same explicit declarations for keys prese
 
 The environment files under `environments/` are a special case, because most of their values are
 not read by a script directly. They are substituted into the `${...}` placeholders of the
-component templates. `deploy.py` already refuses to write a configuration that still contains a
+component templates. An environment that starts from `dev.toml` is refused if it gives a setting that `dev.toml` does not have
+([how the files are combined](../orientation/running.md#environment_files)). `deploy.py` also refuses to write a configuration that still contains a
 placeholder with no value. The opposite direction is not checked: a value defined in an environment
 file that no template uses. Such a value is most often a mistyped name, and the placeholder it was
 meant for is then reported as undefined, so the mistake is already caught from that side. A value

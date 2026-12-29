@@ -484,7 +484,7 @@ not been measured.
 - **How the region is sized.** It must hold the peak simultaneously open orders,
   which nobody has measured. It is configured rather than derived, and the
   environment templates carry the figure: two million in the development
-  environment, one million in preprod and test-1, and one hundred million in prod. The
+  environment, and one hundred million in the others. The
   measurement above gives the price of guessing high: 248 bytes and, when the page
   cache has gone cold, about 8 microseconds of restart for every 17 records never
   used.

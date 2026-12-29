@@ -7,16 +7,17 @@ nothing about another.
 """
 
 from pathlib import Path
-import tomllib
 
 import pytest
+
+from environment_file import read_environment
 
 ENVIRONMENTS = sorted((Path(__file__).resolve().parents[2] / "environments").glob("*.toml"))
 
 
 def bucket_lists(environment: Path) -> dict[str, list[int]]:
     """The bucket boundaries of each histogram that the environment file configures, by the setting's name."""
-    shared = tomllib.loads(environment.read_text(encoding="utf-8"))["shared"]
+    shared = read_environment(environment).settings["shared"]
     return {name: value for name, value in shared.items() if name.endswith("_buckets")}
 
 

@@ -133,8 +133,8 @@ trading, only for it to survive a failure.
 
 ## Why development is the environment that matters
 
-`prod.toml`, `preprod.toml` and `test-1.toml` run one component per host, apart from the two
-gateway instances that share a host. There is little contention there: each host has far more
+`prod.toml`, `preprod.toml` and `test-1.toml` spread the components over eight hosts, with no more than four on
+one ([the layout](../availability/wal_and_ha.md#ha_machine_layout)). There is little contention there: each host has far more
 cores than its components want. Production hosts are also candidates for `isolcpus`, `nohz_full`
 and a low-latency kernel.
 
@@ -644,17 +644,8 @@ rather than fixing it.
    shared hot-path core — but too high is still a defect that nothing reports. The natural place
    to report it is the audit, which already knows which allocated cores have no thread pinned to
    them.
-4. **Three questions about the environment files themselves.** None affects the mechanism; all
-   three affect whether the declared deployment is the intended one.
-   - **Both `_a` gateways are placed on one host** (`gateway.<env>.exchange.internal`), because that
-     is what the `*_host` values say. That contradicts `prod.toml`'s header comment that each
-     component runs on its own dedicated host. Either the comment or the placement is wrong. The
-     layout handles it correctly: the two share a rank, so they are admitted together or not at
-     all.
-   - **`admin_service`'s host, `admin.<env>.exchange.internal`, is a placeholder** marked
-     `# REPLACE`, with nothing yet to confirm it.
-   - **The machine keys repeat the `*_host` values.** Both are marked `# REPLACE` and must be kept
-     consistent by hand. Deriving one from the other would be a `deploy.py` change.
+4. **The machine keys in the environment files repeat the `*_host` values**, and the two must be kept
+   consistent by hand. Deriving one from the other would be a change to `scripts/environment_file.py`.
 
 ---
 

@@ -64,6 +64,8 @@ complete working example for a single-machine sandbox. The other committed
 profiles describe full high-availability deployments on dedicated hosts, but
 are examples rather than ready-to-use configurations: they contain placeholder
 hostnames and other values that must be supplied for a real environment.
+A profile can start from the development profile and hold only what is
+different; \cref{subsec:configuration:starts_from} describes how the two are combined.
 Deployment refuses a profile when a required template value is missing.
 
 The profile defines deployment paths, database and TLS settings, component

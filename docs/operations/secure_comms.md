@@ -25,9 +25,7 @@ correct password. Which links use TLS:
 Implemented with OpenSSL and in use. The FIX order gateway registers an encrypted FIX listener
 (`TlsRawBytes`) *alongside* its plain listener, on `[network] tls_listen_port` and enabled by
 `[fix_tls]` (`enabled`, `cert`, `key`); `dev.toml` enables it for both FIX gateways, and it has been
-checked with a QuickFIX client speaking TLS. `prod.toml`, `preprod.toml` and `test-1.toml` do not
-yet define the `fix_tls_*` and `network_tls_listen_port` values the gateway's configuration
-template needs. The authentication service's **admin** listener, which the
+checked with a QuickFIX client speaking TLS. `prod.toml`, `preprod.toml` and `test-1.toml` take the same settings from `dev.toml`, and give their own certificates. The authentication service's **admin** listener, which the
 admin service connects to, is TLS-secured with a certificate on each side (`[admin]
 tls_certificate_path` / `tls_private_key_path`, and `tls_ca_path`, which is required): the
 service accepts only a client presenting a certificate the operator's certificate authority

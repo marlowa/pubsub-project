@@ -3,7 +3,7 @@
 How this project exposes measurements, and the decisions behind the shape of it.
 
 > **Status: in use.** `MetricKey`, the recording handles, the `Exposer` and the configuration below are all built. Metrics are
-> enabled in `dev.toml` and disabled in `test-1.toml`, `preprod.toml` and `prod.toml`. Every
+> enabled in `dev.toml`, and so in `prod.toml`, `preprod.toml` and `test-1.toml`, which take the setting from it. Every
 > component with metrics enabled exposes the reactor's own series. The sequencer, the matching
 > engine and both order gateways also name a `metrics_scope`, so their application threads
 > expose per-thread series and the metrics specific to each; the other components leave the

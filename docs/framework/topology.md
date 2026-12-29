@@ -27,16 +27,15 @@ Not every component is drawn; see "What the diagram does NOT show" below.
 
 ## Why machines are drawn as rectangles
 
-One application instance per machine. The high availability design relies on
+One application instance per machine on the diagram. The high availability design relies on
 machines failing independently: when a sequencer machine dies, its sequencer
 process dies with it, but no other component is directly affected. Drawing
 machines as rectangles makes this explicit. Two rectangles drawn separately
 mean two distinct physical (or virtualised-but-independently-failing) hosts.
 
-The environment files follow this, with one exception: `prod.toml`,
-`preprod.toml` and `test-1.toml` place the `_a` instances of the FIX gateway
-and the binary gateway on one host. The development environment runs every
-component on one machine.
+In `prod.toml`, `preprod.toml` and `test-1.toml` some programs share a machine, and the two instances
+of a program never do; [the layout](../availability/wal_and_ha.md#ha_machine_layout) gives the rules, which
+`deploy.py` checks. The development environment runs every component on one machine.
 
 ## Vocabulary on the diagram
 

@@ -10,6 +10,25 @@
 #   devenv.py --env environments/dev.toml   (default)
 #   build.py  --install                     (uses dev defaults equivalent to this file)
 
+# ── What every other environment must give for itself ─────────────────────────
+# The other environments' files say starts_from = "dev.toml", and take every setting they do not give from this file. The settings named
+# here are the exception. Their values are right only on a development machine, so an environment that has one of them and has not given its
+# own value is refused, by deploy.py and by the tests. A * stands for any text. scripts/environment_file.py reads this section, and it is
+# not a setting of the venue.
+[each_environment_gives_its_own]
+settings = [
+    # What it is, and where it is installed.
+    "env.name", "env.description", "paths.*", "oar.producer_identity", "external_messaging.kafka_topic_prefix",
+    # Addresses.
+    "machines.*", "*_host", "db.host", "*.db_url", "oar.kafka.bootstrap_servers", "oar.kafka.registry.url",
+    # Passwords, and the members and clients they belong to.
+    "fix_credentials", "drop_copy_session", "development_passwords.*",
+    # Certificates.
+    "tls.*", "*.trusted_certificates_file",
+    # What only a development environment may allow: one machine for Kafka, and schemas that have not been released.
+    "kafka_administrator.single_machine", "schema_registry_administrator.register_unreleased_schemas",
+]
+
 [env]
 name        = "dev"
 description = "Single-machine developer sandbox. All components on localhost."

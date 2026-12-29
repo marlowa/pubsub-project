@@ -1329,6 +1329,57 @@ the bounds of the histograms that are compared between components. Each value me
 it fills in means, as the sections above describe. A few placeholders use values from the other
 sections, such as \texttt{\$\{ha\_enabled\}} from \texttt{[ha]}.
 
+\subsection{An environment that starts from another}
+\label{subsec:configuration:starts_from}
+
+The development file, \texttt{dev.toml}, holds every setting. The file of another environment can say
+\texttt{starts\_from = "dev.toml"} at its top, and then holds only what is different there. A setting
+added for development so reaches the other environments without anybody copying it. Most of such an
+environment's values are development's, and each has to be judged again before the environment is
+used.
+
+A table in the file changes only the settings it names. A list is replaced whole, and so are the
+\texttt{[machines]} tables. A setting that the development file does not have is refused, because it is
+probably a spelling mistake. Three settings say how the file is read, and are not settings of the venue:
+
+\begin{longtable}{@{}p{0.34\textwidth}p{0.60\textwidth}@{}}
+\toprule
+Setting & Meaning \\
+\midrule
+\endhead
+\texttt{starts\_from} & The file, in the same directory, that this one changes. \\
+\texttt{leaves\_out} & The programs and sections that this environment does not have, such as the FIX
+test client. A program is left out together with its settings and its configuration file. \\
+\texttt{[each\_\allowbreak{}environment\_\allowbreak{}gives\_\allowbreak{}its\_own]} & In the development file only: the
+names of the settings whose development values must not be used anywhere else, such as addresses, passwords and
+certificates. A \texttt{*} stands for any text. \\
+\bottomrule
+\end{longtable}
+
+\begin{requirement}{R-0252}{A development value that must be replaced stops the deployment}
+  An environment that starts from the development environment, and has not given its own value for a
+  setting that the development file says every environment must give, shall not be deployed. The
+  refusal shall name every such setting.
+  \rationale{Without this, a development password or an address on the developer's own machine could
+  reach production unnoticed.}
+  \uncovered{checked by the Python tests in \texttt{scripts/tests/test\_environment\_file.py}, not by a scenario}
+\end{requirement}
+
+\begin{requirement}{R-0253}{Programs on the wrong machines stop the deployment}
+  In every environment, each sequencer shall be on the same machine as the matching engine of the same
+  name, and every program shall be on exactly one machine. In an environment with more than one machine,
+  the two instances of a program shall be on different machines, and the witness shall share a machine with
+  neither arbiter. An environment that breaks any of these rules shall not be deployed, and the refusal
+  shall name the program, the machine and the rule.
+  \rationale{Each order crosses between the sequencer and the matching engine twice, so they share a
+  machine. The other rules keep the loss of one machine from taking both instances of a program, or two of
+  the three votes that choose a leader.}
+  \uncovered{checked by the Python tests in \texttt{scripts/tests/test\_environment\_file.py}, not by a scenario}
+\end{requirement}
+
+After a deployment, the file \texttt{environment\_deployed.txt} in the installation lists every setting
+and which of the two files its value came from. Passwords are named there, and not shown.
+
 \begin{sloppypar}
 \paragraph{Sections the scripts read themselves.} The deployment script, the script that starts and
 stops the venue on a developer's machine (\texttt{scripts/devenv.py}), and the trading day procedure

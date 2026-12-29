@@ -208,11 +208,7 @@ gateway, if its gateway types, held in the database, include `order`; otherwise 
 with `LogonOutcome::NotPermittedToUseThisKindOfGateway`
 ([authentication service](authentication_service.md)).
 
-Both instances run in the development environment. The preprod, prod and test-1 environment files
-carry the settings for instance `a` only, and set the sequencers' `[[gateway]]` entries for both
-binary instances to `enabled = false`, so the sequencers send no execution reports to a binary
-gateway there. Those three files still list `binary_order_gateway_a` among the components to
-deploy and start.
+Both instances run in every environment. Where there are several machines, they are on different ones.
 
 ## Configuration
 

@@ -65,11 +65,12 @@ from pathlib import Path
 import development_kafka
 import development_schema_registry
 import environment_components
+import environment_file
 import kafka_administration
 import operator_requests
 import schema_registry
 import target_platform
-from toml_parser import read_toml, toml_module
+from toml_parser import toml_module
 
 # A sandbox aid, and deliberately not staged into a release: on a target host there is no source
 # tree to compare against and the check would be a no-op anyway. Absent means silent rather than
@@ -104,9 +105,9 @@ _SHUTDOWN_TIMEOUT = 10.0  # seconds to wait after SIGTERM before SIGKILL
 
 
 def load_env(path: Path) -> dict:
-    """Load and return the environment TOML file as a nested dict. Its absolute path is kept under the key
-    environment_file, which no environment file uses, so that a launcher can be told which file its component belongs to."""
-    env = read_toml(path)
+    """The settings of the environment whose file is at path, combined with the file it starts from, as a nested dict. The file's
+    absolute path is kept under the key environment_file, which no environment file uses, so that a launcher can be told which file its component belongs to."""
+    env = environment_file.read_environment(path).settings
     env["environment_file"] = str(Path(path).resolve())
     return env
 

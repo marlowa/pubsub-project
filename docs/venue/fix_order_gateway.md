@@ -3,9 +3,8 @@
 ## Role
 
 The FIX order gateway is the venue's FIX 5.0 SP2 session layer. It accepts FIX connections from
-members, in plain TCP on port 9879 and with TLS on port 9880 for instance `a`. The development
-environment also runs instance `b`, on 9881 and 9882; the preprod, prod and test-1 environments run
-instance `a` only. It authenticates each member with SCRAM-SHA-256, checks every order and cancel, and
+members, in plain TCP on port 9879 and with TLS on port 9880 for instance `a`. Instance `b`
+listens on 9881 and 9882, on another machine in the environments that have several. It authenticates each member with SCRAM-SHA-256, checks every order and cancel, and
 sends those it accepts to the sequencers. It turns the execution reports the leading sequencer
 sends back into FIX ExecutionReports and, for a cancel the matching engine refuses,
 OrderCancelRejects for the member's session.

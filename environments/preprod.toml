@@ -1,853 +1,345 @@
 # ============================================================================================================
-# THIS IS A PLACEHOLDER, NOT A TESTED CONFIGURATION.
+# THIS IS AN EXAMPLE, NOT A TESTED CONFIGURATION. NOTHING IS DEPLOYED WITH IT.
 #
-# This file exists as a reminder that environments other than dev will exist. Nothing is deployed with it,
-# nothing tests it, and it is not kept up to date with dev.toml: many settings dev.toml has are missing here,
-# so the compiled-in defaults would apply, and most of the values that are here were never chosen for a real
-# deployment (BUG-0073). Before using it, bring it up to date with dev.toml and decide every value.
+# MOST OF THIS ENVIRONMENT'S VALUES COME FROM dev.toml, AND MUST BE JUDGED AGAIN FOR THIS ENVIRONMENT BEFORE IT IS USED. A size or a time
+# that is right on one development machine may be wrong here.
 #
-# deploy.py refuses this file unless it is given --placeholder-environment, because of the "placeholder = true"
-# line in the [env] section below.
+# This file holds only what is different from dev.toml. scripts/environment_file.py combines the two, and says how. The machines' names
+# below are invented, so deploy.py refuses this file, because of "placeholder = true" in [env], unless it is given
+# --placeholder-environment (docs/bug_list.md, BUG-0003). The tests combine it with dev.toml on every build, fill in every program's
+# configuration from the result, and check that each program is on the machine it should be on.
+#
+# To use it: replace every name ending in preprod.exchange.internal, decide each value here and in dev.toml, put this environment's certificates in
+# place, and take out "placeholder = true".
+#
+#   deploy.py --env environments/preprod.toml --artefact pubsub-<version>.tar.gz --skip-certs
+#
+# After a deployment, environment_deployed.txt in the installation lists every setting, and which of the two files it came from.
 # ============================================================================================================
-#
-# environments/preprod.toml
-#
-# Pre-production deployment.  Mirrors prod.toml in every structural respect —
-# same paths, same TLS CA requirement, same CPU isolation assumption — so that
-# a release can be validated under near-production conditions before promotion.
-# Only the hostnames differ.
-#
-# Fill in the actual hostnames/IPs for your pre-prod environment before running
-# deploy.py.  Lines marked REPLACE must be changed; all others are
-# reasonable defaults matching production.
-#
-# Consumed by:
-#   deploy.py --env environments/preprod.toml --artefact pubsub-<ver>.tar.gz \
-#             --install-dir /opt/pubsub --skip-certs
-#
-# ---------------------------------------------------------------------------
-# THIS FILE IS AN EXAMPLE, NOT A DEPLOYABLE ENVIRONMENT.
-#
-# It shows how an environment of this kind is laid out -- which sections exist,
-# which values a component template expects, and how they relate. It is not
-# meant to be taken literally, and it is not expected to deploy: several of the
-# placeholder values a component template requires are deliberately absent,
-# because they are real hostnames, ports and certificate paths for an
-# environment that does not exist yet.
-#
-# deploy.py will therefore stop on this file, naming the values it cannot
-# resolve. That is the intended behaviour. Inventing plausible values would
-# produce a file that deploys and then fails at run time, which is worse than
-# one that refuses to deploy and says why.
-#
-# environments/dev.toml is the complete, working example.
-# See docs/bug_list.md, BUG-0003.
-# ---------------------------------------------------------------------------
+
+starts_from = "dev.toml"
+
+# What only a development machine has: its own Kafka and schema registry, its own Prometheus, the FIX test client, and passwords in a file.
+leaves_out = ["kafka", "schema_registry", "schema_registry_web_server", "kafka_server", "prometheus", "fix_test_client", "development_passwords"]
+
+# Members' passwords are set through the administration service, never here. Drop copy clients are entered here when there are any.
+fix_credentials   = []
+drop_copy_session = []
 
 [env]
 name        = "preprod"
-# See the notice at the top of this file.
 placeholder = true
-description = "Pre-production deployment. Full production topology; separate host set."
+description = "Pre-production. The same programs and machines as production, under other names."
 
-# ── Paths ─────────────────────────────────────────────────────────────────────
-# Everything this deployment owns lives under one root, /opt/pubsub: binaries,
-# configs, certs, logs, PID files and the WALs.  One root means the whole tree is
-# a single container volume or a single unit to move, back up or wipe, and it
-# keeps a deployment from scattering state across /var that nothing tracks.
+# Everything the installation owns is under one directory, so that it can be moved, backed up or wiped as one. The directories that
+# dev.toml gives as relative paths, such as the sequencers' write-ahead logs, are under install_dir.
 #
-# For rollback, make /opt/pubsub itself the symlink and switch it between
-# versioned trees.  Note what that implies: the WALs below move with the symlink.
-# That is fine for a test cluster, but for a live venue the sequencer WAL is the
-# authoritative record of accepted orders and must not change when the code
-# version does -- point wal_directory at a path outside the versioned tree
-# (/opt/pubsub-state/... or a dedicated mount) before running for real.
-
+# If /opt/pubsub is made a link that is switched from one version to the next, those directories change with it. A sequencer's write-ahead log
+# is the record of every order the venue has accepted, so before trading for real give wal_directory, in both sequencers' sections, a
+# directory outside the versions.
 [paths]
 install_dir = "/opt/pubsub"
 log_dir     = "/opt/pubsub/log"
 run_dir     = "/opt/pubsub/run"
-# Where scripts/trading_day.py end moves every file the venue wrote during a trading day, under
-# <archive_dir>/<trading day>/<machine>/ (docs/venue/start_and_end_of_day.md, section 4).
 archive_dir = "/opt/pubsub/archive"
 
-# ── Database ──────────────────────────────────────────────────────────────────
-
 [db]
-host = "db.preprod.exchange.internal"  # REPLACE
-port = 5432
-name = "pubsub"
-user = "pubsub_app"
+host = "db.preprod.exchange.internal"
 
-# ── High availability ─────────────────────────────────────────────────────────
-
-[ha]
-# The venue-wide high-availability switch, and the ONLY one.
+# ── Which programs run on each machine ────────────────────────────────────────
+# deploy.py refuses a layout that breaks any of these rules (docs/availability/wal_and_ha.md, "Which programs share a machine"):
+#   - each sequencer is on the same machine as the matching engine of the same name, because each order crosses between them twice;
+#   - the two instances of a program are on different machines, so that the loss of one machine leaves the other instance;
+#   - the witness shares a machine with neither arbiter, so that no one machine holds two of the three votes;
+#   - every program is on exactly one machine.
 #
-# devenv.py reads it to decide which components to launch, and deploy.py expands it into every
-# component config that has an opinion about high availability -- the sequencer pair's ha_enabled
-# and the matching engine's. One value, one meaning, everywhere.
-#
-# It was not always so. The sequencer's template hardcoded ha_enabled = true and the matching
-# engine read a separate [matching_engine] ha_enabled, so a venue started with high availability
-# off launched no arbiters while its sequencer waited for one, never became leader, and forwarded
-# no orders at all -- while acknowledging every member and logging nothing wrong. See
-# docs/bug_list.md, BUG-0061. Adding a per-component key for the sequencer would have made a third
-# place to disagree, which is the shape of the bug rather than a fix for it.
-enabled = true
+# minimum_background_cores is the fewest cores left for threads that have no core of their own. It must never be none, because every
+# program has at least the thread that writes its application log.
 
-# ── TLS certificates ──────────────────────────────────────────────────────────
-# Place CA-signed certs before running deploy.py, then pass --skip-certs.
-
-# ── Certificates for operators ────────────────────────────────────────────────
-# An operator halts trading, or lifts a halt, with scripts/operator_halt.py, over each sequencer's
-# listener for operators (docs/availability/voided_commands.md, section 6.2). Both ends present a
-# certificate signed by one certificate authority: operator_ca.crt and its key, and the operator's
-# operator.crt and its key, are in directory, relative to the install directory. Each component in
-# listeners is given its listener's certificate and a copy of operator_ca.crt in its working directory,
-# under the names its own section gives. operator_name is the name in the operator's certificate.
-# deploy.py makes these unless they exist. In production, place certificates issued by your own
-# certificate authority at the same paths before running deploy.py, and pass --skip-certs.
-[operator_certificates]
-directory     = "etc/operator"
-operator_name = "operator"
-listeners     = ["sequencer_primary", "sequencer_secondary"]
-# Each authentication service in authentication_services is given a certificate for its listener for
-# administration, signed by the same authority, naming the host [admin_service] reaches it at, and a copy
-# of operator_ca.crt, under the names its own section gives. The administration service sets members'
-# passwords there, presenting the operator's certificate; the service refuses any other client.
-authentication_services = ["auth_service_a", "auth_service_b"]
-
-# ── Components ────────────────────────────────────────────────────────────────
-
-# hot_path_rank declares the order in which entitlement to a dedicated CPU core is
-# surrendered when a machine cannot satisfy every component.  It is a property of
-# the instance, not of the machine, so the same value is used in every
-# environment; where the cut falls is computed per machine by deploy.py.  Absence
-# of hot_path_rank means the component's threads run in the shared background
-# tier, which is the safe default.
-#
-# A rank group is admitted whole or not at all, so both gateways (rank 1) can
-# never be split across core types.  Both share one host here, so that rule is
-# doing real work in this environment rather than being a formality.
-#
-#   1  fix_order_gateway_a, binary_order_gateway_a   client edge
-#   2  sequencer_primary/_secondary    the sequencing point; the follower's WalAck
-#                                      gates every execution report, so it is
-#                                      latency-critical despite not being
-#                                      mandatory for trading
-#   3  matching_engine                 matching
-#
-# No thread counts appear here.  The application knows how many threads it
-# registers with the Reactor; deploy.py asks the binary rather than reading a
-# figure that would drift silently.
-#
-# See docs/framework/cpu_pinning_anti_affinity.md.
-
-[startup_order]
-components = [
-    "auth_service_a",
-    "auth_service_b",
-    "witness",
-    "arbiter_primary",
-    "arbiter_secondary",
-    "matching_engine",
-    "sequencer_primary",
-    "sequencer_secondary",
-    "fix_order_gateway_a",
-    "binary_order_gateway_a",
-    "admin_service",
-]
-
-# ── Machine layout ────────────────────────────────────────────────────────────
-# Which processes run on which host.  deploy.py runs on the target machine, reads
-# that machine's real CPU topology, and resolves the hot_path_rank values above
-# into concrete core ids -- so the same declaration serves hosts of different
-# sizes and survives a hardware refresh.
-#
-# Hostnames must match the *_host values further down.  REPLACE them together.
-#
-# minimum_background_cores is a floor on the shared tier, not an apportionment of
-# the machine.  Background cores are where everything not pinned actually runs --
-# the Quill backend, and later the Prometheus scrape thread -- so the value is
-# small on every host regardless of its size.  Its first job is correctness: the
-# background pool must never be empty, because an empty CPU affinity mask is
-# EINVAL and every process has at least a Quill backend needing somewhere to run.
-# On a dedicated host wanting two cores out of twenty it never binds.
-
-[machines."auth-primary.preprod.exchange.internal"]  # REPLACE
-components               = ["auth_service_a"]
+[machines."venue-1.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["sequencer_primary", "matching_engine_primary", "arbiter_primary"]
 
-[machines."auth-secondary.preprod.exchange.internal"]  # REPLACE
-components               = ["auth_service_b"]
+[machines."venue-2.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["sequencer_secondary", "matching_engine_secondary", "arbiter_secondary"]
 
-[machines."witness.preprod.exchange.internal"]  # REPLACE
-components               = ["witness"]
+[machines."witness.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["witness"]
 
-[machines."arbiter-primary.preprod.exchange.internal"]  # REPLACE
-components               = ["arbiter_primary"]
+[machines."gateway-1.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["fix_order_gateway_a", "binary_order_gateway_a", "drop_copy_gateway_a", "auth_service_a"]
 
-[machines."arbiter-secondary.preprod.exchange.internal"]  # REPLACE
-components               = ["arbiter_secondary"]
+[machines."gateway-2.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["fix_order_gateway_b", "binary_order_gateway_b", "drop_copy_gateway_b", "auth_service_b"]
 
-[machines."matching-engine.preprod.exchange.internal"]  # REPLACE
-components               = ["matching_engine"]
+[machines."publisher-1.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["mep_primary", "order_activity_recorder_primary"]
 
-[machines."sequencer-primary.preprod.exchange.internal"]  # REPLACE
-components               = ["sequencer_primary"]
+[machines."publisher-2.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["mep_secondary", "order_activity_recorder_secondary"]
 
-[machines."sequencer-secondary.preprod.exchange.internal"]  # REPLACE
-components               = ["sequencer_secondary"]
+[machines."admin.preprod.exchange.internal"]
 minimum_background_cores = 2
+components = ["admin_service", "order_viewer"]
 
-[machines."gateway.preprod.exchange.internal"]  # REPLACE
-components               = ["fix_order_gateway_a", "binary_order_gateway_a"]
-minimum_background_cores = 2
+# ── Certificates ──────────────────────────────────────────────────────────────
+# Issued by the environment's own certificate authority, and put in each gateway's working directory before deploying. ca is empty
+# because members are not asked for a certificate.
+[tls.fix_order_gateway_a]
+cert = "fix_gateway.crt"
+key  = "fix_gateway.key"
+ca   = ""
 
-[machines."admin.preprod.exchange.internal"]  # REPLACE
-components               = ["admin_service"]
-minimum_background_cores = 2
+[tls.fix_order_gateway_b]
+cert = "fix_gateway.crt"
+key  = "fix_gateway.key"
+ca   = ""
 
-[components.auth_service_a]
-binary  = "bin/authentication_service"
-config  = "etc/authentication_service/authentication_service_a.toml"
-workdir = "etc/authentication_service"
-ha_only = false
+# ── Kafka and the schema registry, which somebody else runs ───────────────────
+[oar]
+producer_identity = "preprod-venue-oar"
 
-[components.auth_service_b]
-binary  = "bin/authentication_service"
-config  = "etc/authentication_service/authentication_service_b.toml"
-workdir = "etc/authentication_service"
-ha_only = true
+[oar.kafka]
+bootstrap_servers         = ["kafka-1.preprod.exchange.internal:9093", "kafka-2.preprod.exchange.internal:9093", "kafka-3.preprod.exchange.internal:9093"]
+trusted_certificates_file = "etc/kafka/authority.crt"
 
-[components.witness]
-binary  = "bin/witness"
-config  = "etc/witness/witness.toml"
-workdir = "etc/witness"
-ha_only = true
+[oar.kafka.registry]
+url                       = "https://schema-registry.preprod.exchange.internal/apis/ccompat/v7"
+trusted_certificates_file = "etc/kafka/authority.crt"
 
-[components.arbiter_primary]
-binary  = "bin/arbiter"
-config  = "etc/arbiter/arbiter.toml"
-workdir = "etc/arbiter"
-ha_only = true
+[external_messaging]
+kafka_topic_prefix = "preprod.venue."
 
-[components.arbiter_secondary]
-binary  = "bin/arbiter"
-config  = "etc/arbiter/arbiter_secondary.toml"
-workdir = "etc/arbiter"
-ha_only = true
+[kafka_administrator]
+single_machine = false
 
-[components.matching_engine]
-binary  = "bin/matching_engine"
-config  = "etc/matching_engine/matching_engine.toml"
-workdir = "etc/matching_engine"
-ha_only = false
-hot_path_rank = 3
+[schema_registry_administrator]
+register_unreleased_schemas = false
 
-[components.sequencer_primary]
-binary  = "bin/sequencer"
-config  = "etc/sequencer/sequencer.toml"
-workdir = "etc/sequencer"
-ha_only = false
-hot_path_rank = 2
-
-[components.sequencer_secondary]
-binary  = "bin/sequencer"
-config  = "etc/sequencer/sequencer_secondary.toml"
-workdir = "etc/sequencer"
-ha_only = true
-hot_path_rank = 2
-
-[components.fix_order_gateway_a]
-binary  = "bin/fix_order_gateway"
-config  = "etc/fix_order_gateway/fix_order_gateway_a.toml"
-workdir = "etc/fix_order_gateway"
-ha_only = false
-hot_path_rank = 1
-
-[components.binary_order_gateway_a]
-binary  = "bin/binary_order_gateway"
-config  = "etc/binary_order_gateway/binary_order_gateway_a.toml"
-workdir = "etc/binary_order_gateway"
-ha_only = false
-hot_path_rank = 1
-
-[components.admin_service]
-jar     = "lib/admin-service.jar"
-# Given --trading-day, so that it stops for the end of that day (docs/venue/start_and_end_of_day.md, section 4.4).
-takes_trading_day = true
-config  = "etc/admin_service/application.properties"
-workdir = "etc/admin_service"
-ha_only = false
-
-# ── Template substitution values ──────────────────────────────────────────────
-
+# ── Settings of the programs ──────────────────────────────────────────────────
+# Addresses, and the sizes for a full day's orders. A program listens on 0.0.0.0, which is every address its machine has. On a machine with
+# several network interfaces, give one interface's address instead to keep the traffic apart.
 [shared]
-# How leadership of a pair is decided: an instance leads only while a majority of three voters
-# has granted it a lease that has not run out. See docs/availability/majority_leases.md.
-#
-# Declared once here, because every voter and every instance holding a lease must use the same
-# period. A voter that took the lease to be shorter than the instance holding it would promise
-# its vote to someone else while the holder still relied on it.
-#
-# The period decides how quickly a follower takes over from a leader that has died: roughly one
-# period plus one renewal interval. The drift allowance is how much shorter than the period an
-# instance takes a lease it holds to be. It covers clocks running at slightly different rates,
-# which PTP keeps to microseconds, and the moment between a leader checking its lease and what
-# it then sends leaving the machine.
-# 3000 assumes a disk that syncs well inside it: an instance records its new epoch on disk, with a
-# sync, while the lease it has just been granted runs, and stops leading as it starts if the sync
-# takes longer. Each component says at start-up how long its disk takes, and warns if it is too
-# slow for this period (docs/bug_list.md, BUG-0228). The disk holding the WALs and the small
-# synced files must not also hold the matching engines' open-order regions.
-lease_period_milliseconds = 3000
-lease_drift_allowance_milliseconds = 250
-lease_renewal_interval_milliseconds = 1000
-
-# The longest the venue recovers by itself while no matching engine can trade: when the time
-# without one, and how long the catch-up under way will still take, together pass this, the
-# leading sequencer halts trading and the gateways refuse orders with the reason, and a person
-# decides when trading resumes. Declared once here: both sequencers of the pair must use the same
-# figure. Ten seconds until the catch-up rate is measured (docs/availability/far_back_catch_up.md,
-# section 5).
-automatic_recovery_limit_seconds = 10
-
-# The longest orders are held while no matching engine leads. A change of engine leader takes at
-# most a lease period, one renewal interval and the drift allowance, 4.25 seconds with the lease
-# timings every environment uses, and the new leader then catches up a few records; orders are
-# held across that, and released to the engine that leads. Once no engine has led for this long,
-# the leading sequencer tells the gateways to refuse new orders until one leads again. The orders
-# already held stay held. Declared once here: both sequencers of the pair must use the same figure
-# (docs/availability/voided_commands.md, section 5.2).
-orders_held_at_most_seconds = 5
-
-# How long the leading matching engine may go without progress, while it has commands it has not
-# applied or reports it has not sent, before the leading sequencer judges that it has stopped
-# working, stops sending it orders and says it may not lead, so that the other engine leads. The
-# sequencer asks the engine its position once a second. At least 2, and no more than
-# orders_held_at_most_seconds less one, so that a member waits no longer for the venue to act on a
-# stopped engine than it may wait for any change of engine leader. Declared once here: both
-# sequencers of the pair must use the same figure. Three seconds is three times the longest a
-# working engine was measured going without progress, one second
-# (docs/availability/a_matching_engine_that_stops_working.md, section 4.4, decision 2).
-engine_stall_limit_seconds = 3
-
-# The longest the leading sequencer waits, after the end-of-day begin, for the follower sequencer
-# and the matching engine publishers to hold every record up to it, before it writes the
-# end-of-day end with a copy still incomplete (docs/venue/start_and_end_of_day.md, section 4.2,
-# decision 4). Waiting too long costs only a later shutdown, because nothing is trading; giving
-# up too early leaves a copy of the day's WAL incomplete. Provisional: the same figure as the
-# development environment's, until a figure for this environment is chosen.
-# Declared once here: both sequencers of the pair must use the same figure.
-end_of_day_longest_wait_for_copies_seconds = 600
-
-# Metrics for the whole venue. One edit turns the scrape endpoints on or off
-# everywhere; each component still has its own listener host and port below.
-# On in every environment. Setting it to false turns every endpoint off, and the
-# venue works the same without them: nothing in it depends on metrics.
-metrics_enabled     = true
-metrics_application = "pubsub"
-# Bucket bounds in nanoseconds for the order round-trip histogram, which every order
-# gateway registers. Declared once here and expanded into each gateway's file because
-# the metric exists to compare the FIX gateway against the binary one: histograms with
-# different bounds cannot be compared or aggregated, so a per-gateway value would make
-# the comparison meaningless the first time one of them was tuned alone.
-# The boundaries have to cover three quite different kinds of load, described below. In each
-# one the round trips fall in a different range, from tens of microseconds to minutes.
-#
-#   Service time -- a rate-limited run, where the pipeline keeps up. Round trips of 119,
-#   356 and 528 microseconds were recorded at 4, 20 and 40 concurrent sessions. This is the
-#   regime the FIX-versus-binary comparison lives in, so the microsecond end needs fine
-#   resolution or an improvement disappears into one bucket.
-#
-#   Queueing -- a saturating throughput run, which is what perf_run.py does by default:
-#   it offers load faster than the pipeline drains, deliberately. A 20,000-order run
-#   measured a mean of 101ms, and against bounds topping out at 100ms fully 59% of
-#   observations landed in the overflow bucket, leaving no usable percentile at all.
-#
-#   Outage -- an order caught across a failover. The sequencer defers orders while no
-#   matching engine is connected and the promoted one replays them, so the round trip is
-#   the length of the outage, not a latency at all. A trading-day run put 223,824 orders
-#   (1.87%) past the old 5s top bound, and the histogram's _sum -- which counts the
-#   overflow even though the buckets do not -- puts their MEAN at 62s or more. Against
-#   bounds topping out at 5s the whole population was unmeasurable, and the p99 read as a
-#   flat 5000ms clamp: histogram_quantile returns the highest finite bound when the
-#   quantile falls in the overflow, so the chart reported the largest number it could
-#   express rather than what happened.
-#
-# Resolution above a minute is deliberately coarse. By then the question is no longer how
-# slow but whether an order was caught in an outage, and 50s-250s is one bucket because
-# the difference between 90s and 200s changes no decision.
-#
-# The top bound matters for a second reason: an overflow bucket should be rare enough that
-# reaching it is itself the finding. At 5s it held 1.87% of an ordinary run, which makes it
-# a bucket rather than an overflow, and nothing about a value landing there was remarkable.
-#
-# The boundaries between 100 and 250 microseconds exist because that is where the
-# orders actually land. Measured over 12,000 orders, 11,597 of them fell between those two
-# figures -- so with nothing in between, a median could only ever be worked out by assuming
-# the orders were spread evenly across a gap 150 microseconds wide, which they are
-# not. The reported figure then barely moves whatever happens inside the gap, which reads as
-# a venue whose timing never changes. These boundaries are the same ones the order-path
-# measurements use, so a figure from one can be subtracted from a figure from the other.
-#
-# The boundaries between 250 microseconds and 2.5 milliseconds are there for a venue under
-# heavy load. With about 6,000 new orders and 6,000 cancels a second arriving on one FIX
-# session, the median round trip is about 180 microseconds, and the 99th and 99.9th
-# percentiles fall between 250 microseconds and 2.5 milliseconds, because each order waits in
-# a queue behind the ones sent before it. Without boundaries in that range, a percentile that
-# falls there can only be worked out by assuming the orders are spread evenly across a gap of
-# 250 microseconds or more, so the chart cannot say where in the gap it really is. Every
-# boundary the order-path measurements have above 240 microseconds is here too, for the same
-# reason as above.
-#
-# Covering all three kinds of load needs a long list of boundaries, and that has a cost,
-# but the cost is small. Prometheus stores each bucket as a separate time series for each
-# gateway, so the 54 boundaries below, plus the overflow bucket above the last one, make 55
-# series for each gateway, and 220 across all four. Prometheus handles that easily.
-#
-# A shorter list would only suit one kind of load. While the venue was under either of the
-# other two, the histogram would be useless: the percentiles would either be estimates across
-# gaps too wide to mean anything, or they would land in the overflow bucket and be reported as
-# the highest boundary rather than as what actually happened.
-metrics_order_round_trip_buckets = [
-    10000, 25000, 40000, 50000,           # 10us 25us 40us 50us    -- service time
-    60000, 70000, 80000, 90000, 100000,   # 60us 70us 80us 90us 100us -- where a venue whose
-                                          #   threads do not sleep between orders now lands
-    115000, 130000, 145000, 160000,       # 115us 130us 145us 160us -- where nearly every
-    175000, 190000, 205000, 220000,       # 175us 190us 205us 220us    healthy order lands
-    240000,                               # 240us
-    250000, 260000, 280000, 300000,       # 250us 260us 280us 300us -- where an order lands when it
-    325000, 350000, 375000, 400000,       # 325us 350us 375us 400us    waits behind the ones sent
-    425000, 450000, 475000, 500000,       # 425us 450us 475us 500us    before it
-    550000, 600000, 650000, 700000,       # 550us 600us 650us 700us
-    750000, 875000, 1000000,              # 750us 875us 1ms
-    1500000, 2000000,                     # 1.5ms 2ms
-    2500000,                              # 2.5ms
-    5000000, 10000000, 25000000,          # 5ms 10ms 25ms
-    50000000, 100000000, 250000000,       # 50ms 100ms 250ms       -- queueing
-    500000000, 1000000000, 2500000000,    # 500ms 1s 2.5s
-    5000000000,                           # 5s                     -- a genuine stall
-    10000000000, 25000000000,             # 10s 25s                -- outage, not latency
-    50000000000, 250000000000 ]           # 50s 250s               -- caught across a failover
-# How long committing one record to the write-ahead log takes, in nanoseconds. Every order
-# the venue takes passes through this, on the sequencer's reactor thread, so a slow commit is
-# a stalled sequencer rather than a slow disk somewhere off the path.
-#
-# The range is wide for a reason found by measurement. An ordinary commit is microseconds,
-# but on 2026-08-31 the thread was seen in uninterruptible sleep for up to 557 ms at a
-# stretch, waiting on I/O with no time on the run queue at all. Bounds chosen for the
-# ordinary case would put every one of those excursions in the overflow bucket and report the
-# same percentile whatever the truth was -- so the bounds reach to a second, well past
-# anything that should ever be seen.
-metrics_wal_append_buckets = [
-    1000, 2500, 5000, 10000,              # 1us 2.5us 5us 10us     -- a commit to the page cache
-    25000, 50000, 100000, 250000,         # 25us 50us 100us 250us
-    500000, 1000000, 2500000,             # 500us 1ms 2.5ms
-    5000000, 10000000, 25000000,          # 5ms 10ms 25ms          -- something waited
-    50000000, 100000000, 200000000,       # 50ms 100ms 200ms       -- 200ms is a reporting threshold
-    250000000, 500000000, 1000000000,     # 250ms 500ms 1s          -- 474ms measured on 2026-08-31
-    2000000000 ]                          # 2s                      -- worse than anything seen
-
-# How long a gateway takes to turn a client's bytes into an order on its way to the
-# sequencer: parsing, validating, and building the envelope. This is the only metric that
-# compares the two protocols, because it is the only stage where they do different work --
-# decoding ASCII FIX against decoding a binary layout. Everything after it is shared.
-#
-# Measured on 2026-09-19 under load, the two gateways' round trips differed by 57us inside
-# 900us and their inter-thread queue latencies by 1us, so the end-to-end figure is dominated
-# by the sequencer, the matching engine and the report path back. Those are the same code
-# whichever gateway took the order, which is why the round trip cannot answer the question
-# and this can.
-#
-# The range is much lower than the round trip's and must be: this measures a part of what
-# the round trip measures, so bounds chosen for the whole put every observation in the
-# lowest bucket. Resolution is concentrated between 1us and 50us, where the work actually
-# falls. The top reaches 100ms so that a gateway stalled behind something -- a page fault, a
-# pool expansion, a descriptor it had to wait for -- is visible as a bucket rather than
-# vanishing into the overflow.
-#
-# Both gateways must have identical bounds, which is what this shared placeholder is for.
-# Histograms with differing bounds cannot be compared, and comparing them is the point.
-metrics_order_ingress_to_forward_buckets = [
-    100, 250, 500, 1000,                  # 100ns 250ns 500ns 1us   -- a decode that did nothing hard
-    2500, 5000, 10000, 25000,             # 2.5us 5us 10us 25us     -- the ordinary case
-    50000, 100000, 250000, 500000,        # 50us 100us 250us 500us  -- a large or awkward message
-    1000000, 2500000, 5000000, 10000000,  # 1ms 2.5ms 5ms 10ms      -- the gateway was held up
-    25000000, 100000000,                  # 25ms 100ms              -- a stall, not a decode
-    250000000, 500000000, 1000000000, # 250ms 500ms 1s -- so that a stall longer than 100 ms is measured, not just counted
-    2500000000, 5000000000 ] # 2.5s 5s
-
-# An order is timed at several points on its way through the venue, and each point records
-# how long the order had been inside the venue when it got there. The count starts when a
-# gateway reads the order off the client connection, and every component on the path -- both
-# gateways, the sequencer and the matching engine -- measures from that same starting point.
-# Subtracting one point's time from the next therefore gives how long the order spent on that
-# leg of its journey, which is what the measurement is for. On its own, one point's reading
-# only says how far along the path that point is.
-#
-# The numbers below are the boundaries of that histogram's buckets, in nanoseconds, and every
-# component uses this one set of them. That matters more here than for the metrics above.
-# There, boundaries that differed between the two gateways would spoil a comparison between
-# them. Here they would spoil the only use the measurement has: subtracting a time measured
-# against one set of boundaries from a time measured against a different set does not give a
-# rough answer, it gives a meaningless one.
-#
-# The boundaries are close together between 10 and 250 microseconds,
-# because that is where the whole journey happens and the legs being compared differ from one
-# another by tens of microseconds. Boundaries spaced more widely than the legs themselves cannot
-# tell them apart: a point measured late in the journey can then read as earlier than a point
-# measured before it, purely because the two estimates fall in differently sized buckets.
-#
-# Above 250 microseconds they spread out again. A journey that far gone is
-# no longer a question of which leg was slow, and the round-trip measurement is where a stall
-# of that size is meant to be read.
-metrics_order_path_elapsed_buckets = [
-    1000, 2500, 5000, 7500,               # 1us 2.5us 5us 7.5us     -- the gateway's own decode
-    10000, 15000, 20000, 30000,           # 10us 15us 20us 30us     -- a short leg
-    40000, 50000, 60000, 70000,           # 40us 50us 60us 70us     -- the order reaching the sequencer
-    80000, 90000, 100000, 115000,         # 80us 90us 100us 115us
-    130000, 145000, 160000, 175000,       # 130us 145us 160us 175us -- where the median round trip sits
-    190000, 205000, 220000, 240000,       # 190us 205us 220us 240us
-    260000, 280000, 300000, 325000,       # 260us 280us 300us 325us -- a slow journey
-    350000, 375000, 400000, 425000,       # 350us 375us 400us 425us
-    450000, 475000, 500000, 550000,       # 450us 475us 500us 550us
-    600000, 650000, 700000, 750000,       # 600us 650us 700us 750us
-    875000, 1000000, 1500000, 2000000,    # 875us 1ms 1.5ms 2ms
-    2500000, 5000000,                     # 2.5ms 5ms               -- a stage is holding things up
-    10000000, 25000000, 100000000,        # 10ms 25ms 100ms         -- a stall, not a stage
-    250000000, 500000000, 1000000000, # 250ms 500ms 1s -- so that a stall longer than 100 ms is measured, not just counted
-    2500000000, 5000000000 ] # 2.5s 5s
-
-
-
-reactor_cpu_pinning_reserve_cpu0   = false
-# The CPU registry file and its lock live under install_dir/run/ and are set
-# by deploy.py, which is the single place that knows the install layout.  They
-# are deliberately not configurable here: two installations on one machine must
-# not share a registry.
+# Core 0 is given to the venue as well, because these machines are isolated for it.
+reactor_cpu_pinning_reserve_cpu0 = false
 
 [witness]
 metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9200
 network_listen_host = "0.0.0.0"
-network_listen_port = 11100
 
 [arbiter_primary]
-lease_promise_file   = "/opt/pubsub/var/arbiter_primary_lease_promise.state"
 metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9201
-network_listen_host  = "0.0.0.0"
-network_listen_port  = 11200
-peer_listen_host     = "0.0.0.0"
-peer_listen_port     = 11203
-peer_host            = "arbiter-secondary.preprod.exchange.internal"  # REPLACE
-peer_port            = 11204
-witness_host         = "witness.preprod.exchange.internal"            # REPLACE
-witness_port         = 11100
+network_listen_host = "0.0.0.0"
+peer_listen_host    = "0.0.0.0"
+peer_host           = "venue-2.preprod.exchange.internal"
+witness_host        = "witness.preprod.exchange.internal"
 
 [arbiter_secondary]
-lease_promise_file   = "/opt/pubsub/var/arbiter_secondary_lease_promise.state"
 metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9202
-network_listen_host  = "0.0.0.0"
-network_listen_port  = 11201
-peer_listen_host     = "0.0.0.0"
-peer_listen_port     = 11204
-peer_host            = "arbiter-primary.preprod.exchange.internal"    # REPLACE
-peer_port            = 11203
-witness_host         = "witness.preprod.exchange.internal"            # REPLACE
-witness_port         = 11100
+network_listen_host = "0.0.0.0"
+peer_listen_host    = "0.0.0.0"
+peer_host           = "venue-1.preprod.exchange.internal"
+witness_host        = "witness.preprod.exchange.internal"
 
 [auth_service_a]
 metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9203
-network_listen_host  = "0.0.0.0"
-network_listen_port  = 11070
-admin_listen_port    = 11072
-# The listener for administration's certificate and key, and the operator's authority, which must have signed each
-# client's certificate; [operator_certificates] says where they come from.
-admin_tls_certificate = "admin_a.crt"
-admin_tls_private_key = "admin_a.key"
-admin_tls_ca          = "operator_ca.crt"
+network_listen_host = "0.0.0.0"
 
 [auth_service_b]
 metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9204
-network_listen_host  = "0.0.0.0"
-network_listen_port  = 11071
-admin_listen_port    = 11073
-# The listener for administration's certificate and key, and the operator's authority, which must have signed each
-# client's certificate; [operator_certificates] says where they come from.
-admin_tls_certificate = "admin_b.crt"
-admin_tls_private_key = "admin_b.key"
-admin_tls_ca          = "operator_ca.crt"
+network_listen_host = "0.0.0.0"
 
 [matching_engine]
-# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "50ms"
-# Where the leadership epoch outlives the process, so a restart cannot reuse a
-# generation the venue has already spent. Kept outside the versioned tree in
-# the deployed environments for the same reason the WAL is.
-epoch_state_file    = "/opt/pubsub/var/matching_engine_epoch.state"
-# The open orders, so an order placed before a restart is still open after one.
-# Alongside the epoch file and outside the versioned tree for the same reason.
-#
-# The region is a memory-mapped file, written on every order and every cancel by
-# the thread that applies them. It must be on a filesystem mounted with the
-# lazytime option, as the write-ahead logs are. Without lazytime, a write
-# through the mapping to a page the kernel has just written back to disk makes
-# the kernel update the file's modification time through the filesystem's
-# journal, and the engine's thread waits for any journal commit under way: an
-# order can wait for hundreds of milliseconds, and every order behind it waits
-# too. See docs/operations/filesystem_requirements.md.
-order_book_region_path     = "/opt/pubsub/var/matching_engine_open_orders.region"
-# The most orders that may be open at once; the region cannot grow past it, and an order
-# arriving when it is full is refused. 100 million, as in production: the engine never fills an
-# order, so an order stays open until it is cancelled, and a day of 100 million orders with none
-# cancelled must still be accepted. At 264 bytes a slot, the region is 26.4 GB.
-order_book_region_capacity = 100000000
-# The secret the engine's OrderID and ExecID keys are derived from. deploy.py writes one where none
-# exists. Both engines of a pair must hold the same one, so for a pair on two machines copy the file
-# to both. See docs/availability/deterministic_matching_engine.md, section 3.3.
-identifier_secret_file = "etc/matching_engine/identifier_secret.key"
-# How many open orders the map from an order's identity to its record is sized for at start:
-# the same as the region, as in production, so the map never grows during the day. 100 million
-# orders take a map of 2^28 slots of 145 bytes, 38.9 GB. See docs/bug_list.md, BUG-0028.
+metrics_listen_host                       = "0.0.0.0"
+network_listen_host                       = "0.0.0.0"
+sequencer_execution_report_host           = "venue-1.preprod.exchange.internal"
+sequencer_execution_report_secondary_host = "venue-2.preprod.exchange.internal"
+peer_listen_host                          = "0.0.0.0"
+peer_host                                 = "venue-2.preprod.exchange.internal"
+arbiter_primary_host                      = "venue-1.preprod.exchange.internal"
+arbiter_secondary_host                    = "venue-2.preprod.exchange.internal"
+# The most orders that may be open at once, 100 million, and the size of the map from an order's identity to its record. The engine
+# never fills an order, so an order stays open until it is cancelled, and a day of 100 million orders with none cancelled must be accepted. The region is
+# 26.4 GB and the map 38.9 GB, on the machine that also holds the sequencer's 12 GB record of commands (docs/bug_list.md, BUG-0028).
+order_book_region_capacity  = 100000000
 order_book_initial_capacity = 100000000
-metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9205
-network_listen_host           = "0.0.0.0"
-network_listen_port           = 11020
-sequencer_execution_report_host             = "sequencer-primary.preprod.exchange.internal"    # REPLACE
-sequencer_execution_report_port             = 11021
-sequencer_execution_report_secondary_host   = "sequencer-secondary.preprod.exchange.internal"  # REPLACE
-sequencer_execution_report_secondary_port   = 11022
+
+[matching_engine_secondary]
+metrics_listen_host                       = "0.0.0.0"
+peer_listen_host                          = "0.0.0.0"
+peer_host                                 = "venue-1.preprod.exchange.internal"
+network_listen_host                       = "0.0.0.0"
+sequencer_execution_report_host           = "venue-1.preprod.exchange.internal"
+sequencer_execution_report_secondary_host = "venue-2.preprod.exchange.internal"
+arbiter_primary_host                      = "venue-1.preprod.exchange.internal"
+arbiter_secondary_host                    = "venue-2.preprod.exchange.internal"
+# The most orders that may be open at once, 100 million, and the size of the map from an order's identity to its record. The engine
+# never fills an order, so an order stays open until it is cancelled, and a day of 100 million orders with none cancelled must be accepted. The region is
+# 26.4 GB and the map 38.9 GB, on the machine that also holds the sequencer's 12 GB record of commands (docs/bug_list.md, BUG-0028).
+order_book_region_capacity  = 100000000
+order_book_initial_capacity = 100000000
 
 [fix_order_gateway_a]
-# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "50ms"
-metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9211
-gateway_instance_id        = 1
-cancel_on_disconnect_enabled          = true
-cancel_on_disconnect_grace_period      = "30s"
+metrics_listen_host                   = "0.0.0.0"
 network_listen_host                   = "0.0.0.0"
-network_listen_port                   = 9879
-network_execution_report_listen_host                = "0.0.0.0"
-network_execution_report_listen_port                = 11010
-authentication_service_host           = "auth-primary.preprod.exchange.internal"    # REPLACE
-authentication_service_port           = 11070
-authentication_service_secondary_host = "auth-secondary.preprod.exchange.internal"  # REPLACE
-authentication_service_secondary_port = 11071
-sequencer_primary_host                = "sequencer-primary.preprod.exchange.internal"    # REPLACE
-sequencer_primary_port                = 11001
-sequencer_secondary_host              = "sequencer-secondary.preprod.exchange.internal"  # REPLACE
-sequencer_secondary_port              = 11002
-fix_limits_max_symbol_length = 35
-fix_limits_max_order_qty_length = 24
-fix_limits_max_security_id_length = 64
-fix_limits_max_security_id_source_length = 4
-fix_limits_max_account_length   = 32
-fix_limits_max_ex_destination_length = 32
-fix_limits_max_exec_inst_length = 32
-fix_limits_max_text_length      = 256
-fix_limits_max_party_id_length  = 64
-fix_limits_max_party_sub_id_length = 64
-fix_limits_max_underlying_security_id_length = 64
-fix_limits_max_party_entries    = 16
-fix_limits_max_party_sub_id_entries = 8
-fix_limits_max_underlying_entries = 16
-
-# The most member connections this instance serves at once; a logon beyond it is refused, naming the limit
-# (docs/availability/bounding_what_a_gateway_has_read.md). Provisional until measured with real member counts.
+network_execution_report_listen_host  = "0.0.0.0"
+authentication_service_host           = "gateway-1.preprod.exchange.internal"
+authentication_service_secondary_host = "gateway-2.preprod.exchange.internal"
+sequencer_primary_host                = "venue-1.preprod.exchange.internal"
+sequencer_secondary_host              = "venue-2.preprod.exchange.internal"
+# The most members this instance serves at once. Provisional until measured with real numbers of members.
 members_most_connected = 500
 
-# The command queue holds a send for each order to each of the two sequencers, and the execution reports and
-# session messages going back to the members. The gateway takes no further message from any member's bytes once
-# its unanswered commands reach their limit, 16,384, so the orders it can have taken and not yet sent are at most
-# that limit, however many members are connected: 32,768 sends; plus 8,192 for the execution reports and session
-# messages, as for the binary gateway, which no setting bounds (docs/bug_list.md, BUG-0279). Growing beyond 40,960
-# is logged at Error and counted (reactor_command_queue_pools_added).
-command_queue_pool_initial_slabs            = 1
-command_queue_pool_objects_per_slab         = 40960
+[fix_order_gateway_b]
+metrics_listen_host                   = "0.0.0.0"
+network_listen_host                   = "0.0.0.0"
+network_execution_report_listen_host  = "0.0.0.0"
+authentication_service_host           = "gateway-1.preprod.exchange.internal"
+authentication_service_secondary_host = "gateway-2.preprod.exchange.internal"
+sequencer_primary_host                = "venue-1.preprod.exchange.internal"
+sequencer_secondary_host              = "venue-2.preprod.exchange.internal"
+# The most members this instance serves at once. Provisional until measured with real numbers of members.
+members_most_connected = 500
 
 [binary_order_gateway_a]
-# Reactor waiting: set to match the FIX gateway, so a comparison between the two protocols
-# measures the protocols rather than their configuration.
-reactor_spin_before_block = "50ms"
-metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9213
-gateway_instance_id        = 1
-cancel_on_disconnect_enabled          = true
-cancel_on_disconnect_grace_period      = "30s"
-authentication_service_host           = "auth-primary.preprod.exchange.internal"    # REPLACE
-authentication_service_port           = 11070
-authentication_service_secondary_host = "auth-secondary.preprod.exchange.internal"  # REPLACE
-authentication_service_secondary_port = 11071
-network_listen_host      = "gateway.preprod.exchange.internal"                 # REPLACE
-network_listen_port      = 9890
-network_execution_report_listen_host   = "gateway.preprod.exchange.internal"                 # REPLACE
-network_execution_report_listen_port   = 11110
-sequencer_primary_host   = "gateway.preprod.exchange.internal"                 # REPLACE
-sequencer_primary_port   = 11001
-sequencer_secondary_host = "gateway.preprod.exchange.internal"                 # REPLACE
-sequencer_secondary_port = 11002
-# The longest Symbol and OrderQty a member's command may carry; the same as the FIX gateway's.
-order_limits_max_symbol_length = 35
-order_limits_max_order_qty_length = 24
-order_limits_max_security_id_length = 64
-order_limits_max_security_id_source_length = 4
-order_limits_max_account_length   = 32
-order_limits_max_ex_destination_length = 32
-order_limits_max_exec_inst_length = 32
-order_limits_max_text_length      = 256
-order_limits_max_party_id_length  = 64
-order_limits_max_party_sub_id_length = 64
-order_limits_max_underlying_security_id_length = 64
-order_limits_max_party_entries    = 16
-order_limits_max_party_sub_id_entries = 8
-order_limits_max_underlying_entries = 16
-
-# The most member connections this instance serves at once; a logon beyond it is refused, naming the limit
-# (docs/availability/bounding_what_a_gateway_has_read.md). Provisional until measured with real member counts.
+metrics_listen_host                   = "0.0.0.0"
+authentication_service_host           = "gateway-1.preprod.exchange.internal"
+authentication_service_secondary_host = "gateway-2.preprod.exchange.internal"
+network_listen_host                   = "0.0.0.0"
+network_execution_report_listen_host  = "0.0.0.0"
+sequencer_primary_host                = "venue-1.preprod.exchange.internal"
+sequencer_secondary_host              = "venue-2.preprod.exchange.internal"
+# The most members this instance serves at once. Provisional until measured with real numbers of members.
 members_most_connected = 500
+# The gateway may have read 48,384 orders it has not yet sent: its limit of 16,384 unanswered commands, and 64 for each of 500 members. Each is
+# sent to both sequencers, which makes 96,768; and 9,728 more are allowed for execution reports.
+command_queue_pool_objects_per_slab = 106496
 
-# The command queue holds a send for each order to each of the two sequencers, and the execution reports going
-# back to the members. The orders the gateway can have read and not yet sent are at most its limit on
-# unanswered commands, 16,384, plus 64 for each of the 500 members it serves: 48,384 orders, so
-# 96,768 sends; plus 9,728 for the execution reports, about twice the most measured, 4,936
-# (scenario 116, four members), which no setting bounds. Growing beyond 106,496 is logged at Error and counted
-# (reactor_command_queue_pools_added).
-command_queue_pool_initial_slabs            = 1
-command_queue_pool_objects_per_slab         = 106496
+[binary_order_gateway_b]
+metrics_listen_host                   = "0.0.0.0"
+authentication_service_host           = "gateway-1.preprod.exchange.internal"
+authentication_service_secondary_host = "gateway-2.preprod.exchange.internal"
+network_listen_host                   = "0.0.0.0"
+network_execution_report_listen_host  = "0.0.0.0"
+sequencer_primary_host                = "venue-1.preprod.exchange.internal"
+sequencer_secondary_host              = "venue-2.preprod.exchange.internal"
+# The most members this instance serves at once. Provisional until measured with real numbers of members.
+members_most_connected = 500
+# The gateway may have read 48,384 orders it has not yet sent: its limit of 16,384 unanswered commands, and 64 for each of 500 members. Each is
+# sent to both sequencers, which makes 96,768; and 9,728 more are allowed for execution reports.
+command_queue_pool_objects_per_slab = 106496
 
 [sequencer_primary]
-# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "50ms"
-metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9207
-network_listen_host        = "0.0.0.0"
-network_listen_port        = 11001
-network_execution_report_listen_host     = "0.0.0.0"
-network_execution_report_listen_port     = 11021
-# One entry per gateway process the sequencer delivers execution reports to.  The
-# host/port is that instance's ER listener, not its client listener.  Only the _a
-# instance of each protocol is deployed here; the _b entries are configured but
-# disabled so a second instance can be turned on without editing the template.
-fix_order_gateway_a_enabled      = true
-fix_order_gateway_a_host         = "gateway.preprod.exchange.internal"   # REPLACE
-fix_order_gateway_a_port         = 11010
-fix_order_gateway_b_enabled      = false
-fix_order_gateway_b_host         = "127.0.0.1"
-fix_order_gateway_b_port         = 11011
-binary_order_gateway_a_enabled   = false
-binary_order_gateway_a_host      = "gateway.preprod.exchange.internal"   # REPLACE
-binary_order_gateway_a_port      = 11110
-binary_order_gateway_b_enabled   = false
-binary_order_gateway_b_host      = "127.0.0.1"
-binary_order_gateway_b_port      = 11111
-matching_engine_host       = "matching-engine.preprod.exchange.internal"         # REPLACE
-matching_engine_port       = 11020
-ha_arbiter_primary_host    = "arbiter-primary.preprod.exchange.internal"         # REPLACE
-ha_arbiter_primary_port    = 11200
-ha_arbiter_secondary_host  = "arbiter-secondary.preprod.exchange.internal"       # REPLACE
-ha_arbiter_secondary_port  = 11201
-peer_listen_host           = "0.0.0.0"
-peer_listen_port           = 11003
-peer_host                  = "sequencer-secondary.preprod.exchange.internal"     # REPLACE
-peer_port                  = 11004
-wal_directory              = "/opt/pubsub/var/sequencer_wal"
-# The venue's daily capacity for new orders, the figure a MiFID test uses; the record of commands in
-# the WAL holds an entry for each new order and one for its first cancel, a table of 12 GiB locked
-# into memory in each sequencer (docs/availability/the_record_of_commands_never_stops_trading.md).
+metrics_listen_host                  = "0.0.0.0"
+network_listen_host                  = "0.0.0.0"
+network_execution_report_listen_host = "0.0.0.0"
+fix_order_gateway_a_host             = "gateway-1.preprod.exchange.internal"
+fix_order_gateway_b_host             = "gateway-2.preprod.exchange.internal"
+binary_order_gateway_a_host          = "gateway-1.preprod.exchange.internal"
+binary_order_gateway_b_host          = "gateway-2.preprod.exchange.internal"
+matching_engine_host                 = "venue-1.preprod.exchange.internal"
+matching_engine_secondary_host       = "venue-2.preprod.exchange.internal"
+ha_arbiter_primary_host              = "venue-1.preprod.exchange.internal"
+ha_arbiter_secondary_host            = "venue-2.preprod.exchange.internal"
+peer_listen_host                     = "0.0.0.0"
+peer_host                            = "venue-2.preprod.exchange.internal"
+wal_subscriber_listen_host           = "0.0.0.0"
+operator_listen_host                 = "0.0.0.0"
+# The venue's capacity for new orders in a day. The record of commands takes 12 GiB of locked memory for it
+# (docs/availability/the_record_of_commands_never_stops_trading.md).
 most_new_orders_in_a_day = 200000000
-# The share of a firm with none of its own in the database. Set each firm's own share in the
-# database: the shares must add up to no more than 90% of most_new_orders_in_a_day less the matching
-# engine's open-order capacity, or the sequencer refuses to start.
+# The share of a firm that has none of its own in the database. The firms' shares must add up to no more than 90% of the figure above, less
+# the matching engine's limit on open orders, or the sequencer refuses to start.
 default_firm_new_orders_in_a_day = 500000
-wal_subscriber_listen_host = "0.0.0.0"
-wal_subscriber_listen_port = 11030
-# The listener for operators, who halt trading or lift a halt over it with scripts/operator_halt.py. TLS only,
-# and a client must present a certificate signed by the operator's certificate authority, operator_tls_ca.
-# The three files are in the working directory; [operator_certificates] says where they come from.
-operator_listen_host       = "0.0.0.0"
-operator_listen_port       = 11050
-operator_tls_certificate   = "operator_listener_primary.crt"
-operator_tls_private_key   = "operator_listener_primary.key"
-operator_tls_ca            = "operator_ca.crt"
 
 [sequencer_secondary]
-# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "50ms"
-metrics_listen_host = "0.0.0.0"
-metrics_listen_port = 9208
-network_listen_host        = "0.0.0.0"
-network_listen_port        = 11002
-network_execution_report_listen_host     = "0.0.0.0"
-network_execution_report_listen_port     = 11022
-# One entry per gateway process the sequencer delivers execution reports to.  The
-# host/port is that instance's ER listener, not its client listener.  Only the _a
-# instance of each protocol is deployed here; the _b entries are configured but
-# disabled so a second instance can be turned on without editing the template.
-fix_order_gateway_a_enabled      = true
-fix_order_gateway_a_host         = "gateway.preprod.exchange.internal"   # REPLACE
-fix_order_gateway_a_port         = 11010
-fix_order_gateway_b_enabled      = false
-fix_order_gateway_b_host         = "127.0.0.1"
-fix_order_gateway_b_port         = 11011
-binary_order_gateway_a_enabled   = false
-binary_order_gateway_a_host      = "gateway.preprod.exchange.internal"   # REPLACE
-binary_order_gateway_a_port      = 11110
-binary_order_gateway_b_enabled   = false
-binary_order_gateway_b_host      = "127.0.0.1"
-binary_order_gateway_b_port      = 11111
-matching_engine_host       = "matching-engine.preprod.exchange.internal"         # REPLACE
-matching_engine_port       = 11020
-ha_arbiter_primary_host    = "arbiter-primary.preprod.exchange.internal"         # REPLACE
-ha_arbiter_primary_port    = 11200
-ha_arbiter_secondary_host  = "arbiter-secondary.preprod.exchange.internal"       # REPLACE
-ha_arbiter_secondary_port  = 11201
-peer_listen_host           = "0.0.0.0"
-peer_listen_port           = 11004
-peer_host                  = "sequencer-primary.preprod.exchange.internal"       # REPLACE
-peer_port                  = 11003
-wal_directory              = "/opt/pubsub/var/sequencer_secondary_wal"
-# The venue's daily capacity for new orders, the figure a MiFID test uses; the record of commands in
-# the WAL holds an entry for each new order and one for its first cancel, a table of 12 GiB locked
-# into memory in each sequencer (docs/availability/the_record_of_commands_never_stops_trading.md).
+metrics_listen_host                  = "0.0.0.0"
+network_listen_host                  = "0.0.0.0"
+network_execution_report_listen_host = "0.0.0.0"
+fix_order_gateway_a_host             = "gateway-1.preprod.exchange.internal"
+fix_order_gateway_b_host             = "gateway-2.preprod.exchange.internal"
+binary_order_gateway_a_host          = "gateway-1.preprod.exchange.internal"
+binary_order_gateway_b_host          = "gateway-2.preprod.exchange.internal"
+matching_engine_host                 = "venue-1.preprod.exchange.internal"
+matching_engine_secondary_host       = "venue-2.preprod.exchange.internal"
+ha_arbiter_primary_host              = "venue-1.preprod.exchange.internal"
+ha_arbiter_secondary_host            = "venue-2.preprod.exchange.internal"
+peer_listen_host                     = "0.0.0.0"
+peer_host                            = "venue-1.preprod.exchange.internal"
+wal_subscriber_listen_host           = "0.0.0.0"
+operator_listen_host                 = "0.0.0.0"
+# The venue's capacity for new orders in a day. The record of commands takes 12 GiB of locked memory for it
+# (docs/availability/the_record_of_commands_never_stops_trading.md).
 most_new_orders_in_a_day = 200000000
-# The share of a firm with none of its own in the database. Set each firm's own share in the
-# database: the shares must add up to no more than 90% of most_new_orders_in_a_day less the matching
-# engine's open-order capacity, or the sequencer refuses to start.
+# The share of a firm that has none of its own in the database. The firms' shares must add up to no more than 90% of the figure above, less
+# the matching engine's limit on open orders, or the sequencer refuses to start.
 default_firm_new_orders_in_a_day = 500000
-wal_subscriber_listen_host = "0.0.0.0"
-wal_subscriber_listen_port = 11031
-# The listener for operators, who halt trading or lift a halt over it with scripts/operator_halt.py. TLS only,
-# and a client must present a certificate signed by the operator's certificate authority, operator_tls_ca.
-# The three files are in the working directory; [operator_certificates] says where they come from.
-operator_listen_host       = "0.0.0.0"
-operator_listen_port       = 11051
-operator_tls_certificate   = "operator_listener_secondary.crt"
-operator_tls_private_key   = "operator_listener_secondary.key"
-operator_tls_ca            = "operator_ca.crt"
 
-# ── Admin service ──────────────────────────────────────────────────────────────
-# auth_service_admin_port must match auth_service_a.admin_listen_port above.
-# db_url must reference the same host/port/name as the [db] section above.
+[matching_engine_publisher_primary]
+metrics_listen_host          = "0.0.0.0"
+network_listen_host          = "0.0.0.0"
+sequencer_wal_host           = "venue-1.preprod.exchange.internal"
+sequencer_wal_secondary_host = "venue-2.preprod.exchange.internal"
+ha_arbiter_primary_host      = "venue-1.preprod.exchange.internal"
+ha_arbiter_secondary_host    = "venue-2.preprod.exchange.internal"
+ha_peer_listen_host          = "0.0.0.0"
+ha_peer_host                 = "publisher-2.preprod.exchange.internal"
+
+[matching_engine_publisher_secondary]
+metrics_listen_host          = "0.0.0.0"
+network_listen_host          = "0.0.0.0"
+sequencer_wal_host           = "venue-1.preprod.exchange.internal"
+sequencer_wal_secondary_host = "venue-2.preprod.exchange.internal"
+ha_arbiter_primary_host      = "venue-1.preprod.exchange.internal"
+ha_arbiter_secondary_host    = "venue-2.preprod.exchange.internal"
+ha_peer_listen_host          = "0.0.0.0"
+ha_peer_host                 = "publisher-1.preprod.exchange.internal"
 
 [admin_service]
-db_url                            = "jdbc:postgresql://db.preprod.exchange.internal:5432/pubsub"  # REPLACE
-auth_service_host                 = "auth-primary.preprod.exchange.internal"  # REPLACE
-auth_service_admin_port           = 11072
-auth_service_secondary_host       = "auth-secondary.preprod.exchange.internal"  # REPLACE
-auth_service_secondary_admin_port = 11073
-server_port                       = 8082
+db_url                      = "jdbc:postgresql://db.preprod.exchange.internal:5432/pubsub"
+auth_service_host           = "gateway-1.preprod.exchange.internal"
+auth_service_secondary_host = "gateway-2.preprod.exchange.internal"
+
+[drop_copy_gateway_a]
+network_listen_host                   = "0.0.0.0"
+authentication_service_host           = "gateway-1.preprod.exchange.internal"
+authentication_service_secondary_host = "gateway-2.preprod.exchange.internal"
+publishers_primary_host               = "publisher-1.preprod.exchange.internal"
+publishers_secondary_host             = "publisher-2.preprod.exchange.internal"
+metrics_listen_host                   = "0.0.0.0"
+
+[drop_copy_gateway_b]
+network_listen_host                   = "0.0.0.0"
+authentication_service_host           = "gateway-1.preprod.exchange.internal"
+authentication_service_secondary_host = "gateway-2.preprod.exchange.internal"
+publishers_primary_host               = "publisher-1.preprod.exchange.internal"
+publishers_secondary_host             = "publisher-2.preprod.exchange.internal"
+metrics_listen_host                   = "0.0.0.0"
+
+[order_activity_recorder_primary]
+publishers_primary_host   = "publisher-1.preprod.exchange.internal"
+publishers_secondary_host = "publisher-2.preprod.exchange.internal"
+metrics_listen_host       = "0.0.0.0"
+ha_arbiter_primary_host   = "venue-1.preprod.exchange.internal"
+ha_arbiter_secondary_host = "venue-2.preprod.exchange.internal"
+ha_peer_listen_host       = "0.0.0.0"
+ha_peer_host              = "publisher-2.preprod.exchange.internal"
+
+[order_activity_recorder_secondary]
+publishers_primary_host   = "publisher-1.preprod.exchange.internal"
+publishers_secondary_host = "publisher-2.preprod.exchange.internal"
+metrics_listen_host       = "0.0.0.0"
+ha_arbiter_primary_host   = "venue-1.preprod.exchange.internal"
+ha_arbiter_secondary_host = "venue-2.preprod.exchange.internal"
+ha_peer_listen_host       = "0.0.0.0"
+ha_peer_host              = "publisher-1.preprod.exchange.internal"
+
+[order_viewer]
+# The page shows every member's orders and asks for no password, so only its own machine may reach it.
+listen_host = "127.0.0.1"

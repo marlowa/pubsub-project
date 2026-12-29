@@ -230,9 +230,26 @@ python3 scripts/deploy.py --env environments/prod.toml \
                   --skip-certs
 ```
 
-`prod.toml`, `preprod.toml` and `test-1.toml` are placeholders, not tested configurations: each says so at its top and
+`prod.toml`, `preprod.toml` and `test-1.toml` are examples, with invented machine names: each says so at its top and
 in its `[env]` section (`placeholder = true`), and `deploy.py` refuses them unless given `--placeholder-environment`.
-Only `dev.toml` is kept up to date and tested.
+
+### How the environment files are combined {#environment_files}
+
+**`dev.toml` holds every setting, and another environment's file holds only what is different there.** The other
+three say `starts_from = "dev.toml"`, and `scripts/environment_file.py` combines the two files for every script that reads an
+environment. A setting added to `dev.toml` so reaches them by itself.
+
+- A table changes only the settings it names. A list is replaced whole, and so are the `[machines]` tables.
+- `leaves_out` names the programs and sections that only a development machine has, such as the FIX test client and its own Kafka.
+- A setting that `dev.toml` does not have is refused, because it is probably a spelling mistake.
+- `dev.toml` lists, in `[each_environment_gives_its_own]`, the settings whose development values must not be used anywhere else: addresses,
+  passwords, certificates and directories. An environment that has not given its own is refused, and the refusal names the settings.
+- `deploy.py` refuses an environment that puts programs on the wrong machines ([the layout](../availability/wal_and_ha.md#ha_machine_layout)).
+- After a deployment, `environment_deployed.txt` in the installation lists every setting and the file it came from, without the passwords.
+
+The tests combine these files on every build, fill in every program's configuration from the result, and check the layout.
+
+### What `deploy.py` does
 
 Steps performed in order:
 
