@@ -186,15 +186,14 @@ numbers would quietly be given a gap fill instead of its reports.
 ## The binary gateway
 
 The sequencer half of this is not FIX: `SessionReplayRequest`, the session state that crosses a
-failover, and naming reports by skip and count are independent of protocol, and in-flight report
-recovery for the binary gateway ([BUG-0046](../bug_list.md#bug_0046)) should use the same contract
-rather than specify a second one.
+failover, and naming reports by skip and count are independent of protocol, and the binary
+gateway uses the same requests to have a member's reports sent to it.
 
 **The binary gateway cannot have the numbering problem.** It exists because FIX numbers every
 message, session-level ones included, so a venue answering a resend must know a numbering it does not
-otherwise keep. A binary recovery built on a cursor, "every report after this one", has no numbering
+otherwise keep. A binary member asks for "every report after this one", with no numbering
 laid over the stream. If a proposed binary mechanism could reproduce the problem, it has copied FIX's
-difficulty without FIX's reason for it. The design is
+difficulty without FIX's reason for it. The mechanism is described in
 [A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md).
 
 For testing, a binary client can exercise the shared machinery precisely, but not the FIX-specific

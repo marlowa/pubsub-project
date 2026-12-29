@@ -27,6 +27,7 @@
 
 #include <arpa/inet.h>
 #include <asm-generic/socket.h>
+#include <endian.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -58,7 +59,11 @@
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
 
+#include "LastReportReceived.hpp"
+
 namespace {
+
+using binary_order_gateway::LastReportReceived;
 
 constexpr size_t decode_arena_size = 256 * 1024;
 constexpr int logon_timeout_seconds = 10;
@@ -94,6 +99,8 @@ struct Options {
     int parties{1};       // NoPartyIDs instances per order
     int party_sub_ids{1}; // NoPartySubIDs instances per party
     bool minimal_order{false};
+    // Where the last report received is kept between runs (LastReportReceived.hpp); empty keeps nothing.
+    std::string last_report_directory;
 };
 
 /**
@@ -146,12 +153,15 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             options.parties = std::stoi(argv[++index]);
         } else if (argument == "--party-sub-ids" && has_value) {
             options.party_sub_ids = std::stoi(argv[++index]);
+        } else if (argument == "--last-report-directory" && has_value) {
+            options.last_report_directory = argv[++index];
         } else if (argument == "--minimal-order") {
             options.minimal_order = true;
         } else {
             fmt::print("usage: {} [--host H] [--port P] [--comp-id-prefix ID] [--symbol SYM]\n", argv[0]);
             fmt::print("          [--sessions N] [--orders-per-burst N] [--bursts N] [--rate N]\n");
-            fmt::print("          [--first-cl-ord-id N] [--cancel-ratio F]\n\n");
+            fmt::print("          [--first-cl-ord-id N] [--cancel-ratio F]\n");
+            fmt::print("          [--last-report-directory DIRECTORY]\n\n");
             fmt::print("  --password          SCRAM password for every session (default stubpassword)\n");
             fmt::print("  --target-comp-id    the venue name to send; must match the gateway\n");
             fmt::print("  --sessions          concurrent logged-on sessions, each with its own comp id\n");
@@ -163,6 +173,10 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("                      which offers load far faster than the pipeline drains,\n");
             fmt::print("                      so the reported latencies are dominated by queueing.\n");
             fmt::print("                      Set a sustainable rate to measure service latency.\n");
+            fmt::print("  --last-report-directory\n");
+            fmt::print("                      keep the last report received, for each comp id, in a file in\n");
+            fmt::print("                      this directory, and give it at the next logon; without it,\n");
+            fmt::print("                      every logon is sent all the day's reports for the comp id\n");
             fmt::print("  --underlyings       NoUnderlyings instances per order (default 3)\n");
             fmt::print("  --parties           NoPartyIDs instances per order (default 1)\n");
             fmt::print("  --party-sub-ids     NoPartySubIDs per party (default 1)\n");
@@ -241,7 +255,7 @@ class LoadSession {
     }
 
     LoadSession(std::string comp_id, std::string password, std::string target_comp_id, std::string symbol, int64_t first_cl_ord_id = 0,
-                double cancel_ratio = 0.0)
+                double cancel_ratio = 0.0, const std::string& last_report_directory = {})
         : comp_id_(std::move(comp_id))
         , password_(std::move(password))
         , target_comp_id_(std::move(target_comp_id))
@@ -249,7 +263,8 @@ class LoadSession {
         // Order matters and the compiler enforces it: members initialise in DECLARATION
         // order, so this list must match it or -Wreorder fails the build.
         , order_counter_(first_cl_ord_id)
-        , cancel_ratio_(cancel_ratio) {}
+        , cancel_ratio_(cancel_ratio)
+        , last_report_(last_report_directory, comp_id_) {}
 
     LoadSession(const LoadSession&) = delete;
     LoadSession& operator=(const LoadSession&) = delete;
@@ -363,6 +378,8 @@ class LoadSession {
     double cancel_ratio_{0.0};
     double cancel_credit_{0.0};
     int64_t cancels_sent_{0};
+    // Used by the receiver thread from when it starts until it has been joined, and by the main thread before and after.
+    LastReportReceived last_report_;
     // Written by the receiver thread, read by the main thread for the summary.
     std::atomic<int64_t> cancel_rejects_{0};
     std::vector<int64_t> latencies_;
@@ -435,6 +452,7 @@ bool LoadSession::connect_and_logon(const std::string& host, uint16_t port) {
     logon.comp_id = comp_id_;
     logon.password = password_;
     logon.target_comp_id = target_comp_id_;
+    last_report_.put_in(logon);
     if (!send_pdu(pubsub_itc_fw_app::Logon::message_pdu_id, logon)) {
         fmt::print("{}: failed to send Logon\n", comp_id_);
         return false;
@@ -609,6 +627,7 @@ void LoadSession::stop_receiver() {
     if (receiver_.joinable()) {
         receiver_.join();
     }
+    static_cast<void>(last_report_.save());
 }
 
 void LoadSession::receive_loop() {
@@ -630,6 +649,7 @@ void LoadSession::receive_loop() {
         }
 
         const auto pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
+        last_report_.note(pdu_id, static_cast<int64_t>(be64toh(static_cast<uint64_t>(header.seq_no))), payload);
         // A refused cancel is answered with an OrderCancelReject rather than an ExecutionReport.
         // It is still the one reply that cancel earns, so it is counted as received, or a run
         // that had a cancel refused would wait for a report that is never coming.
@@ -705,8 +725,8 @@ int main(int argc, char** argv) {
     sessions.reserve(static_cast<size_t>(options.session_count));
     for (int index = 0; index < options.session_count; ++index) {
         const std::string comp_id = options.session_count == 1 ? options.comp_id_prefix : options.comp_id_prefix + "-" + std::to_string(index + 1);
-        sessions.push_back(
-            std::make_unique<LoadSession>(comp_id, options.password, options.target_comp_id, options.symbol, options.first_cl_ord_id, options.cancel_ratio));
+        sessions.push_back(std::make_unique<LoadSession>(comp_id, options.password, options.target_comp_id, options.symbol, options.first_cl_ord_id,
+                                                         options.cancel_ratio, options.last_report_directory));
         OrderShape shape;
         shape.underlyings = options.underlyings;
         shape.parties = options.parties;

@@ -15,6 +15,7 @@
 #include "VenueStateFromTheWal.hpp"
 #include "VoidFromWal.hpp"
 #include "WalDiskRoom.hpp"
+#include "WhereReportsStart.hpp"
 
 #include <cerrno>
 #include <sys/statvfs.h>
@@ -3756,6 +3757,19 @@ void SequencerThread::handle_undelivered_reports_request(const pubsub_itc_fw::Ev
         // The gateway knows exactly how far the member was served.
         asked.after = view.last_report_passed_on;
         asked.possible_repeat = false;
+        // At a binary member's logon the number is the member's own, so it may be one the venue never sent.
+        if (view.gateway_protocol_id == gateway_ids::binary_order_gateway) {
+            const WhereReportsStart start = where_reports_start(view.last_report_passed_on, replicated_wal().last_seq_no());
+            if (start.after != view.last_report_passed_on) {
+                PUBSUB_LOG(
+                    get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                    "SequencerThread: session comp_id='{}' protocol={} says it has received report {}, but the WAL's last record is {} -- sending it every "
+                    "report for the session since the start of the day, marked as possible repeats",
+                    identity.comp_id_view(), identity.protocol, view.last_report_passed_on, replicated_wal().last_seq_no());
+            }
+            asked.after = start.after;
+            asked.possible_repeat = start.possible_repeat;
+        }
     }
     start_sending_from_the_wal(identity, asked);
 }

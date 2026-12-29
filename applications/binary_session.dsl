@@ -102,6 +102,14 @@ message Logon (id=700, version=1)
     # identity rather than merely recorded: a client that has connected somewhere it did
     # not intend should be told so, not quietly traded. Leave it empty to skip the check.
     string target_comp_id
+    # How far the client has got, so that the venue sends it every report for its session after that one, whatever became of
+    # the connection it had. The client keeps the highest sequence number, from the PDU header, of any ExecutionReport or
+    # OrderCancelReject it has received, and the trading day it received it on, which TradingSessionStatus gives. A message
+    # whose sequence number is zero is the gateway's own and is not counted. Sequence numbers start again each trading day,
+    # so a number from another day is taken as zero. Zero for both means the client has kept nothing: it is sent every
+    # report for its session since the start of the day.
+    i64    last_report_received
+    i32    last_report_trading_day   # YYYYMMDD
 end
 
 # ---------------------------------------------------------------------------

@@ -55,6 +55,7 @@
 #include "CancelRejection.hpp"
 #include "FixOrderLimits.hpp"
 #include "GatewayMetrics.hpp"
+#include "LastReportNamed.hpp"
 #include "OrderPathMetrics.hpp"
 #include "ReportsNotYetTaken.hpp"
 #include "SessionThrottles.hpp"
@@ -101,11 +102,6 @@ constexpr size_t scram_client_nonce_size = 16;
 // Orders between GW-PROGRESS lines; matches the FIX order gateway so the two are comparable.
 constexpr int64_t order_progress_interval = 1000;
 
-// How often each open session's last report delivered is reported to the sequencers, as often as the FIX gateway
-// reports its sessions' positions. Short, because the figure matters when this process dies without warning: the
-// reports it sent after the last update are sent to the member again when it logs on again.
-constexpr auto reports_delivered_interval = std::chrono::seconds{2};
-
 } // namespaces
 
 BinaryOrderGatewayThread::BinaryOrderGatewayThread(pubsub_itc_fw::ApplicationThread::ConstructorToken token, pubsub_itc_fw::QuillLogger& logger,
@@ -146,7 +142,6 @@ void BinaryOrderGatewayThread::on_app_ready_event() {
     announce_to_primary_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
     announce_to_secondary_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::SingleShot));
     authentication_heartbeat_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
-    reports_delivered_timer_id_ = create_timer(pubsub_itc_fw::TimerType(pubsub_itc_fw::TimerType::Recurring));
 
     // Only when a test started this gateway (docs/availability/test_events.md).
     if (config_.test_events.enabled) {
@@ -163,7 +158,6 @@ void BinaryOrderGatewayThread::on_app_ready_event() {
     }
 
     start_timer(authentication_heartbeat_timer_id_, config_.authentication_heartbeat_interval);
-    start_timer(reports_delivered_timer_id_, reports_delivered_interval);
     connect_to_service("authentication_service_primary");
     if (config_.ha_enabled) {
         connect_to_service("authentication_service_secondary");
@@ -190,10 +184,6 @@ void BinaryOrderGatewayThread::on_timer_event(pubsub_itc_fw::TimerID timer_id) {
     }
     if (timer_id == authentication_heartbeat_timer_id_) {
         on_authentication_heartbeat_timer();
-        return;
-    }
-    if (timer_id == reports_delivered_timer_id_) {
-        report_reports_delivered();
         return;
     }
 
@@ -544,6 +534,12 @@ void BinaryOrderGatewayThread::act_on_logon(BinarySession& session, const pubsub
     session.comp_id.assign(view.comp_id.data(), view.comp_id.size());
     session.target_comp_id.assign(view.target_comp_id.data(), view.target_comp_id.size());
     session.client_password.assign(view.password.data(), view.password.size());
+    session.last_report_delivered = report_to_carry_on_after(view.last_report_received, view.last_report_trading_day, config_.trading_day);
+    PUBSUB_LOG(
+        get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+        "BinaryOrderGatewayThread: connection {} comp_id='{}' says the last report it received is {} on trading day {} -- its reports are asked for from "
+        "after {}",
+        session.connection_id.get_value(), session.comp_id, view.last_report_received, view.last_report_trading_day, session.last_report_delivered);
 
     // The session is not logged on yet. It becomes so only when the authentication service
     // grants it, so nothing can reach the book on the strength of a comp id alone.
@@ -1383,36 +1379,13 @@ void BinaryOrderGatewayThread::announce_session_unbound(const BinarySession& ses
     unbound.gateway_protocol_id = gateway_ids::binary_order_gateway;
     unbound.gateway_instance_id = config_.instance_id;
     unbound.gateway_session_connection_id = session.connection_id.get_value();
-    // How far the member was served, so that the reports produced for it after this one, while it is away, are sent
-    // when it logs on again.
-    unbound.has_last_report_delivered = true;
-    unbound.last_report_delivered = session.last_report_delivered;
+    // How far the member was served is not said: the member itself says it when it logs on again.
+    unbound.has_last_report_delivered = false;
     // The binary protocol has no Logout, so a session always ends as a dropped connection does.
     unbound.logged_out = false;
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionUnbound::message_pdu_id, unbound);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: announced session comp_id='{}' unbound from instance {} connection {}",
                session.comp_id, config_.instance_id, session.connection_id.get_value());
-}
-
-void BinaryOrderGatewayThread::report_reports_delivered() {
-    for (auto& [connection_id, session] : sessions_) {
-        if (!session.logged_on || session.comp_id.empty() || session.last_report_delivered == session.last_report_delivered_reported) {
-            continue;
-        }
-        pubsub_itc_fw_app::SessionSequenceUpdate update{};
-        update.comp_id = session.comp_id;
-        update.gateway_protocol_id = gateway_ids::binary_order_gateway;
-        update.gateway_instance_id = config_.instance_id;
-        update.gateway_session_connection_id = session.connection_id.get_value();
-        // The binary protocol numbers no messages, so there are no sequence numbers to report; the sequencer only ever
-        // raises the ones it holds, so zero changes nothing.
-        update.outbound_seq_num = 0;
-        update.inbound_seq_num = 0;
-        update.has_last_report_delivered = true;
-        update.last_report_delivered = session.last_report_delivered;
-        forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionSequenceUpdate::message_pdu_id, update);
-        session.last_report_delivered_reported = session.last_report_delivered;
-    }
 }
 
 void BinaryOrderGatewayThread::forward_envelope_to_sequencers(const pubsub_itc_fw_app::WalRecord& envelope) {
@@ -1735,7 +1708,7 @@ void BinaryOrderGatewayThread::report_order_progress() {
 }
 
 void BinaryOrderGatewayThread::note_session_ended(BinarySession& session) {
-    if (session.comp_id.empty()) {
+    if (!session.logged_on || session.comp_id.empty()) {
         return; // the session never logged on, so the venue holds no orders for it
     }
 
@@ -1911,8 +1884,8 @@ void BinaryOrderGatewayThread::ask_for_reports(BinarySession& session) {
     undelivered.gateway_instance_id = config_.instance_id;
     undelivered.gateway_session_connection_id = session.connection_id.get_value();
     undelivered.request_id = ++next_reports_request_id_;
-    // Absent at a logon, when the sequencer knows how far the member was served and this gateway does not.
-    undelivered.has_last_report_passed_on = passed_on > 0;
+    // At a logon this is the number the member gave. Zero means every report since the start of the day.
+    undelivered.has_last_report_passed_on = true;
     undelivered.last_report_passed_on = passed_on;
     session.report_source.asked(undelivered.request_id);
     forward_pdu_to_sequencers(pubsub_itc_fw_app::UndeliveredReportsRequest::message_pdu_id, undelivered);
@@ -1944,8 +1917,8 @@ void BinaryOrderGatewayThread::handle_member_reports_start(const pubsub_itc_fw::
     }
     BinarySession* session = find_session_by_conn_id(view.gateway_session_connection_id);
     if (session != nullptr && session->report_source.started(view.request_id, message.connection_id().get_value())) {
-        // So that a request to carry on, if the leader changes before the first report, can say after which.
-        session->last_report_delivered = std::max(session->last_report_delivered, view.after_seq_no);
+        // Where the sequencer starts, which is before the number asked for when it could not have sent the member that one.
+        session->last_report_delivered = view.after_seq_no;
     }
 }
 

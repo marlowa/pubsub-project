@@ -202,6 +202,7 @@ Failover timing:
 from __future__ import annotations
 import argparse
 import atexit
+import contextlib
 import hashlib
 import json
 import os
@@ -213,6 +214,7 @@ import signal
 import socket
 import ssl
 import urllib.request
+import struct
 import subprocess
 import sys
 import threading
@@ -448,6 +450,17 @@ _ORDERS_BEFORE_LEADER_KILLED = 500
 # Scenarios 172 to 175: the orders a member that reads nothing places. More than the 65,536 messages at which the framework closes
 # a connection, and the 17,000 or so reports that Linux's buffers for a connection hold.
 _ORDERS_BEFORE_FALLING_BEHIND = 100_000
+# Scenarios 177 to 179. How many orders the member is placing when its gateway is killed, and how many bytes of reports it has
+# been sent by then: enough of each that many reports are on their way at that moment.
+_ORDERS_WHILE_GATEWAY_DIES = 100_000
+_BYTES_BEFORE_GATEWAY_DIES = 1_000_000
+# How many reports are lost on the way in scenario 178: fewer than may wait for one member's connection, so that the gateway
+# counts every one as delivered.
+_ORDERS_WHOSE_REPORTS_ARE_LOST = 3_000
+# How long the member stays logged on to be sent its reports.
+_BINARY_MEMBER_LISTENS_SECONDS = 5
+# The PDU ids of ExecutionReport and OrderCancelReject (fix_orders.dsl).
+_BINARY_REPORT_PDU_IDS = (1002, 1003)
 # Scenario 174: the reports the member asks to be sent again, more than Linux's buffers hold, so that the resend cannot finish
 # while the member reads nothing.
 _REPORTS_TO_RESEND = 40_000
@@ -1932,6 +1945,14 @@ class Scenario(NamedTuple):
     # (the same document, section 7). "stops reading", a FIX member that never reads: it must be disconnected for that, and sent
     # every report once it has logged on again (section 8). Decided from the members' own messages and test events.
     member_falls_behind: str = ""
+    # How a binary member's own record of the last report it received is tested, or empty when it is not
+    # (docs/availability/a_binary_member_names_the_last_report_it_received.md). "gateway killed": the gateway holding the member dies
+    # while reports are flowing to it. "lost on the way": the member's connection ends with thousands of reports sent and not received.
+    # "every number": the member gives a number from this day, one from another day, and one the venue cannot have sent. Each time the
+    # member logs on again it must be sent exactly the reports it does not have. Decided from what passes on the member's connections.
+    binary_member_names_last_report: str = ""
+    # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
+    binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
     # _LONG_READ_ORDERS missed reports. The member stays connected, and must be sent the rest, and then the acceptances of the
     # orders it placed before the kill, in order (the same document, section 7). A report may arrive a second time only if it is
@@ -6916,6 +6937,54 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 177 to 179 -- a binary member says at each logon which report it received last, and is sent every report after that one.
+    #
+    # docs/availability/a_binary_member_names_the_last_report_it_received.md. Only the member knows what reached it: a gateway counts a
+    # report as delivered once it is handed to the connection, and a gateway that dies says nothing at all.
+    Scenario(
+        number=177,
+        short_name="binary_gateway_killed_with_reports_flowing",
+        description="A binary gateway dies while reports are flowing to a member, who logs on at the other gateway",
+        expected_outcome="between its two connections the member is sent every report for its session exactly once: none missing and none twice",
+        binary_gateway=True,
+        binary_gateway_b=True,
+        skip_baseline_orders=True,
+        binary_member_names_last_report="gateway killed",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+    Scenario(
+        number=178,
+        short_name="binary_reports_lost_on_the_way",
+        description="A binary member's connection ends while thousands of reports are on their way to it, and it logs on again",
+        expected_outcome=(
+            "the member is sent every report after the last one its record holds, although its gateway had counted them as delivered, and no "
+            "other"
+        ),
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        binary_member_names_last_report="lost on the way",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+    Scenario(
+        number=179,
+        short_name="binary_member_names_each_kind_of_number",
+        description="A binary member logs on giving a number from this trading day, one from another day, and one the venue never sent",
+        expected_outcome=(
+            "given a number from this day the member is sent the reports after it; given one from another day, or one higher than any the "
+            "venue has sent, it is sent every report for its session since the start of the day"
+        ),
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        binary_member_names_last_report="every number",
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 119 -- a matching engine that stays connected and stops working, with no other engine to lead, halts the venue.
     #
     # docs/availability/a_matching_engine_that_stops_working.md, sections 3 and 6. The one matching engine stops applying
@@ -8430,7 +8499,8 @@ def check_simultaneous_logons(prefix: Path, bin_dir: Path, args) -> None:
             threads = [threading.Thread(target=log_on, args=(session,), name=f"logon-{session}") for session in
                        range(1, _SIMULTANEOUS_LOGON_SESSIONS + 1)]
             binary = subprocess.Popen(
-                [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id-prefix",
+                [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+                 "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id-prefix",
                  _SIMULTANEOUS_BINARY_PREFIX, "--password", MEMBER_PASSWORD, "--sessions", str(_SIMULTANEOUS_LOGON_SESSIONS),
                  "--orders-per-burst", "1", "--bursts", "1", "--first-cl-ord-id", str(3000000 + 1000 * round_number)],
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -10062,6 +10132,11 @@ _BINARY_REQUEST_REFUSED_LINE = re.compile(
     r"Field=(?P<field>\S*) Text=(?P<text>.*)$")
 
 
+def last_report_directory(bin_dir: Path) -> str:
+    """Where the binary clients keep the last report each comp id has received. Emptied with the write-ahead logs before each scenario."""
+    return str(devenv.binary_client_reports_directory(bin_dir.parent))
+
+
 def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = _BINARY_COMP_ID,
                       session_status: bool = False) -> tuple[int, list[dict[str, str]], str]:
     """Run binary_client once as comp_id, the binary test comp id unless another is named, and parse the replies it printed.
@@ -10071,7 +10146,7 @@ def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = 
     no ClOrdID, and the gateway sends one unasked at every logon, so it is left out unless asked for, and its whole output for a failure message. Exit status
     3 means it gave up waiting for a reply.
     """
-    command = [str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(port),
+    command = [str(bin_dir / "binary_client"), "--last-report-directory", last_report_directory(bin_dir), "--host", "127.0.0.1", "--port", str(port),
                "--comp-id", comp_id, "--password", MEMBER_PASSWORD,
                "--reply-timeout", str(_BINARY_REPLY_TIMEOUT), *arguments]
     # errors="replace", because a scenario may send text that is not UTF-8, and binary_client prints what comes back.
@@ -11921,18 +11996,38 @@ def check_member_that_stops_reading(prefix: Path) -> None:
 
 
 class HeldBackReplies:
-    """A connection passed on to a gateway, whose replies are held back until they are released.
+    """A connection passed on to a gateway, whose replies are recorded, and are held back until they are released.
 
-    A client connected through it sends as it likes, and to the gateway it is a member that reads nothing."""
+    A client connected through it sends as it likes, and to the gateway it is a member that reads nothing. With hold_back
+    False the replies are passed on as they come, and only recorded."""
 
-    def __init__(self, gateway_port: int) -> None:
+    def __init__(self, gateway_port: int, *, hold_back: bool = True) -> None:
+        # Everything passed on to the client, which is all the member can have received.
+        self.passed_on = bytearray()
         self.gateway_port = gateway_port
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.listener.settimeout(20.0)
         self.port = self.listener.getsockname()[1]
         self.released = threading.Event()
+        if not hold_back:
+            self.released.set()
         self.thread = threading.Thread(target=self._run, name="held-back-replies", daemon=True)
         self.thread.start()
+
+    def report_numbers(self) -> list[int]:
+        """The sequence number of each ExecutionReport and OrderCancelReject passed on to the client, in order. A report the
+        gateway made itself, whose number is zero, is left out, and so is one only part of which was passed on."""
+        numbers: list[int] = []
+        header = struct.Struct(">IhbBqII")  # PduHeader.hpp: size, PDU id, version, filler, sequence number, canary, filler
+        position = 0
+        while position + header.size <= len(self.passed_on):
+            size, pdu_id, _, _, number, canary, _ = header.unpack_from(self.passed_on, position)
+            if canary != 0xC0FFEE00:
+                die(f"the bytes a binary gateway sent a member are not a PDU header at byte {position}")
+            position += header.size + size
+            if position <= len(self.passed_on) and pdu_id in _BINARY_REPORT_PDU_IDS and number != 0:
+                numbers.append(number)
+        return numbers
 
     def _run(self) -> None:
         client, _ = self.listener.accept()
@@ -11941,15 +12036,21 @@ class HeldBackReplies:
 
         def pass_on_what_the_client_sends() -> None:
             sent = 0
-            while data := client.recv(65536):
-                gateway.sendall(data)
-                sent += len(data)
-                # The logon is far smaller than this, and the orders far larger.
-                if sent > 65536:
-                    orders_seen.set()
-            gateway.close()
+            try:
+                while data := client.recv(65536):
+                    # Once the gateway has gone, what the client sends is read and thrown away.
+                    with contextlib.suppress(OSError):
+                        gateway.sendall(data)
+                    sent += len(data)
+                    # The logon is far smaller than this, and the orders far larger.
+                    if sent > 65536:
+                        orders_seen.set()
+            except OSError as error:
+                log(f"  the member's connection ended: {error}")
+            end_connection(gateway)
 
-        threading.Thread(target=pass_on_what_the_client_sends, name="held-back-requests", daemon=True).start()
+        requests = threading.Thread(target=pass_on_what_the_client_sends, name="held-back-requests", daemon=True)
+        requests.start()
         try:
             while True:
                 if orders_seen.is_set():
@@ -11958,9 +12059,147 @@ class HeldBackReplies:
                 if not data:
                     break
                 client.sendall(data)
+                self.passed_on += data
         except OSError as error:
             log(f"  the connection to the gateway ended: {error}")
+        # Only this direction is ended. Closing the connection while the client still sends would make the system throw away
+        # what the client has not read yet, and passed_on would then hold reports the member never received.
+        with contextlib.suppress(OSError):
+            client.shutdown(socket.SHUT_WR)
+        requests.join(timeout=60.0)
         client.close()
+
+
+def end_connection(connection: socket.socket) -> None:
+    """Ends a connection at once, although another thread may be waiting to read from it, which close() alone would leave open."""
+    with contextlib.suppress(OSError):
+        connection.shutdown(socket.SHUT_RDWR)
+    connection.close()
+
+
+class BinaryMemberWithARecord:
+    """The binary member of scenarios 177 to 179, which keeps the last report it received in a file, as the binary clients do."""
+
+    def __init__(self, bin_dir: Path, what: str) -> None:
+        self.bin_dir = bin_dir
+        self.what = what
+        self.record = Path(last_report_directory(bin_dir)) / f"{_LOAD_COMP_ID_PREFIX}.last_report"
+
+    def start_placing(self, connection: HeldBackReplies, orders: int, first_cl_ord_id: int) -> subprocess.Popen:
+        """Starts the member placing orders as fast as its connection takes them. It leaves once each is answered."""
+        return subprocess.Popen(
+            [str(self.bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(self.bin_dir), "--host", "127.0.0.1",
+             "--port", str(connection.port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX, "--password", _LOAD_PASSWORD, "--sessions", "1",
+             "--orders-per-burst", str(orders), "--bursts", "1", "--first-cl-ord-id", str(first_cl_ord_id)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def place(self, port: int, orders: int, first_cl_ord_id: int) -> list[int]:
+        """Places orders, waits until each is answered, and leaves. Returns the numbers of the reports received."""
+        connection = HeldBackReplies(port, hold_back=False)
+        with self.start_placing(connection, orders, first_cl_ord_id) as load:
+            output, _ = load.communicate(timeout=120)
+        connection.thread.join(timeout=10.0)
+        if "RESULT         PASS" not in output:
+            die(f"{self.what}: the member's {orders:,} orders were not all answered:\n{output[-2000:]}")
+        return connection.report_numbers()
+
+    def log_on_and_listen(self, port: int, *, keeping_a_record: bool = True) -> list[int]:
+        """Logs the member on, sends nothing, and returns the numbers of the reports it is sent. Without its record it says
+        it has received nothing, so what it is sent is every report for its session since the start of the day."""
+        connection = HeldBackReplies(port, hold_back=False)
+        command = [str(self.bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(connection.port), "--comp-id", _LOAD_COMP_ID_PREFIX,
+                   "--password", _LOAD_PASSWORD, "--stay-seconds", str(_BINARY_MEMBER_LISTENS_SECONDS)]
+        if keeping_a_record:
+            command += ["--last-report-directory", last_report_directory(self.bin_dir)]
+        listened = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False, timeout=60)
+        connection.thread.join(timeout=10.0)
+        if listened.returncode != 0:
+            die(f"{self.what}: the member could not log on and stay (exit {listened.returncode}):\n{listened.stdout[-1500:]}")
+        return connection.report_numbers()
+
+    def set_record(self, trading_day: int, number: int) -> None:
+        """Makes the member believe that the last report it received is number, on trading_day."""
+        self.record.write_text(f"{trading_day} {number}\n", encoding="utf-8")
+
+    def check_sent_once(self, received: list[int], every_report: list[int]) -> None:
+        """Dies unless the reports received on the member's connections are every report for its session up to the last of
+        them, each once and in order. Reports made since, such as those of cancels, are left out of every_report."""
+        expected = [number for number in every_report if number <= received[-1]]
+        if received != expected:
+            missing = sorted(set(expected) - set(received))
+            twice = len(received) - len(set(received))
+            die(f"{self.what}: the member was sent {len(received):,} reports of the {len(expected):,} for its session: {len(missing):,} missing, the "
+                f"first of them {missing[:3]}, and {twice:,} sent twice")
+
+
+def check_binary_gateway_killed_with_reports_flowing(prefix: Path, bin_dir: Path, gateway: subprocess.Popen) -> None:
+    """Scenario 177."""
+    member = BinaryMemberWithARecord(bin_dir, "binary gateway killed")
+    first = HeldBackReplies(gateway_listen_port(prefix, "a", "binary"), hold_back=False)
+    log(f"  a binary member places orders as fast as binary_order_gateway_a takes them, up to {_ORDERS_WHILE_GATEWAY_DIES:,}")
+    with member.start_placing(first, _ORDERS_WHILE_GATEWAY_DIES, 6_000_000) as load:
+        deadline = time.monotonic() + 30.0
+        while len(first.passed_on) < _BYTES_BEFORE_GATEWAY_DIES:
+            if time.monotonic() > deadline:
+                load.kill()
+                die(f"{member.what}: the member was sent only {len(first.passed_on):,} bytes of reports in 30 seconds")
+            time.sleep(0.005)
+        log(f"  SIGKILL -> binary_order_gateway_a (PID {gateway.pid})")
+        gateway.kill()
+        gateway.wait()
+        # It waits 30 seconds for the reports that will not come, and then keeps its record and leaves.
+        load.communicate(timeout=120)
+    first.thread.join(timeout=10.0)
+    before = first.report_numbers()
+    after = member.log_on_and_listen(gateway_listen_port(prefix, "b", "binary"))
+    if not before or not after:
+        die(f"{member.what}: the member was sent {len(before):,} reports before the gateway died and {len(after):,} after, so one was not tested")
+    member.check_sent_once(before + after, member.log_on_and_listen(gateway_listen_port(prefix, "b", "binary"), keeping_a_record=False))
+    log(f"  the member was sent {len(before):,} reports before the gateway died and {len(after):,} from the other gateway: every report for its "
+        "session, once and in order -- OK")
+
+
+def check_binary_reports_lost_on_the_way(prefix: Path, bin_dir: Path) -> None:
+    """Scenario 178."""
+    member = BinaryMemberWithARecord(bin_dir, "binary reports lost on the way")
+    port = binary_gateway_listen_port(prefix)
+    received = member.place(port, 100, 6_000_000)
+    held = HeldBackReplies(port)
+    log(f"  the member received {len(received):,} reports, and now places {_ORDERS_WHOSE_REPORTS_ARE_LOST:,} orders whose reports do not reach it")
+    with member.start_placing(held, _ORDERS_WHOSE_REPORTS_ARE_LOST, 7_000_000) as load:
+        # Long enough for every order to be answered: the answers then wait in the gateway and on the connection.
+        time.sleep(5.0)
+        load.kill()
+        load.wait()
+    held.released.set()
+    held.thread.join(timeout=10.0)
+    reached = held.report_numbers()
+    log(f"  the member was killed before it could keep a record of them, {len(reached):,} of the reports having reached it")
+    sent_again = member.log_on_and_listen(port)
+    if len(sent_again) < _ORDERS_WHOSE_REPORTS_ARE_LOST:
+        die(f"{member.what}: the member was sent {len(sent_again):,} reports when it logged on again, of the {_ORDERS_WHOSE_REPORTS_ARE_LOST:,} it lost")
+    member.check_sent_once(received + sent_again, member.log_on_and_listen(port, keeping_a_record=False))
+    log(f"  logged on again, the member was sent the {len(sent_again):,} reports its record does not hold, and no other -- OK")
+
+
+def check_binary_member_names_each_kind_of_number(prefix: Path, bin_dir: Path) -> None:
+    """Scenario 179."""
+    member = BinaryMemberWithARecord(bin_dir, "binary member's number")
+    port = binary_gateway_listen_port(prefix)
+    every = member.place(port, 200, 6_000_000)
+    middle = every[len(every) // 2]
+    for said, trading_day, number, expected in (
+            ("the last report, on this trading day", TRADING_DAY, every[-1], []),
+            ("a report half way, on this trading day", TRADING_DAY, middle, [report for report in every if report > middle]),
+            ("a number from another trading day", TRADING_DAY - 1, middle, every),
+            ("a number the venue has not reached", TRADING_DAY, 1_000_000_000, every),
+            ("nothing", 0, 0, every)):
+        member.set_record(trading_day, number)
+        # The reports of its own orders only: once its period of grace has passed, the venue cancels them.
+        sent = [report for report in member.log_on_and_listen(port) if report <= every[-1]]
+        if sent != expected:
+            die(f"{member.what}: the member said it had received {said}, number {number:,}, and was sent {len(sent):,} reports, not {len(expected):,}")
+        log(f"  the member says it has received {said}, and is sent {len(sent):,} reports -- OK")
 
 
 def check_binary_member_falls_behind(prefix: Path, bin_dir: Path) -> None:
@@ -11970,7 +12209,8 @@ def check_binary_member_falls_behind(prefix: Path, bin_dir: Path) -> None:
     placed_from = _TEST_EVENTS.mark()
     log(f"  reading nothing, a binary member places {_ORDERS_BEFORE_FALLING_BEHIND:,} orders")
     with subprocess.Popen(
-            [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(held.port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+            [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+             "--host", "127.0.0.1", "--port", str(held.port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
              "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_ORDERS_BEFORE_FALLING_BEHIND), "--bursts", "1",
              "--first-cl-ord-id", "3000000"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as load:
         fell_behind = message_of(_TEST_EVENTS.messages.ClientFellBehind, "binary_order_gateway_a")
@@ -12182,6 +12422,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
         launch_table.insert(gateway_a_index + 1,
                             ("binary_order_gateway_a", "binary_order_gateway",
                              etc_dir / "binary_order_gateway" / "binary_order_gateway_a.toml"))
+        if scenario.binary_gateway_b:
+            launch_table.insert(gateway_a_index + 2,
+                                ("binary_order_gateway_b", "binary_order_gateway",
+                                 etc_dir / "binary_order_gateway" / "binary_order_gateway_b.toml"))
 
     # With --secondary-engine-first, the engine configured as secondary is started before the one configured as
     # primary. That is the state a venue is in after any failover of the matching engine, when the secondary leads,
@@ -14682,7 +14926,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             orders = _LOAD_SESSIONS * _LOAD_BURSTS * _LOAD_ORDERS_PER_BURST
             log(f"  the binary load client sends {orders:,} orders on {_LOAD_SESSIONS} sessions, then exits, leaving them resting")
             load = subprocess.run(
-                [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+                [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+                 "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
                  "--password", _LOAD_PASSWORD, "--sessions", str(_LOAD_SESSIONS), "--orders-per-burst", str(_LOAD_ORDERS_PER_BURST),
                  "--bursts", str(_LOAD_BURSTS), "--rate", str(_LOAD_RATE_PER_SESSION), "--first-cl-ord-id", "2000000"],
                 capture_output=True, text=True, check=False, timeout=900)
@@ -14776,7 +15021,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             orders = _LOAD_SESSIONS * _LOAD_BURSTS * _LOAD_ORDERS_PER_BURST
             log(f"  the binary load client offers {orders:,} orders on {_LOAD_SESSIONS} sessions as fast as the sockets accept them")
             load = subprocess.run(
-                [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+                [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+                 "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
                  "--password", _LOAD_PASSWORD, "--sessions", str(_LOAD_SESSIONS), "--orders-per-burst", str(_LOAD_ORDERS_PER_BURST),
                  "--bursts", str(_LOAD_BURSTS), "--first-cl-ord-id", "2000000"],
                 capture_output=True, text=True, check=False, timeout=900)
@@ -14927,7 +15173,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 log(f"  a binary member trades at {_LONG_READ_RATE:,} orders a second for {_LONG_READ_SECONDS} s")
                 # Not in a with block: it outlives this point. The binary member's load client, which trades throughout the long read this scenario measures.
                 load = subprocess.Popen(
-                    [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+                    [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+                     "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
                      "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_LONG_READ_RATE), "--bursts",
                      str(_LONG_READ_SECONDS), "--rate", str(_LONG_READ_RATE), "--first-cl-ord-id", "5000000"],
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -15107,6 +15354,19 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_member_that_stops_reading(prefix)
             else:
                 check_fix_member_falls_behind(prefix, scenario, proc_by_name["sequencer_primary"])
+
+        # ── A binary member says which report it received last ────────────────
+        if scenario.binary_member_names_last_report:
+            log("=== A binary member says which report it received last ===")
+            for gateway in ("binary_order_gateway_a", "binary_order_gateway_b")[:2 if scenario.binary_gateway_b else 1]:
+                if not has_happened(expect_connection_made(gateway, "sequencer_primary"), _BINARY_READY_TIMEOUT):
+                    die(f"binary member's number: {gateway} never connected to the primary sequencer")
+            if scenario.binary_member_names_last_report == "gateway killed":
+                check_binary_gateway_killed_with_reports_flowing(prefix, bin_dir, proc_by_name["binary_order_gateway_a"])
+            elif scenario.binary_member_names_last_report == "lost on the way":
+                check_binary_reports_lost_on_the_way(prefix, bin_dir)
+            else:
+                check_binary_member_names_each_kind_of_number(prefix, bin_dir)
 
         # ── A FIX member's resend holds up no other member's orders (BUG-0006) ──
         if scenario.assert_resend_holds_up_no_orders:
@@ -17445,7 +17705,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             binary_port = binary_gateway_listen_port(prefix)
             # Not in a with block: it outlives this point. The members holding their connections, which the scenario kills once it has made its point.
-            holders = [subprocess.Popen([str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", comp_id,
+            holders = [subprocess.Popen([str(bin_dir / "binary_client"), "--last-report-directory", last_report_directory(bin_dir),
+                       "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", comp_id,
                                          "--password", MEMBER_PASSWORD, "--stay-seconds", "30"],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                        for comp_id in comp_ids[:limit]]
@@ -17498,6 +17759,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
             try:
                 if first.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
                     die(f"second logon: {MEMBER_COMP_ID} could not log on to the FIX gateway")
+                refused_from = _TEST_EVENTS.mark()
                 second = fix_logon_as_member()
                 logout = second.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
                 second.close()
@@ -17509,6 +17771,12 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 if "second-logon-1" not in answers:
                     die("second logon: the first FIX session's order was not answered after the second logon was refused")
                 log("  the first FIX session's order is still answered -- OK")
+                # The end of a connection that was refused is not the end of the member's session (BUG-0401).
+                session_ended = message_of(_TEST_EVENTS.modules["fix_order_gateway_test_events"].SessionDisconnected, "fix_order_gateway_a")
+                if _TEST_EVENTS.wait_for(session_ended, timeout=2.0, since=refused_from) is not None:
+                    die(f"second logon: the FIX gateway reported {MEMBER_COMP_ID}'s session as ended when it refused the second logon, though the "
+                        "first is still open")
+                log("  the FIX gateway does not report the member's session as ended -- OK")
             finally:
                 first.close()
             let_in = False
@@ -17526,7 +17794,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             binary_port = binary_gateway_listen_port(prefix)
             # Not in a with block: it outlives this point. The member holding its session, which the scenario kills once it has made its point.
-            holder = subprocess.Popen([str(bin_dir / "binary_client"), "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", MEMBER_COMP_ID,
+            holder = subprocess.Popen([str(bin_dir / "binary_client"), "--last-report-directory", last_report_directory(bin_dir),
+                                       "--host", "127.0.0.1", "--port", str(binary_port), "--comp-id", MEMBER_COMP_ID,
                                        "--password", MEMBER_PASSWORD, "--stay-seconds", "30"],
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             try:
@@ -17625,7 +17894,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
             orders = _REPEATS_LOAD_BURSTS * _LOAD_ORDERS_PER_BURST
             log(f"  the binary load client sends {orders:,} orders on one session, then leaves")
             load = subprocess.run(
-                [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+                [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+                 "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
                  "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_LOAD_ORDERS_PER_BURST),
                  "--bursts", str(_REPEATS_LOAD_BURSTS), "--rate", str(_LOAD_RATE_PER_SESSION), "--first-cl-ord-id", "3000000"],
                 capture_output=True, text=True, check=False, timeout=900)

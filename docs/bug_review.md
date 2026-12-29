@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 71 open entries, and each is judged below. The figures:
+There are 70 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -16,7 +16,7 @@ There are 71 open entries, and each is judged below. The figures:
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
-| New requirement | 9 |
+| New requirement | 8 |
 | Investigation | 17 |
 | Test or tool | 20 |
 | Defect that breaks no principle | 13: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
@@ -108,7 +108,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0216](bug_list.md#bug_0216) | A cost of a few microseconds at the median, within the venue's measured latency |
 | [BUG-0291](bug_list.md#bug_0291) | About one order in a thousand is delayed while another member is sent 100,000 reports at once; nothing is lost |
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
-| [BUG-0089](bug_list.md#bug_0089), [BUG-0046](bug_list.md#bug_0046), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
+| [BUG-0089](bug_list.md#bug_0089), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
 | [BUG-0344](bug_list.md#bug_0344) | The venue cannot amend an order yet, so an amend has no effect; the member is left without an answer, but its orders are not affected |
 | [BUG-0329](bug_list.md#bug_0329) | The gateways check every field a member sends against its own limit, so nothing too long gets past them |
@@ -209,13 +209,12 @@ Four entries.
 
 ## 5. The gateways and what a member sees
 
-Ten entries.
+Nine entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios. It depends on BUG-0046 |
+| [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
-| [BUG-0046](bug_list.md#bug_0046): the binary gateway has no recovery of reports in flight | **New requirement** | The binary protocol has no resend. The reports produced while a member had no connection are now sent (BUG-0391); a report in flight when an instance dies is not | A cursor: the WAL sequence number in each binary execution report, and the last received in Logon, agreed with Andrew on 28 December 2026 |
 | [BUG-0392](bug_list.md#bug_0392): a binary member is never told that a report may be a repeat | **Breach of a named principle** (V8, R-0122) | The binary gateway relays the report's bytes, and the binary execution report has no field for the venue's possible-repeat mark | Decided by Andrew, 28 December 2026: a binary session message of its own that carries the report, sent only for a repeat; to be built, with a scenario that sends a binary member a repeat |
 | [BUG-0045](bug_list.md#bug_0045): a member has no defined way to discover that its gateway instance is down | **New requirement**, an open design question | Nothing in the member documentation says what a member should do | A statement of what a member should do, in the member documentation |
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |

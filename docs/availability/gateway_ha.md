@@ -88,8 +88,9 @@ the member was connected nowhere is not given a number, so the member sees no ga
 to ask for. Instead, when the member's FIX session is established again, the gateway asks the
 sequencer for the reports produced while it had no connection, and they are delivered as ordinary
 reports ([Session binding](session_binding.md), requirement R-0005,
-[BUG-0088](../bug_list.md#bug_0088), fixed). A binary member is not sent them
-([BUG-0046](../bug_list.md#bug_0046)).
+[BUG-0088](../bug_list.md#bug_0088), fixed). A binary member is sent every
+report after the last one it says it received, when it logs on
+([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)).
 
 **Cases 1 and 2 are not recoverable, and cannot be made so.** Nothing distinguishes an order that
 died in a socket from one that was never sent; that is what "in flight" means. The FIX answer is
@@ -115,8 +116,9 @@ Each of these is a real limit, and each is recorded:
   recent 100,000 messages for each comp id ([BUG-0113](../bug_list.md#bug_0113)).
 - **The remembered sequence positions do not survive a restart of the sequencer pair.** They are
   held in the sequencers' memory.
-- **The binary gateway cannot send reports again.** Its protocol has no session layer to build a
-  resend on ([BUG-0046](../bug_list.md#bug_0046)).
+- **A binary member can have reports sent again only by logging on again.** Its protocol has no session
+  layer to build a resend on. Its `Logon` names the last report it received, and the venue sends every one after it
+  ([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)).
 - **No defined way for a member to discover that its gateway instance is down**
   ([BUG-0045](../bug_list.md#bug_0045)), other than its connection closing.
 - **A comp id may hold a session only once venue-wide, and that is not enforced.** The sequencer
@@ -373,8 +375,6 @@ session is still served by one instance.
 ## Open questions
 
 - **How does a member discover that its gateway instance is down?** [BUG-0045](../bug_list.md#bug_0045).
-- **What does the binary gateway do instead of a resend?** Its protocol has no session layer, so
-  surviving a reconnect needs its own mechanism. [BUG-0046](../bug_list.md#bug_0046).
 - **Should the log scan become an indexed lookup?** A replay is linear in what the log holds:
   18 ms for 4 MB, which is comfortable for a reconnect and would not be for anything frequent. A
   cursor per session, or skipping segments, would trade work on the order path or memory for it,
@@ -423,8 +423,8 @@ period to come back, or should it stop, so that the orders stay live although th
 members' day orders. If that proves too harsh, the remedy is a longer default grace period, not stopping it.
 
 **What it depends on.** After reconnecting, a member must be able to learn which of its orders were cancelled while it
-was away. A FIX member can, by a ResendRequest. A binary member cannot until the binary gateway can send the reports a
-member missed ([BUG-0046](../bug_list.md#bug_0046)).
+was away. A FIX member can, by a ResendRequest, and a binary member is sent the reports it missed when it logs
+on ([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)).
 
 **When no instance of a gateway is up, an operator is told (decided 23 November 2026; to be built).** The members on
 it are told by their own sessions dropping, as above. The venue as a whole must also be told, because a whole class of

@@ -29,6 +29,11 @@ change in any release.
 
 ### Added
 
+- **A binary member is sent every report that did not reach it, including those lost on the way when its connection broke.** Its
+  Logon has two new required fields, `last_report_received` and `last_report_trading_day`, and the venue sends every
+  report for its session after that one (BUG-0046). `binary_client` and `binary_load_client` keep the number in a file with
+  `--last-report-directory`; without it they are sent every report of the day for their comp id at each logon.
+  Scenarios 177 to 179 check this.
 - **A member is sent the reports it missed, and the messages it asks to be sent again, only as fast as it reads them.** The
   sequencer sends the next batch from its WAL once the member's connection has taken the last (`MemberBatchEnd`,
   `MemberBatchTaken`), and works on several members' requests in turn. A slow member returning after a long absence is no

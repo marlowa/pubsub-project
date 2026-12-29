@@ -2,18 +2,17 @@
 
 | | |
 |---|---|
-| Bugs recorded | 400 |
-| Open | 71 (36 defects, 35 tasks) |
-| Closed | 329 |
-| Next id | BUG-0401 |
+| Bugs recorded | 401 |
+| Open | 70 (36 defects, 34 tasks) |
+| Closed | 331 |
+| Next id | BUG-0402 |
 
 ## Open bugs by severity
 
-5 high, 26 medium, 40 low.
+4 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
-| [BUG-0046](#bug_0046) | high | task | The binary order gateway has no in-flight report recovery |
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
@@ -1494,48 +1493,6 @@ instance died.
 Related: BUG-0019, where a logon racing the gateway's sequencer links took the five-second
 degraded path. The same class of problem -- the member's timeout budget deciding the outcome.
 
-### BUG-0046: The binary order gateway has no in-flight report recovery {#bug_0046}
-
-| | |
-|---|---|
-| Severity | high |
-| Kind | task -- a capability the FIX gateway has and this one does not |
-| Found | 2026-08-06, when session pinning was settled for both gateways but resend only for FIX |
-| Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
-| How | Reading the gateway HA design's own open-questions section against the bug list |
-| Impact | A binary member reconnecting after a gateway failure cannot recover the reports it missed |
-| Description | A FIX member that reconnects after a gateway failure can ask for the reports it missed and be sent them. A member using the binary protocol has no way to do that, because the protocol has no message for asking and no numbering to say what was missed |
-
-Session pinning was settled for both gateways at step 4: **both enforce it and both refuse the
-same way.** Steps 5 and 6 -- the resend half -- were built on the FIX session layer, which has
-`ResendRequest` and a sequence number to anchor a replay to.
-
-**The binary protocol has neither**, so "in-flight reports survive a failover" means something
-different there and needs its own mechanism rather than the same one. It was left open rather
-than assumed, which was right, and it has stayed open since.
-
-Until it is answered, a binary member and a FIX member get materially different guarantees from
-the same venue across the same failure.
-
-A report produced while a member had no connection (R-0005) is a different case, and is no longer part of
-this entry: a binary member is now sent those when it logs on again, as a FIX member is
-([BUG-0391](#bug_0391)). What is left here is the report in flight when a binary gateway instance dies,
-which no figure the gateway reported can account for. The figure counts a report as delivered once the
-gateway has handed it to the connection, so reports still on their way when any connection breaks are
-counted as delivered and never sent again: they are lost, whether or not a gateway died. The way agreed
-with Andrew on 28 December 2026 is a cursor: each binary execution report carries its WAL sequence
-number, which it already does in the PDU header, and a member's Logon carries the last one it received,
-so that the sequencer sends what came after it. Changing the binary protocol to do so is no concern
-before release 1.0.0. The design is
-[A binary member names the last report it received](availability/a_binary_member_names_the_last_report_it_received.md),
-whose two decisions Andrew made on 28 December 2026.
-
-**Design it with [Resend provenance](availability/resend_provenance.md), added 2026-08-27.** That
-design changes the sequencer's replay contract, and this task will consume the same contract, so
-specifying them separately means specifying it twice. The note also records why a binary mechanism
-built on a cursor cannot have BUG-0051 -- and why a proposed one that could is a warning sign
-rather than a gain in test coverage.
-
 ### BUG-0089: A member cannot ask the venue what it is holding {#bug_0089}
 
 | | |
@@ -1559,13 +1516,12 @@ a message the venue already understands. The messages are absent from the dictio
 
 **Why it matters more than a missing feature usually would.** Recovery in this venue is one-way.
 The venue sends what it decides to send, and the member reconciles against that. Where anything
-goes wrong with the sending, the member has no second route to the answer. A FIX member that
-reconnects is now sent the reports produced while it was away ([BUG-0088](#bug_0088)), but a binary
-member is not ([BUG-0046](#bug_0046)), and a member that doubts what it holds for any other reason
-cannot ask.
+goes wrong with the sending, the member has no second route to the answer. A member that
+reconnects is sent the reports it has not had ([BUG-0088](#bug_0088), [BUG-0046](#bug_0046)), but a member that
+doubts what it holds for any other reason cannot ask.
 
 **It is filed as a task rather than a defect** because what is missing is a capability that was
-never built, in the same shape as [BUG-0045](#bug_0045) and [BUG-0046](#bug_0046). A case can be
+never built, in the same shape as [BUG-0045](#bug_0045). A case can be
 made for high severity on the grounds that it makes other losses undetectable.
 
 **What closing this needs.** Both messages in the data dictionary, a handler that answers them
@@ -1723,8 +1679,8 @@ Andrew over the venue halting by itself.
 **Left before this entry closes:** that alarm, built, and its two scenarios: every FIX gateway instance stopped, and
 one instance stopped, which must raise nothing.
 
-It depends on [BUG-0046](#bug_0046): a binary member cannot learn, after reconnecting, which of its orders were
-cancelled while it was away. To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
+What it depended on is done: a binary member learns, after reconnecting, which of its orders were
+cancelled while it was away ([BUG-0046](#bug_0046)). To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
 
 ### BUG-0283: Parts of the framework library that the venue runs every day are not reached by any test {#bug_0283}
 
@@ -2639,6 +2595,46 @@ handles no orders, so it can wait there. A scenario makes the write slow at a ch
 **Principle.** Breaks F4: no order-handling thread waits for the disk.
 
 ## Closed
+
+### BUG-0401: An order gateway says it will cancel a member's orders when a logon it refused ends, though it cancels nothing {#bug_0401}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- each order gateway starts a session's cancel-on-disconnect grace period only for a connection whose logon it accepted |
+| How | Reading a gateway's Quill log while finding why scenario 95 could not pass ([BUG-0400](#bug_0400)) |
+| Impact | Misleading only. The sequencers cancel a member's orders, not the gateway, and they were told nothing, so no order was cancelled. An operator reading the Quill log would believe that they were about to be |
+| Description | When a gateway refuses a logon because the comp id already has a session, it closes the new connection. It then wrote that the member's session had ended and that the venue would cancel its orders in 30 seconds, while the member's real session was still open and trading |
+
+The gateway's `note_session_ended` asked only whether the connection had named a comp id, which a refused logon has done. It now
+asks whether the logon was accepted. Both gateways had the same mistake. Scenario 165, in which each gateway refuses a second
+logon of a comp id, checks that the FIX gateway does not report the member's session as ended. The binary gateway has no test event for the end
+of a session, so no scenario checks its correction.
+
+### BUG-0046: The binary order gateway has no in-flight report recovery {#bug_0046}
+
+| | |
+|---|---|
+| Severity | high |
+| Kind | task -- a capability the FIX gateway has and this one did not |
+| Found | 2026-08-06, when session pinning was settled for both gateways but resend only for FIX |
+| Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
+| Fixed | 2026-12-29 -- a binary member's Logon names the last report it received and the trading day it received it on, and the venue sends it every report for its session after that one |
+| How | Reading the gateway HA design's own open-questions section against the bug list |
+| Impact | Reports on their way to a binary member when its connection broke were never sent to it again, whether or not a gateway had died. After a gateway's death, a member was also sent again up to two seconds of reports it already had |
+| Description | Only the member knows which reports reached it. The venue started from its gateway's figure instead, which counts a report as delivered once it has been handed to the connection. A FIX member can ask for what it missed, by sequence number; the binary protocol had no way to |
+
+The design, whose two decisions Andrew made on 28 December 2026, is
+[A binary member names the last report it received](availability/a_binary_member_names_the_last_report_it_received.md).
+Each report already carried its WAL sequence number in the PDU header, so nothing on the ordinary path changed. The binary
+gateway no longer reports to the sequencers how far each of its sessions has been served, because nothing uses it.
+
+Scenario 177 kills a binary gateway while reports are flowing to a member, who logs on at the other instance; scenario 178 ends a member's
+connection with 3,000 reports on their way to it; scenario 179 has a member give a number from another trading day, and one the venue
+has not reached. In each the member must be sent exactly the reports it should be, compared by sequence number with
+every report the WAL holds for its session.
 
 ### BUG-0400: Four scenarios cannot pass, because each logs a member on while the client that placed its first orders still has that comp id's session {#bug_0400}
 

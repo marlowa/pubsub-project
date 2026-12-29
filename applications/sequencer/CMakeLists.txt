@@ -133,6 +133,7 @@ add_executable(sequencer_tests
         tests/FirmSharesTest.cpp
         tests/VenueStateFromTheWalTest.cpp
         tests/MemberSessionsTest.cpp
+        tests/WhereReportsStartTest.cpp
         tests/SessionCancelsPendingTest.cpp
         tests/ReportForwardingTest.cpp
         tests/MembersSentFromTheWalTest.cpp

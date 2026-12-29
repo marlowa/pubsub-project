@@ -35,7 +35,7 @@ Five message types are specific to this gateway, defined in `applications/binary
 
 | PDU | Direction | Purpose |
 |-----|-----------|---------|
-| `Logon` | client → gateway | `comp_id`, `password`, `target_comp_id` |
+| `Logon` | client → gateway | `comp_id`, `password`, `target_comp_id`, and the last report the member has received: `last_report_received`, the highest non-zero `seq_no` in the PDU header of any `ExecutionReport` or `OrderCancelReject` sent to it, and `last_report_trading_day`, the trading day it received it on, as `YYYYMMDD`. Both are zero if it has received none |
 | `LogonAck` | gateway → client | `LogonOutcome`, plus optional text for logs |
 | `RequestRefused` | gateway → client | The gateway's answer to a request to cancel it refuses itself: the request's `cl_ord_id`, the refused message's PDU id, a `RefusalReason`, the reason in text, and the field at fault where there is one |
 | `TradingSessionStatus` | gateway → client | What the venue is doing: the state as FIX gives it in TradSesStatus (340), whether the trading day has started, the trading day, the phase, whether trading is halted, whether it was sent unasked, the same in words, and the request it answers if any. The counterpart of FIX 35=h |
@@ -255,6 +255,10 @@ started again after the end of its day finds the end there and exits at once. Th
 
 ## Reference client
 
+Both clients below take `--last-report-directory`, a directory in which they keep, for each comp id, the last report
+received, so that the next run says so in its `Logon`. Without it, each logon is sent every report of the day for its
+comp id.
+
 `bin/binary_client` logs on, sends orders, and prints the ERs that come back:
 
 ```
@@ -332,11 +336,9 @@ cannot read a message has no business withholding it.
   is itself sensitive -- is an open question; see the transport encryption item in the
   [roadmap](../roadmap.md).
 - **No resend.** The binary protocol has no session layer and no message numbering, so a member
-  cannot ask for reports again. A member that logs on again is sent, unasked, the reports produced
-  for it while it had no connection, as a FIX member is: the gateway records the WAL sequence number
-  of the last report it sent each session, tells the sequencers, and asks for the rest after the
-  logon ([session_binding.md](../availability/session_binding.md), "Reports produced while the
-  session had no connection"). Two things are still missing. The reports in flight when a gateway
-  instance dies are not recovered ([BUG-0046](../bug_list.md#bug_0046)); and a report sent again
-  that may be a repeat is not marked as one, because the binary execution report has no field for
+  cannot ask for reports again while it is logged on. It says in its `Logon` which report it received
+  last, and is sent every report for its session after that one, whether it was produced while the
+  member had no connection or was lost on the way to it
+  ([A binary member names the last report it received](../availability/a_binary_member_names_the_last_report_it_received.md)). One
+  thing is still missing: a report sent again that may be a repeat is not marked as one, because the binary execution report has no field for
   the mark ([BUG-0392](../bug_list.md#bug_0392)).

@@ -41,7 +41,11 @@
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
 
+#include "LastReportReceived.hpp"
+
 namespace {
+
+using binary_order_gateway::LastReportReceived;
 
 constexpr size_t decode_arena_size = 64 * 1024;
 
@@ -74,6 +78,8 @@ struct Options {
     // When above 0, stay logged on this many seconds and then leave, sending nothing, rather than placing orders. A test
     // holds a gateway's places for members this way while another member tries to log on.
     int stay_seconds{0};
+    // Where the last report received is kept between runs (LastReportReceived.hpp); empty keeps nothing.
+    std::string last_report_directory;
 };
 
 /**
@@ -124,6 +130,8 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             options.session_status_request_id = argv[++index];
         } else if (argument == "--reply-timeout" && has_value) {
             options.reply_timeout_seconds = std::stoi(argv[++index]);
+        } else if (argument == "--last-report-directory" && has_value) {
+            options.last_report_directory = argv[++index];
         } else if (argument == "--stay-seconds" && has_value) {
             options.stay_seconds = std::stoi(argv[++index]);
         } else {
@@ -132,6 +140,7 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("          [--cl-ord-id ID] [--cancel ORIG-CL-ORD-ID]\n");
             fmt::print("          [--side C] [--order-qty Q] [--price P] [--reply-timeout S]\n");
             fmt::print("          [--session-status REQUEST-ID] [--stay-seconds S]\n");
+            fmt::print("          [--last-report-directory DIRECTORY]\n");
             fmt::print("\n");
             fmt::print("  --cl-ord-id  use this ClOrdID instead of a generated one, so a later\n");
             fmt::print("               run on a new connection can refer to the same order\n");
@@ -152,6 +161,10 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("               stay logged on this many seconds, sending nothing and printing\n");
             fmt::print("               every report the gateway sends meanwhile, and then\n");
             fmt::print("               leave, rather than placing orders\n");
+            fmt::print("  --last-report-directory\n");
+            fmt::print("               keep the last report received, for each comp id, in a file in this\n");
+            fmt::print("               directory, and give it at the next logon; without it, every\n");
+            fmt::print("               logon is sent all the day's reports for the comp id\n");
             return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
     }
@@ -242,8 +255,8 @@ template <typename MessageType> bool send_pdu(int socket_fd, int16_t pdu_id, con
     return write_fully(socket_fd, frame.data(), frame.size());
 }
 
-/** @brief Reads one framed PDU, returning its id and leaving the payload in @p payload. */
-bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, std::vector<uint8_t>& payload) {
+/** @brief Reads one framed PDU, returning its id and leaving the payload in @p payload, and notes it in @p last_report. */
+bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, std::vector<uint8_t>& payload, LastReportReceived& last_report) {
     pubsub_itc_fw::PduHeader header{};
     if (!read_fully(socket_fd, reinterpret_cast<uint8_t*>(&header), sizeof(header))) {
         return false;
@@ -255,7 +268,11 @@ bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, std::vector<ui
     pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
     seq_no = static_cast<int64_t>(be64toh(static_cast<uint64_t>(header.seq_no)));
     payload.resize(ntohl(header.byte_count));
-    return payload.empty() || read_fully(socket_fd, payload.data(), payload.size());
+    if (!payload.empty() && !read_fully(socket_fd, payload.data(), payload.size())) {
+        return false;
+    }
+    last_report.note(pdu_id, seq_no, payload);
+    return true;
 }
 
 /// What came back for one cancel.
@@ -361,7 +378,7 @@ bool print_if_session_status(int16_t pdu_id, int64_t seq_no, const std::vector<u
  * Each message is waited for with poll() first, so that the time running out can never leave a message half read.
  * @return 0 when the time is up, 1 if the connection closed or a message could not be read.
  */
-int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffer) {
+int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffer, LastReportReceived& last_report) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     std::vector<uint8_t> payload;
     int16_t pdu_id = 0;
@@ -384,7 +401,7 @@ int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffe
             std::perror("poll");
             return 1;
         }
-        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload)) {
+        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
             fmt::print("connection closed while staying logged on\n");
             return 1;
         }
@@ -408,16 +425,7 @@ int64_t now_nanoseconds() {
 
 namespace {
 
-int run_program(int argc, char** argv) {
-    Options options;
-    const CommandLine command_line = parse_options(argc, argv, options);
-    if (command_line == CommandLine::HelpOnly) {
-        return 0;
-    }
-    if (command_line == CommandLine::Invalid) {
-        return 2;
-    }
-
+int trade(const Options& options, LastReportReceived& last_report) {
     const int socket_fd = connect_to_gateway(options);
     if (socket_fd < 0) {
         return 1;
@@ -433,13 +441,14 @@ int run_program(int argc, char** argv) {
     logon.comp_id = options.comp_id;
     logon.password = options.password;
     logon.target_comp_id = options.target_comp_id;
+    last_report.put_in(logon);
     if (!send_pdu(socket_fd, pubsub_itc_fw_app::Logon::message_pdu_id, logon)) {
         fmt::print("failed to send Logon\n");
         ::close(socket_fd);
         return 1;
     }
 
-    if (!receive_pdu(socket_fd, pdu_id, seq_no, payload) || pdu_id != pubsub_itc_fw_app::LogonAck::message_pdu_id) {
+    if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report) || pdu_id != pubsub_itc_fw_app::LogonAck::message_pdu_id) {
         fmt::print("did not get a LogonAck (pdu_id={})\n", pdu_id);
         ::close(socket_fd);
         return 1;
@@ -468,7 +477,7 @@ int run_program(int argc, char** argv) {
     // logged on, not when it leaves.
     if (options.stay_seconds > 0) {
         std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
-        const int stayed = stay_and_print(socket_fd, options.stay_seconds, arena_buffer);
+        const int stayed = stay_and_print(socket_fd, options.stay_seconds, arena_buffer, last_report);
         ::close(socket_fd);
         fmt::print("done\n");
         return stayed;
@@ -485,7 +494,7 @@ int run_program(int argc, char** argv) {
         }
         fmt::print("sent TradingSessionStatusRequest RequestId={}\n", options.session_status_request_id);
         while (true) {
-            if (!receive_pdu(socket_fd, pdu_id, seq_no, payload)) {
+            if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
                 const bool timed_out = errno == EAGAIN || errno == EWOULDBLOCK;
                 fmt::print(timed_out ? "no answer to the TradingSessionStatusRequest within the reply timeout\n" : "connection closed with no answer\n");
                 ::close(socket_fd);
@@ -536,7 +545,7 @@ int run_program(int argc, char** argv) {
         // which is exactly the defect this mode exists to detect.
         bool every_order_cancelled = true;
         for (size_t received = 0; received < options.cancel_cl_ord_ids.size(); ++received) {
-            if (!receive_pdu(socket_fd, pdu_id, seq_no, payload)) {
+            if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     fmt::print("no reply to the cancel within {}s, after {} repl{}\n", options.reply_timeout_seconds, received, received == 1 ? "y" : "ies");
                     ::close(socket_fd);
@@ -587,7 +596,7 @@ int run_program(int argc, char** argv) {
     }
 
     for (int received = 0; received < options.order_count; ++received) {
-        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload)) {
+        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 fmt::print("no further reply within {}s, after {} execution report(s)\n", options.reply_timeout_seconds, received);
                 ::close(socket_fd);
@@ -625,6 +634,21 @@ int run_program(int argc, char** argv) {
     ::close(socket_fd);
     fmt::print("done\n");
     return 0;
+}
+
+int run_program(int argc, char** argv) {
+    Options options;
+    const CommandLine command_line = parse_options(argc, argv, options);
+    if (command_line == CommandLine::HelpOnly) {
+        return 0;
+    }
+    if (command_line == CommandLine::Invalid) {
+        return 2;
+    }
+    LastReportReceived last_report(options.last_report_directory, options.comp_id);
+    const int result = trade(options, last_report);
+    // However the run ended, what was received was received.
+    return last_report.save() ? result : 1;
 }
 
 } // namespaces

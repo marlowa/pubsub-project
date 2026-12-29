@@ -2671,7 +2671,7 @@ void FixOrderGatewayThread::emit_order_progress(int64_t accounted) {
 }
 
 void FixOrderGatewayThread::note_session_ended(FixSession& session) {
-    if (session.layer.comp_id().empty()) {
+    if ((!session.layer.is_open() && !session.layer.ended_by_logout()) || session.layer.comp_id().empty()) {
         return; // the session never logged on, so the venue holds no orders for it
     }
 

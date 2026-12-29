@@ -20,6 +20,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -39,6 +41,8 @@ public final class BinaryEngine {
     private static final Logger log = LoggerFactory.getLogger(BinaryEngine.class);
     private static final int CONNECT_TIMEOUT_MILLIS = 5000;
     private static final int LOGON_TIMEOUT_MILLIS = 10000;
+    // Where the PDU header holds the report's sequence number, after the size, the PDU id, the version and a filler byte.
+    private static final int SEQUENCE_NUMBER_OFFSET = 8;
 
     private final Config config;
     private final BlotterStore blotterStore;
@@ -60,6 +64,9 @@ public final class BinaryEngine {
     private volatile String lastError = "";
     // The state of the trading session the gateway last told this member, in words, or empty until it has.
     private volatile String tradingSession = "";
+
+    // How far each comp id has got, by comp id, for as long as this program runs: what its next Logon says it has received.
+    private final Map<String, LastReport> lastReports = new ConcurrentHashMap<>();
 
     public BinaryEngine(Config config, BlotterStore blotterStore) {
         this.config = config;
@@ -103,6 +110,9 @@ public final class BinaryEngine {
             // Empty means "I do not mind which venue"; the gateway checks a populated one
             // against its own identity and refuses a mismatch.
             logonMessage.target_comp_id = targetCompId == null ? "" : targetCompId.trim();
+            LastReport lastReport = lastReports.computeIfAbsent(logonMessage.comp_id, name -> new LastReport());
+            logonMessage.last_report_received = lastReport.sequenceNumber();
+            logonMessage.last_report_trading_day = lastReport.tradingDay();
             sendPdu(BinarySession.Logon.PDU_ID, BinarySession.Logon.encodedSize(logonMessage),
                     buffer -> BinarySession.Logon.encode(logonMessage, buffer));
 
@@ -237,10 +247,12 @@ public final class BinaryEngine {
 
     private static final class Frame {
         private final int pduId;
+        private final long sequenceNumber;
         private final byte[] payload;
 
-        private Frame(int pduId, byte[] payload) {
+        private Frame(int pduId, long sequenceNumber, byte[] payload) {
             this.pduId = pduId;
+            this.sequenceNumber = sequenceNumber;
             this.payload = payload;
         }
     }
@@ -257,10 +269,11 @@ public final class BinaryEngine {
         if (payload.length > 0) {
             stream.readFully(payload);
         }
-        return new Frame(decoded[0], payload);
+        return new Frame(decoded[0], ByteBuffer.wrap(headerBytes).getLong(SEQUENCE_NUMBER_OFFSET), payload);
     }
 
     private void receiveLoop() {
+        LastReport lastReport = lastReports.computeIfAbsent(compId, name -> new LastReport());
         try {
             while (loggedOn) {
                 Frame frame = readFrame();
@@ -274,6 +287,7 @@ public final class BinaryEngine {
                         continue;
                     }
                     blotterStore.add(BinaryBlotterRows.fromCancelReject(blotterStore.nextRowId(), reject));
+                    lastReport.received(frame.sequenceNumber);
                     continue;
                 }
                 if (frame.pduId == BinarySession.TradingSessionStatus.PDU_ID) {
@@ -282,6 +296,7 @@ public final class BinaryEngine {
                         log.warn("TradingSessionStatus from the binary gateway could not be decoded");
                         continue;
                     }
+                    lastReport.tradingDayIs(status.trading_day);
                     tradingSession = TradingSessionNames.describe(status.state.value);
                     log.info("The binary gateway says the trading session is {}: {}", tradingSession, status.text);
                     continue;
@@ -306,6 +321,7 @@ public final class BinaryEngine {
                     continue;
                 }
                 blotterStore.add(BinaryBlotterRows.fromReport(blotterStore.nextRowId(), report));
+                lastReport.received(frame.sequenceNumber);
             }
         } catch (IOException e) {
             if (loggedOn) {

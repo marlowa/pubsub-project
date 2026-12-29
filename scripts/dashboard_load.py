@@ -41,6 +41,7 @@ import threading
 import time
 from pathlib import Path
 
+import devenv
 import measurement_machine
 
 # Each protocol gets its own shape, and the shapes are OFFSET on purpose.
@@ -141,6 +142,7 @@ def binary_command(client, args, first_cl_ord_id, peak_rate):
     return [str(client),
             "--comp-id-prefix", args.binary_comp_id,
             "--password", args.binary_password,
+            "--last-report-directory", str(devenv.binary_client_reports_directory(Path(args.prefix).resolve())),
             "--sessions", "1",
             "--orders-per-burst", str(BURST_SIZE),
             "--rate", str(peak_rate),

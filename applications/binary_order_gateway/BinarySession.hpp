@@ -72,17 +72,13 @@ struct BinarySession {
     int64_t exec_id_counter{1};
 
     /**
-     * @brief The WAL sequence number of the last execution report sent to this session's member; zero before the first.
+     * @brief The WAL sequence number of the last execution report sent to this session's member.
      *
-     * Reported to the sequencers when the session ends (SessionUnbound) and every two seconds while it is open
-     * (SessionSequenceUpdate). When the member logs on again, the leading sequencer sends it every report for it the WAL
-     * holds after this one, which are the reports produced while it had no connection (R-0005).
+     * It starts as the number the member gave in its Logon, the last report it had received, and the leading sequencer is
+     * asked for every report after it. If this gateway has to ask again on the same connection, because the member fell
+     * behind or another sequencer now leads, it names the last report it has sent since.
      */
     int64_t last_report_delivered{0};
-
-    /// The value of last_report_delivered last sent to the sequencers in a SessionSequenceUpdate, so that an update is
-    /// sent only when it has moved.
-    int64_t last_report_delivered_reported{0};
 
     /// Whether the member's reports are live or come from the leading sequencer's WAL, and which connection's are passed on.
     fix_common::MemberReportSource report_source;

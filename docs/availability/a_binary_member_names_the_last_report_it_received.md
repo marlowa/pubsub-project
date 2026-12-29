@@ -1,7 +1,6 @@
 # A binary member names the last report it received {#ha_binary_member_names_the_last_report}
 
-**Status: a design, not yet built.** It answers [BUG-0046](../bug_list.md#bug_0046). Nothing described
-here as what the venue does is in the code yet, except where a section says it is already so.
+**Status: built** ([BUG-0046](../bug_list.md#bug_0046)).
 
 When a binary member logs on, it tells the venue the number of the last execution report it received,
 and the venue sends it every report for its session that came after that one. This document says why
@@ -15,9 +14,9 @@ reports are sent once the venue knows where to start.
 ## What is not recovered without it
 
 When a binary member logs on again, the venue sends it the reports for its session that it has not
-been delivered ([BUG-0391](../bug_list.md#bug_0391)). The venue decides where to start from a figure
-its gateway reports: the WAL record number of the last report the gateway sent the member. The gateway
-reports that figure when the session ends, and every two seconds while it is open.
+been delivered ([BUG-0391](../bug_list.md#bug_0391)). Without the member's own number, the venue would have to decide where to
+start from a figure its gateway reports: the WAL record number of the last report the gateway sent the member. The FIX gateway
+reports that figure when a session ends, and every two seconds while it is open.
 
 That figure is the gateway's view, not the member's, and it is wrong in two cases.
 
@@ -43,18 +42,18 @@ say what the venue sent.
 
 **Each execution report a binary member is sent already carries its WAL record number.** It is in the
 `seq_no` field of the framework's PDU header, which the binary gateway fills with the report's record
-number when it passes the report on. This is already so: `binary_client` prints it as `seq=`. The
+number when it passes the report on. `binary_client` prints it as `seq=`. The
 numbers rise but are not consecutive for any one member, because the WAL holds every member's reports
 and commands in one sequence. A member that keeps the highest number it has received therefore knows
-exactly where it has got to, and nothing in the ordinary path needs to change for it to know.
+exactly where it has got to, at no cost to the ordinary path.
 
 A report the gateway makes itself is not in the WAL, and carries zero in that field. That happens when
 the gateway refuses an order before it reaches the venue. A member ignores zero when keeping its
 highest number.
 
-## What changes on the wire
+## What the member sends
 
-The binary `Logon` gains two fields, both required:
+The binary `Logon` has two fields for this, both required:
 
 | Field | What the member puts in it |
 |---|---|
@@ -81,11 +80,10 @@ every report for its session since the start of the day.
    logon, and always sets it, so that zero means every report since the start of the day. The gateway
    also takes the number as its own record of how far the member has got. When it has to ask again on
    the same connection, because the member fell behind or the leading sequencer changed, it names the
-   last report it has sent since, as it does now. The FIX gateway goes on leaving the field out at a
+   last report it has sent since. The FIX gateway leaves the field out at a
    logon, because a FIX member recovers by its own sequence numbers and a `ResendRequest`
    ([Resend provenance](resend_provenance.md)).
-3. **The leading sequencer starts after the member's number, not its own figure.** This is already what
-   it does when the field is present. The reports are not marked as possible repeats, because the
+3. **The leading sequencer starts after the member's number, not a figure of its own.** The reports are not marked as possible repeats, because the
    member has said it does not have them.
 4. **A number the venue cannot have sent is not trusted.** If a request from a binary gateway names a
    number higher than the last record in the leading sequencer's WAL, the member is mistaken about what
@@ -97,17 +95,17 @@ every report for its session since the start of the day.
 A binary member cannot see the mark until [BUG-0392](../bug_list.md#bug_0392) is done. Until then it
 recognises a repeat by the report's `ExecID`, which is the same each time the report is sent.
 
-The rest is as it is now. The member is sent nothing live until it has caught up; it is sent its
+The rest is the same for both gateways. The member is sent nothing live until it has caught up; it is sent its
 reports only as fast as it reads them; and the WAL reading thread does the reading, away from the
 order path.
 
 ## Why the gateway's figure is no longer needed for a binary member
 
 With the member's own number in every logon, the figure the binary gateway reports is never used for
-a binary session: the sequencer always has the better number. The binary gateway therefore stops
-sending `last_report_delivered`, both in `SessionUnbound` and in its two-second
-`SessionSequenceUpdate`; since that update tells the sequencers nothing else about a binary session, the
-binary gateway stops sending it altogether. The FIX gateway goes on sending it, because a FIX member names no number at
+a binary session: the sequencer always has the better number. The binary gateway therefore leaves
+`last_report_delivered` out of `SessionUnbound`, and sends no
+`SessionSequenceUpdate`, which would tell the sequencers nothing else about a binary session.
+The FIX gateway sends both, because a FIX member names no number at
 logon.
 
 ## Why this cannot have the numbering problem that FIX has
@@ -121,11 +119,11 @@ is the property [Resend provenance](resend_provenance.md) requires of a binary m
 
 ## What it costs
 
-The ordinary path does not change: the gateway already fills the header field, and the member only
+The ordinary path costs nothing more: the gateway fills the header field in any case, and the member only
 keeps a maximum. The cost is in the logon, where the WAL reading thread reads the WAL from the member's
 number onwards. For a member that sends zero, that is the whole day's WAL, read on the WAL reading
-thread and not on the order path. How long that takes on a full day's WAL is to be measured when it is
-built.
+thread and not on the order path. With 500,000 orders in the WAL, which was 1.5 million records and 679 MB, a member that sent zero
+was sent its one report about 224 ms after its logon was accepted, in each of six logons with the WAL already in memory.
 
 ## What the venue's own clients do
 
@@ -143,9 +141,9 @@ reports each time it logs on:
 | What | What it requires |
 |---|---|
 | Unit tests of the check on the member's number | a number from another day, or a negative one, is taken as zero; a number no higher than the last record is used as it is, and the answer is not marked; a higher one starts from the beginning of the day and is marked |
-| A scenario that kills the binary gateway while reports are flowing | the member keeps sending orders, the gateway instance holding it is killed, and the member logs on at the other instance with its number. It must receive every report for its session exactly once: none missing and none twice, checked by the WAL record numbers |
-| A scenario in which reports are lost on the way | the member stops reading while the venue sends it many reports, so that they queue in the gateway, and the gateway is then killed. The gateway has counted the queued reports as delivered. The member logs on again with its true number and must be sent them |
-| A scenario with a number from another day, and one the venue cannot have sent | the member logs on with each, and must be sent every report for its session today both times |
+| A scenario that kills the binary gateway while reports are flowing | the member keeps sending orders, the gateway instance holding it is killed, and the member logs on at the other instance with its number. It must receive every report for its session exactly once: none missing and none twice, checked by the WAL record numbers (scenario 177) |
+| A scenario in which reports are lost on the way | the member stops reading while the venue sends it many reports, so that they queue in the gateway and on the connection, and the connection is then broken. The gateway has counted the queued reports as delivered. The member logs on again with its true number and must be sent them (scenario 178) |
+| A scenario with a number from another day, and one the venue cannot have sent | the member logs on with each, and must be sent every report for its session today both times (scenario 179) |
 
 ## Decisions
 
@@ -155,7 +153,7 @@ Both were decided by Andrew on 28 December 2026.
    the start of the day, marked as possible repeats, with a warning in the Quill log, as described
    above. The logon is not refused, because a refused member would get nothing until its operator
    acted.
-2. **The binary gateway stops reporting `last_report_delivered`**, in `SessionUnbound` and in
+2. **The binary gateway does not report `last_report_delivered`**, in `SessionUnbound` and in
    `SessionSequenceUpdate`, because the sequencer never uses it for a binary session once the member
    names its own number.
 

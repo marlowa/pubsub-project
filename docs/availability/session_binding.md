@@ -132,7 +132,8 @@ It carries these beyond the identity, each for a reason:
 - **`report_seq_nums`.** Which of those numbers held an execution report. This is the subject of
   [Resend provenance](resend_provenance.md); the short version is below.
 - **`last_report_delivered`.** The log sequence number of the last execution report delivered to
-  the member, so the sequencer knows which reports the member has not been given (below).
+  the member, so the sequencer knows which reports the member has not been given (below). Only the FIX gateway
+  reports it.
 
 `SessionSequenceUpdate` carries the same fields, every two seconds, so that the sequencer still has
 them, two seconds stale at most, if the gateway dies without unbinding.
@@ -205,8 +206,9 @@ connected means the member was never told.
 A report produced while a session is bound nowhere cannot be delivered, and is dropped at the time.
 When the session is established again, its gateway sends `UndeliveredReportsRequest`: the FIX
 gateway once the session's numbering has been restored, the binary gateway once it has accepted the
-logon. The leading sequencer sends each report for that session after its `last_report_delivered`
-from the log, as an ordinary report, to wherever the session is now bound. The member is told what
+logon. The leading sequencer sends each report for that session from the log after a starting point: its
+own `last_report_delivered` for a FIX session, and for a binary session the last report the member says in its `Logon` that it received
+([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)). Each is sent as an ordinary report, to wherever the session is now bound. The member is told what
 became of its orders without having to ask ([BUG-0088](../bug_list.md#bug_0088) for FIX and
 [BUG-0391](../bug_list.md#bug_0391) for the binary gateway, both fixed). The FIX gateway asks, rather
 than the sequencer sending the reports when the session binds, because the reports travel on a
@@ -216,13 +218,14 @@ could arrive first and be numbered wrongly.
 Until the member has been sent all of them, it is sent nothing live
 ([Sending each member its missed reports only as fast as it reads them](pacing_each_members_reports.md), section 6).
 
-Each gateway tells the sequencers its sessions' `last_report_delivered`: the WAL sequence number of
+The FIX gateway tells the sequencers its sessions' `last_report_delivered`: the WAL sequence number of
 the last report it sent the member. It sends it when the session ends (`SessionUnbound`) and every
-two seconds while the session is open (`SessionSequenceUpdate`; the binary gateway sends one only
-when the figure has moved, with no sequence numbers, because its protocol numbers no messages). The
+two seconds while the session is open (`SessionSequenceUpdate`). The
 regular update matters when a gateway dies without unbinding its sessions: the reports sent after
-the last update are then sent again, marked as possible repeats, when the member logs on. A binary
-member is not shown the mark, because the binary execution report has no field for it
+the last update are then sent again, marked as possible repeats, when the member logs on. The binary gateway
+does not report the figure, because the member's own is better. A member's number that is higher than any record in the WAL
+cannot be right, and the member is then sent every report for its session since the start of the day, marked as
+possible repeats. A binary member is not shown the mark, because the binary execution report has no field for it
 ([BUG-0392](../bug_list.md#bug_0392)).
 
 ## Answering a resend

@@ -509,7 +509,8 @@ message SessionUnbound (id=121, version=1)
     list<SeqNumRange> report_seq_nums
     # The log sequence number of the last execution report this gateway delivered to the member, so
     # that the reports produced after it, while the member was away, can be delivered when it binds
-    # again (R-0005, docs/bug_list.md BUG-0088).
+    # again (R-0005, docs/bug_list.md BUG-0088). The binary gateway leaves it out, because a binary member says itself, in its
+    # Logon, which report it received last.
     optional i64 last_report_delivered
     # The member logged out cleanly, rather than its connection dropping. A member that logs out has said it is going, so
     # its resting orders are cancelled at once if it asked for cancel on disconnect, with no grace period; one whose
@@ -685,7 +686,7 @@ message SessionSequenceUpdate (id=126, version=1)
     # however long the session has been up.
     list<SeqNumRange> report_seq_nums
     # As on SessionUnbound: the log sequence number of the last execution report delivered to the
-    # member. Sent periodically, so the sequencer still knows roughly how far the member was served if
+    # member. Only the FIX gateway sends this message. Sent periodically, so the sequencer still knows roughly how far the member was served if
     # the gateway dies without unbinding the session.
     optional i64 last_report_delivered
 end
@@ -720,7 +721,8 @@ message UndeliveredReportsRequest (id=128, version=1)
     i16    gateway_instance_id
     i32    gateway_session_connection_id
     i64    request_id                      # the gateway's number for the request, repeated in the answers to it
-    optional i64 last_report_passed_on     # the WAL sequence number to carry on after; absent at a logon
+    optional i64 last_report_passed_on     # the WAL sequence number to carry on after. The binary gateway always gives it, and at a logon
+                                           # it is the member's own number. The FIX gateway leaves it out at a logon.
 end
 
 # ------------------------------------------------------------

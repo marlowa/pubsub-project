@@ -658,15 +658,14 @@ sequencer's jobs: the reports waiting for the follower, the kept reports, the re
 leader forwarded, and the session state.
 
 **What checks it.** `ha_test.py` scenario 65, in which reports the leader received but never forwarded
-reach the member from the new leader, and the session scenarios.
+reach the member from the new leader, scenarios 177 to 179, in which a binary member is sent
+exactly the reports it does not have, and the session scenarios.
 
-**Today: holds on the paths tested, with six known gaps.**
+**Today: holds on the paths tested, with five known gaps.**
 
 - A report that reached neither sequencer, for example because the matching engine's connection to the
   follower was down when the leader died, can be recovered only by an order status enquiry (R-0002),
   which the venue does not answer: [BUG-0089](bug_list.md#bug_0089).
-- The binary order gateway does not recover the reports in flight when one of its instances dies:
-  [BUG-0046](bug_list.md#bug_0046).
 - A binary member is never told that a report may be a repeat, because the binary execution report has
   no field for the mark, so the repeats a new leader or a restarted engine sends it look like new
   events: [BUG-0392](bug_list.md#bug_0392).

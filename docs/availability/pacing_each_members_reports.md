@@ -62,9 +62,9 @@ message for every 256 reports.
 
 **"Taken" means taken by the operating system on the gateway's machine.** Its buffer for a connection can hold several
 megabytes, which is thousands of reports, that the member has not yet read. If the connection breaks, those reports are
-lost on the way, as they are now. A FIX member sees the gap in its sequence numbers and asks for them again. A binary member is
-covered once it names the last report it received
-([BUG-0046](a_binary_member_names_the_last_report_it_received.md)).
+lost on the way, as they are now. A FIX member sees the gap in its sequence numbers and asks for them again. A binary member
+names the last report it received when it logs on again, and is sent the rest
+([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)).
 
 ## 5. Several members at once
 

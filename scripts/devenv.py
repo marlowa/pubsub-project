@@ -899,6 +899,11 @@ def clear_last_states(env: dict) -> None:
         print(f"  removed {path}")
 
 
+def binary_client_reports_directory(install_dir: Path) -> Path:
+    """Where the binary clients the scripts run keep the last report each comp id has received (--last-report-directory)."""
+    return install_dir / "run" / "binary_client_reports"
+
+
 def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh_wal: bool) -> None:
     """Remove the open-order regions and/or write-ahead logs before anything starts.
 
@@ -954,6 +959,9 @@ def clear_durable_state(env: dict, install_dir: Path, *, fresh_book: bool, fresh
                 print(f"  {path} (absent already)")
         clear_drop_copy_numbers_files(env, install_dir)
         clear_last_states(env)
+        # Their numbers belong to the write-ahead log just removed. Given to a venue with a new one on the same trading
+        # day, they would leave out the reports up to them.
+        shutil.rmtree(binary_client_reports_directory(install_dir), ignore_errors=True)
 
 
 def clear_state_for_a_run(install_dir: Path) -> None:
