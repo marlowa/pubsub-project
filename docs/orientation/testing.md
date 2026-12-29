@@ -251,5 +251,6 @@ noticeably faster than reading the assertions.
 
 ## See Also
 
+- [Testing a system of several processes without reading its logs](testing_without_reading_logs.md) — how the high availability tests find out what happened, in general terms
 - [Building](building.md) — coverage build flags, the baseline workflow, the report
 - [CPU Core Layout](../framework/cpu_pinning_anti_affinity.md) — what `CpuLayout` decides

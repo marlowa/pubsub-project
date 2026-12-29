@@ -4,6 +4,9 @@
 **built**: the high availability tests decide whether a scenario passes from test events,
 not from the wording of Quill log messages.
 
+[Testing a system of several processes without reading its logs](../orientation/testing_without_reading_logs.md) gives the
+ideas behind this design in general terms, for a reader who does not know this project.
+
 ## 1. What this design does
 
 The high availability tests in `scripts/ha_test.py` decide whether a scenario passes by reading the venue's
