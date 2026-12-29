@@ -29,6 +29,7 @@
 #include <cstring>
 #include <exception>
 #include <iostream>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -42,12 +43,16 @@
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
 
+#include "HeartbeatSender.hpp"
 #include "LastReportReceived.hpp"
 #include "PossibleRepeatReceived.hpp"
 
 namespace {
 
+using binary_order_gateway::HeartbeatSender;
 using binary_order_gateway::LastReportReceived;
+using binary_order_gateway::limit_wait_for_gateway;
+using binary_order_gateway::seconds_before_silent;
 using binary_order_gateway::take_out_of_possible_repeat;
 
 constexpr size_t decode_arena_size = 64 * 1024;
@@ -86,6 +91,9 @@ struct Options {
     int seconds_before_requests{0};
     // Where the last report received is kept between runs (LastReportReceived.hpp); empty keeps nothing.
     std::string last_report_directory;
+    // How many seconds either side may send nothing before it sends a Heartbeat, asked for in the Logon. Sent as given, even when the
+    // gateway must refuse it.
+    int heartbeat_interval_seconds{30};
 };
 
 /**
@@ -138,6 +146,8 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             options.reply_timeout_seconds = std::stoi(argv[++index]);
         } else if (argument == "--last-report-directory" && has_value) {
             options.last_report_directory = argv[++index];
+        } else if (argument == "--heartbeat-interval" && has_value) {
+            options.heartbeat_interval_seconds = std::stoi(argv[++index]);
         } else if (argument == "--stay-seconds" && has_value) {
             options.stay_seconds = std::stoi(argv[++index]);
         } else if (argument == "--seconds-before-requests" && has_value) {
@@ -149,6 +159,7 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("          [--side C] [--order-qty Q] [--price P] [--reply-timeout S]\n");
             fmt::print("          [--session-status REQUEST-ID] [--stay-seconds S]\n");
             fmt::print("          [--seconds-before-requests S] [--last-report-directory DIRECTORY]\n");
+            fmt::print("          [--heartbeat-interval S]\n");
             fmt::print("\n");
             fmt::print("  --cl-ord-id  use this ClOrdID instead of a generated one, so a later\n");
             fmt::print("               run on a new connection can refer to the same order\n");
@@ -176,6 +187,11 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("               keep the last report received, for each comp id, in a file in this\n");
             fmt::print("               directory, and give it at the next logon; without it, every\n");
             fmt::print("               logon is sent all the day's reports for the comp id\n");
+            fmt::print("  --heartbeat-interval\n");
+            fmt::print("               the heartbeat interval to ask for in the Logon, in seconds\n");
+            fmt::print("               (default 30). A Heartbeat is sent once in each, and the\n");
+            fmt::print("               gateway is taken to have gone if nothing at all arrives from\n");
+            fmt::print("               it for more than twice as long\n");
             return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
     }
@@ -214,6 +230,9 @@ int connect_to_gateway(const Options& options) {
 }
 
 bool write_fully(int socket_fd, const uint8_t* data, size_t size) {
+    // The heartbeats are sent on a thread of their own, and must not land in the middle of an order.
+    static std::mutex one_message_at_a_time;
+    const std::lock_guard<std::mutex> guard(one_message_at_a_time);
     size_t sent = 0;
     while (sent < size) {
         const ssize_t written = ::send(socket_fd, data + sent, size - sent, MSG_NOSIGNAL);
@@ -269,9 +288,10 @@ template <typename MessageType> bool send_pdu(int socket_fd, int16_t pdu_id, con
 /**
  * @brief Reads one framed PDU, returning its id and leaving the payload in @p payload, and notes it in @p last_report.
  *
- * A report that comes inside a PossibleRepeat message is taken out of it, and @p possible_repeat says that it did.
+ * A report that comes inside a PossibleRepeat message is taken out of it, and @p possible_repeat says that it did. Fails with errno
+ * EAGAIN when nothing arrives within the time limit_wait_for_gateway set.
  */
-bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, bool& possible_repeat, std::vector<uint8_t>& payload, LastReportReceived& last_report) {
+bool receive_one_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, bool& possible_repeat, std::vector<uint8_t>& payload, LastReportReceived& last_report) {
     pubsub_itc_fw::PduHeader header{};
     if (!read_fully(socket_fd, reinterpret_cast<uint8_t*>(&header), sizeof(header))) {
         return false;
@@ -289,6 +309,27 @@ bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, bool& possible
     possible_repeat = take_out_of_possible_repeat(pdu_id, payload);
     last_report.note(pdu_id, seq_no, payload);
     return true;
+}
+
+/**
+ * @brief Reads the next PDU that is not a Heartbeat, as receive_one_pdu does.
+ *
+ * With a reply timeout, Heartbeats do not extend it: the call fails with errno EAGAIN once @p reply_timeout_seconds have passed with
+ * nothing else. 0 waits for as long as the gateway shows that it is there.
+ */
+bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, bool& possible_repeat, std::vector<uint8_t>& payload, LastReportReceived& last_report,
+                 int reply_timeout_seconds) {
+    const auto started = std::chrono::steady_clock::now();
+    while (receive_one_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
+        if (pdu_id != pubsub_itc_fw_app::Heartbeat::message_pdu_id) {
+            return true;
+        }
+        if (reply_timeout_seconds > 0 && std::chrono::steady_clock::now() - started >= std::chrono::seconds{reply_timeout_seconds}) {
+            errno = EAGAIN;
+            return false;
+        }
+    }
+    return false;
 }
 
 /// What came back for one cancel.
@@ -420,9 +461,14 @@ int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffe
             std::perror("poll");
             return 1;
         }
-        if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
+        // One message only, a Heartbeat included, because poll() has said that one has arrived and not that another will.
+        if (!receive_one_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
             fmt::print("connection closed while staying logged on\n");
             return 1;
+        }
+        if (pdu_id == pubsub_itc_fw_app::Heartbeat::message_pdu_id) {
+            fmt::print("Heartbeat\n");
+            continue;
         }
         if (print_if_logout(pdu_id, seq_no, payload, arena_buffer) || print_if_session_status(pdu_id, seq_no, payload, arena_buffer, request_id)) {
             continue;
@@ -461,6 +507,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
     logon.comp_id = options.comp_id;
     logon.password = options.password;
     logon.target_comp_id = options.target_comp_id;
+    logon.heartbeat_interval_seconds = options.heartbeat_interval_seconds;
     last_report.put_in(logon);
     if (!send_pdu(socket_fd, pubsub_itc_fw_app::Logon::message_pdu_id, logon)) {
         fmt::print("failed to send Logon\n");
@@ -468,7 +515,8 @@ int trade(const Options& options, LastReportReceived& last_report) {
         return 1;
     }
 
-    if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report) || pdu_id != pubsub_itc_fw_app::LogonAck::message_pdu_id) {
+    if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report, options.reply_timeout_seconds) ||
+        pdu_id != pubsub_itc_fw_app::LogonAck::message_pdu_id) {
         fmt::print("did not get a LogonAck (pdu_id={})\n", pdu_id);
         ::close(socket_fd);
         return 1;
@@ -490,6 +538,13 @@ int trade(const Options& options, LastReportReceived& last_report) {
         }
     }
     fmt::print("logged on as '{}'\n", options.comp_id);
+    const HeartbeatSender heartbeats(options.heartbeat_interval_seconds, [socket_fd](const pubsub_itc_fw_app::Heartbeat& heartbeat) {
+        // One that cannot be sent means the connection has gone, which the thread that reads from it finds out.
+        static_cast<void>(send_pdu(socket_fd, pubsub_itc_fw_app::Heartbeat::message_pdu_id, heartbeat));
+    });
+    if (options.reply_timeout_seconds == 0) {
+        limit_wait_for_gateway(socket_fd, seconds_before_silent(options.heartbeat_interval_seconds));
+    }
     std::string session_status_request_id;
 
     // Stay mode: hold the logon for a while, sending nothing, printing what the gateway sends, and leave. What has been
@@ -514,7 +569,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
         }
         fmt::print("sent TradingSessionStatusRequest RequestId={}\n", options.session_status_request_id);
         while (true) {
-            if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
+            if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report, options.reply_timeout_seconds)) {
                 const bool timed_out = errno == EAGAIN || errno == EWOULDBLOCK;
                 fmt::print(timed_out ? "no answer to the TradingSessionStatusRequest within the reply timeout\n" : "connection closed with no answer\n");
                 ::close(socket_fd);
@@ -571,7 +626,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
         // which is exactly the defect this mode exists to detect.
         bool every_order_cancelled = true;
         for (size_t received = 0; received < options.cancel_cl_ord_ids.size(); ++received) {
-            if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
+            if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report, options.reply_timeout_seconds)) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     fmt::print("no reply to the cancel within {}s, after {} repl{}\n", options.reply_timeout_seconds, received, received == 1 ? "y" : "ies");
                     ::close(socket_fd);
@@ -622,7 +677,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
     }
 
     for (int received = 0; received < options.order_count; ++received) {
-        if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
+        if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report, options.reply_timeout_seconds)) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 fmt::print("no further reply within {}s, after {} execution report(s)\n", options.reply_timeout_seconds, received);
                 ::close(socket_fd);

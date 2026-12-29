@@ -389,6 +389,30 @@ is in \texttt{docs/fix/session\_layer.md}.
   \covers{ha_test:145}
 \end{requirement}
 
+\subsection{Noticing that the other side has gone}
+\label{sec:noticing_the_other_side_has_gone}
+
+When a program stops, its machine closes its connections and the other side knows at once. When a
+machine or a network is lost nothing closes the connections to it, and only silence shows it. A
+FIX session has heartbeats for this (\reqref{R-0199}), and so has the binary protocol: the member
+gives an interval in its \texttt{Logon}, and each side sends a \texttt{Heartbeat} when it would
+otherwise send nothing for that long. Neither side answers a \texttt{Heartbeat}, and there is no
+counterpart of the FIX TestRequest: a side that hears nothing for more than twice the interval
+takes the other to have gone.
+
+\begin{requirement}{R-0250}{A member that has gone without closing its connection is noticed}
+  Where the binary gateway has sent a member no report for the interval the member chose, it shall
+  send a \texttt{Heartbeat}. Where nothing has arrived from the member for more than twice the
+  interval, it shall end the session with a \texttt{Logout} that says why, and close the
+  connection. A Logon that asks for an interval of 0 or less shall be refused, with the reason, by
+  the binary gateway, the FIX gateway and the drop copy gateway. A gateway that has itself stopped
+  reading from its members shall not count that time as silence of theirs.
+  \rationale{Until the gateway knows that a member has gone, the member's orders go on trading at
+  prices it can no longer change, even if it asked for them to be cancelled when it disconnects. An
+  interval of 0 would switch the check off.}
+  \covers{ha_test:145, ha_test:183}
+\end{requirement}
+
 \section{The drop copy gateway}
 \label{sec:drop_copy_gateway}
 

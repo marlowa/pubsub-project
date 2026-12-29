@@ -516,4 +516,37 @@ TEST_F(FixSessionLayerTest, AnAnsweredTestRequestKeepsTheSessionOpen) {
     EXPECT_FALSE(owner_.closed_because.has_value());
 }
 
+// Without an interval nothing would show that the far side had gone, so a Logon that gives none is refused, with the reason.
+TEST_F(FixSessionLayerTest, ALogonWithNoUsableHeartbeatIntervalIsRefused) {
+    for (const char* interval : {"0", "-1", "ten", "30x", "99999999999"}) {
+        RecordingOwner owner;
+        FixSessionLayer session{connection_, owner, serialiser_, logger_.logger, settings()};
+        ParsedFixMessage logon;
+        logon.set(Tag::MsgType, MsgType::Logon);
+        logon.set(Tag::MsgSeqNum, "1");
+        logon.set(Tag::SenderCompID, "MEMBER");
+        logon.set(Tag::HeartBtInt, interval);
+        EXPECT_EQ(session.on_message(logon), FixSessionLayer::Disposition::Handled) << interval;
+        ASSERT_EQ(owner.sent.size(), 1U) << interval;
+        EXPECT_EQ(owner.sent[0].type(), "5");
+        EXPECT_EQ(owner.sent[0].field(Tag::Text), "HeartBtInt must be a whole number of seconds, at least 1");
+        EXPECT_TRUE(owner.closed_because.has_value());
+    }
+}
+
+// While the program is not reading from the far side, its silence is not counted, before a TestRequest or after one.
+TEST_F(FixSessionLayerTest, SilenceIsNotCountedWhileTheProgramIsNotReading) {
+    log_on();
+    let_seconds_pass(36);
+    ASSERT_EQ(owner_.sent.back().type(), "1");
+    for (int second = 0; second < 200; ++second) {
+        session_.do_not_count_silence();
+        let_seconds_pass(1);
+    }
+    EXPECT_TRUE(session_.is_open());
+    EXPECT_EQ(owner_.sent.back().type(), "0");
+    let_seconds_pass(100);
+    EXPECT_FALSE(session_.is_open());
+}
+
 } // namespaces

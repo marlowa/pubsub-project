@@ -24,7 +24,7 @@ logs page shows the latest 1000 lines. Nothing is written to the console, not ev
 | `MessageCapture` | Writer thread drains `LinkedBlockingQueue<Message>` to a timestamped log file in `output/`; active while a script is running |
 | `LogBuffer` | Logback `AppenderBase`; copies every `ILoggingEvent` into a 1000-line ring buffer; pushes new entries to SSE subscriber queues |
 | `MaskingLog` | Wraps QuickFIX/J's log and replaces the value of `Password` (554) with `***` before a message is written |
-| `BinaryEngine` | The session with the binary gateway: a socket, the binary `Logon`, and a thread reading reports. There are no sequence numbers or heartbeats to manage |
+| `BinaryEngine` | The session with the binary gateway: a socket, the binary `Logon`, a thread reading reports, and one sending a `Heartbeat` every 30 seconds. There are no sequence numbers to manage |
 | `GatewaySelector` | Which gateway the one live session uses, so the order form, cancel and blotter follow it |
 | `DropCopyEngine`, `DropCopyApplication` | The drop copy session: a QuickFIX/J initiator logged on from the session page to an instance of the venue's drop copy service, which adds each report it receives to the blotter and sends no orders (see below) |
 | `ScriptRunner` | Executes Groovy scripts in a dedicated thread via `GroovyShell`; binds `session`, `fix`, `out` and `sleep` |

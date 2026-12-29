@@ -101,6 +101,27 @@ member cannot fully reconcile its orders after a gateway death.
 A change of *sequencer* leader is a different failure, with its own losses; see
 [change_of_sequencer_leader.md](change_of_sequencer_leader.md).
 
+### What a member does when its gateway instance is down {#member_changes_instance}
+
+The instances of a gateway are equals: a member may log on to any instance that speaks its protocol, and the venue sends it the
+reports it missed whichever one it chooses. So a member needs the address of more than one, and this is what it should do:
+
+1. **Notice that the instance has gone.** Usually its connection closes. When the instance's machine or network is lost nothing
+   closes, and the member sees only silence. The venue sends every member something at least once in each heartbeat interval, so
+   a FIX member that has received nothing for longer than that sends a TestRequest, and takes the instance to have gone if
+   nothing answers. A binary member takes it to have gone when nothing has arrived for more than twice the interval.
+2. **Close the connection and try another instance first**, then alternate between the instances until one accepts the logon.
+3. **Limit how long each attempt may take**, to a few seconds. A machine that is running refuses a connection to a program that is
+   not, at once; a machine that is gone refuses nothing, and leaves the attempt waiting for as long as the member lets it.
+4. **Leave a few seconds between attempts on the same instance.**
+
+A member should do the same when a logon is refused because the gateway is not yet ready. It should not when the refusal is about
+the member itself, such as a wrong password, which every instance would refuse.
+
+Other exchanges say much the same. Eurex tells the participants of its FIX LF interface to start with the other gateway after a
+connection is lost, and then to alternate. The London Stock Exchange has a client make three attempts on each gateway, at least
+three seconds apart (MIT202, section 3.4).
+
 ### What this venue does not do
 
 Each of these is a real limit, and each is recorded:
@@ -119,8 +140,6 @@ Each of these is a real limit, and each is recorded:
 - **A binary member can have reports sent again only by logging on again.** Its protocol has no session
   layer to build a resend on. Its `Logon` names the last report it received, and the venue sends every one after it
   ([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)).
-- **No defined way for a member to discover that its gateway instance is down**
-  ([BUG-0045](../bug_list.md#bug_0045)), other than its connection closing.
 - **A comp id may hold a session only once venue-wide, and that is not enforced.** The sequencer
   logs when an identity binds while it is already bound elsewhere; refusing the second session is
   recorded in the [roadmap](../roadmap.md), under gateway availability, fairness and identity.
@@ -374,7 +393,6 @@ session is still served by one instance.
 
 ## Open questions
 
-- **How does a member discover that its gateway instance is down?** [BUG-0045](../bug_list.md#bug_0045).
 - **Should the log scan become an indexed lookup?** A replay is linear in what the log holds:
   18 ms for 4 MB, which is comfortable for a reconnect and would not be for anything frequent. A
   cursor per session, or skipping segments, would trade work on the order path or memory for it,

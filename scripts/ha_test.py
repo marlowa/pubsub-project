@@ -382,6 +382,12 @@ _THROTTLE_RETRIES = _THROTTLE_PLACE_LIMIT + 1
 # How long the gateway may take to send a test event about a member's throttle after the member sees the cause.
 _THROTTLE_EVENT_TIMEOUT = 5.0
 
+# Scenario 183: the heartbeat interval both binary members ask for, in seconds, how many orders the one that is stopped has resting,
+# and how long, beyond what its heartbeats and grace period allow, the matching engine may take to cancel them.
+_SILENT_MEMBER_HEARTBEAT_INTERVAL = 2
+_SILENT_MEMBER_ORDERS = 5
+_SILENT_MEMBER_CANCELS_MARGIN = 5
+
 # Scenarios 42 and 57, through the binary gateway. A comp id of its own, so the binary client never
 # shares a session with the member client: two gateways holding one comp id would each announce
 # it, and reports for one session could be routed to the other. It is not in the database; its
@@ -1975,6 +1981,10 @@ class Scenario(NamedTuple):
     # other asks to cancel an order the venue does not hold; and the leader is killed. Each member must be sent its report by the new
     # leader inside a PossibleRepeat message, which tells it that it may have had the report before (BUG-0392).
     binary_members_sent_repeats: bool = False
+    # When True, a binary member with orders resting is stopped with SIGSTOP, which leaves its connection open and silent, and
+    # its session must be ended and its orders cancelled in the time its heartbeat interval and grace period allow. A second
+    # member, quiet but running, must stay logged on throughout (R-0250).
+    binary_member_falls_silent: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -6648,6 +6658,7 @@ _SCENARIOS: list[Scenario] = [
         short_name="heartbeats_and_test_requests",
         description="A quiet FIX session is sent a Heartbeat, then a TestRequest, then a Logout, by the FIX gateway and the drop copy service",
         expected_outcome=(
+            "a heartbeat interval of 0 is refused by each service; "
             "neither client is sent a Heartbeat in answer to its own; each is sent a Heartbeat once the venue has sent nothing "
             "for the interval, a TestRequest once it has received nothing for the interval and a fifth, and a Logout saying the "
             "TestRequest was not answered, a further interval later"
@@ -7039,6 +7050,27 @@ _SCENARIOS: list[Scenario] = [
         orders_after_override=0,
         assert_kept_reports_forwarded=True,
         resend_after_kept_reports=True,
+        steps=[],
+    ),
+
+    # 183 -- a binary member whose machine is lost, and a quiet one that is well.
+    #
+    # docs/bug_list.md, BUG-0405. A lost machine closes none of its connections. The member's program is stopped with SIGSTOP,
+    # which leaves its connection open and silent in the same way. Only the heartbeats of the binary protocol show the gateway
+    # that this member has gone, and that a quiet member on another connection has not.
+    Scenario(
+        number=183,
+        short_name="binary_member_falls_silent",
+        description="A binary member's program stops without its connection closing, while another binary member is well and merely quiet",
+        expected_outcome=(
+            "the silent member's session is ended within its heartbeats' time and its orders are cancelled after its grace period; the "
+            "quiet member is sent Heartbeats and stays logged on; and a Logon asking for a heartbeat interval of 0 is refused"
+        ),
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        binary_member_falls_silent=True,
+        orders_during_override=0,
+        orders_after_override=0,
         steps=[],
     ),
 
@@ -8648,12 +8680,25 @@ def check_simultaneous_logons(prefix: Path, bin_dir: Path, args) -> None:
 
 
 def check_heartbeats_and_test_requests(prefix: Path) -> None:
-    """Scenario 145: a member of FIX gateway a and the drop copy client each log on asking for a heartbeat interval of
-    _QUIET_SESSION_HEARTBEAT_INTERVAL seconds, send one Heartbeat of their own, and then send nothing. Both are watched at
-    once. Each must be sent, of the session's own messages, first a Heartbeat that is not an answer to theirs, then a
-    TestRequest, and last a Logout saying the TestRequest was not answered, sent at least an interval after the
-    TestRequest, with the numbering unbroken throughout."""
+    """Scenario 145: each service refuses a Logon that asks for an interval of 0. Then a member of FIX gateway a and the
+    drop copy client each log on asking for a heartbeat interval of _QUIET_SESSION_HEARTBEAT_INTERVAL seconds, send one
+    Heartbeat of their own, and then send nothing. Both are watched at once. Each must be sent, of the session's own
+    messages, first a Heartbeat that is not an answer to theirs, then a TestRequest, and last a Logout saying the
+    TestRequest was not answered, sent at least an interval after the TestRequest, with the numbering unbroken
+    throughout."""
     what = "heartbeats and test requests"
+    # First, an interval of 0 is refused by each, with the reason (R-0250).
+    for name, port, comp_id in (("the FIX gateway", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID),
+                                ("the drop copy service", drop_copy_listen_port(prefix), DROP_COPY_COMP_ID)):
+        asking = FixRawClient("127.0.0.1", port, comp_id, "GATEWAY", password=MEMBER_PASSWORD)
+        asking.set_next_send_seq_num(1)
+        asking.connect()
+        asking.logon(heartbeat_interval=0)
+        answer = asking.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+        asking.close()
+        if answer is None or answer.get(35) != "5" or "HeartBtInt" not in answer.get(58, ""):
+            die(f"{what}: {name} did not refuse a Logon asking for a heartbeat interval of 0, with the reason; it answered {answer}")
+        log(f"  {name} refuses a heartbeat interval of 0: {answer.get(58)!r} -- OK")
     interval = float(_QUIET_SESSION_HEARTBEAT_INTERVAL)
     member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
     member.connect()
@@ -12396,6 +12441,63 @@ def check_binary_member_names_each_kind_of_number(prefix: Path, bin_dir: Path) -
         log(f"  the member says it has received {said}, and is sent {len(sent):,} reports, {len(repeats):,} of them as possible repeats -- OK")
 
 
+def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -> None:
+    """Scenario 183."""
+    what = "binary member falls silent"
+    port = binary_gateway_listen_port(prefix)
+    interval = _SILENT_MEMBER_HEARTBEAT_INTERVAL
+    for refused in ("0", "-1"):
+        status, _, output = run_binary_client(bin_dir, port, "--heartbeat-interval", refused, "--orders", "0")
+        if status == 0 or "HeartbeatIntervalNotAccepted" not in output:
+            die(f"{what}: a Logon asking for a heartbeat interval of {refused} was not refused for that reason (exit status {status}):\n{output}")
+    log("  a Logon asking for a heartbeat interval of 0, and one asking for -1, are refused with the reason -- OK")
+
+    # The gateway may take twice the interval, and a second or two, to end the session; the orders are then held for the grace period.
+    silence_allowed = 2 * interval + 2
+    cancelled_within = silence_allowed + _GATEWAY_GONE_GRACE_PERIOD_SECONDS + _SILENT_MEMBER_CANCELS_MARGIN
+    placed_from = _TEST_EVENTS.mark()
+    quiet_command = [str(bin_dir / "binary_client"), "--last-report-directory", last_report_directory(bin_dir), "--host", "127.0.0.1", "--port",
+                     str(port), "--comp-id", _BINARY_COMP_ID, "--password", MEMBER_PASSWORD, "--orders", "0", "--heartbeat-interval",
+                     str(interval), "--stay-seconds", str(cancelled_within)]
+    silent_command = [str(bin_dir / "binary_load_client"), "--host", "127.0.0.1", "--port", str(port), "--comp-id-prefix", MEMBER_COMP_ID,
+                      "--password", MEMBER_PASSWORD, "--orders-per-burst", str(_SILENT_MEMBER_ORDERS), "--heartbeat-interval", str(interval),
+                      "--first-cl-ord-id", str(int(time.time()) * 1000)]
+    with subprocess.Popen(quiet_command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as quiet, \
+            subprocess.Popen(silent_command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) as silent:
+        try:
+            silent.stdin.write(b"T\n")
+            silent.stdin.flush()
+            deadline = time.monotonic() + _RAW_REPLY_TIMEOUT
+            while outcome_count(engine, placed_from, "Accepted") < _SILENT_MEMBER_ORDERS:
+                if time.monotonic() > deadline:
+                    die(f"{what}: only {outcome_count(engine, placed_from, 'Accepted')} of the member's {_SILENT_MEMBER_ORDERS} orders were accepted")
+                time.sleep(0.1)
+            # Longer than the gateway allows a silent member, so that a client whose own heartbeats did not reach it would lose its orders here.
+            time.sleep(silence_allowed + _GATEWAY_GONE_GRACE_PERIOD_SECONDS)
+            if outcome_count(engine, placed_from, "Cancelled") != 0:
+                die(f"{what}: orders were cancelled while the member's program was running and sending its heartbeats")
+            log(f"  {_SILENT_MEMBER_ORDERS} orders stay in the market while the quiet member's program sends its heartbeats -- OK")
+
+            os.kill(silent.pid, signal.SIGSTOP)
+            stopped = time.monotonic()
+            while outcome_count(engine, placed_from, "Cancelled") < _SILENT_MEMBER_ORDERS:
+                if time.monotonic() - stopped > cancelled_within:
+                    die(f"{what}: {outcome_count(engine, placed_from, 'Cancelled')} of {_SILENT_MEMBER_ORDERS} orders were cancelled within "
+                        f"{cancelled_within}s of the member's program being stopped, with a heartbeat interval of {interval}s and a grace period of "
+                        f"{_GATEWAY_GONE_GRACE_PERIOD_SECONDS}s")
+                time.sleep(0.1)
+            took = time.monotonic() - stopped
+            if took < _GATEWAY_GONE_GRACE_PERIOD_SECONDS + interval:
+                die(f"{what}: the orders were cancelled {took:.1f}s after the member's program was stopped, sooner than its interval and grace period allow")
+            log(f"  all {_SILENT_MEMBER_ORDERS} orders were cancelled {took:.1f}s after the member's program was stopped -- OK")
+        finally:
+            silent.kill()
+            quiet_output, _ = quiet.communicate(timeout=2 * cancelled_within)
+    if quiet.returncode != 0 or quiet_output.count("Heartbeat\n") < 2:
+        die(f"{what}: the member that was only quiet was not kept logged on and sent Heartbeats (exit status {quiet.returncode}):\n{quiet_output}")
+    log(f"  the member that was only quiet stayed logged on, and was sent {quiet_output.count('Heartbeat')} Heartbeats -- OK")
+
+
 def check_binary_members_sent_repeats(prefix: Path, bin_dir: Path, engine: str, leader: subprocess.Popen, block_flag: Path,
                                       failover_timeout: float) -> None:
     """Scenario 181."""
@@ -12780,7 +12882,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_cancel_grace:
             log("=== Provisioning cancel-on-disconnect for the test comp id ===")
             provision_cancel_on_disconnect(MEMBER_COMP_ID, _PROVISIONED_GRACE_PERIOD_SECONDS)
-        elif scenario.cancel_on_disconnect_after_gateway:
+        elif scenario.cancel_on_disconnect_after_gateway or scenario.binary_member_falls_silent:
             log("=== Provisioning cancel-on-disconnect with a short grace period ===")
             provision_cancel_on_disconnect(MEMBER_COMP_ID, _GATEWAY_GONE_GRACE_PERIOD_SECONDS,
                                            enabled=scenario.cancel_on_disconnect_after_gateway != "kept")
@@ -12891,7 +12993,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                            or scenario.assert_orders_during_change_answered or scenario.assert_engine_holds_reports_without_connection
                            or scenario.assert_open_orders_survive or scenario.assert_inflight_recovery
                            or scenario.assert_unbound_reports_delivered or scenario.assert_restarted_engine_follows_the_wal
-                           or bool(scenario.cancel_on_disconnect_after_gateway) or scenario.assert_cancel_grace)
+                           or bool(scenario.cancel_on_disconnect_after_gateway) or scenario.assert_cancel_grace or scenario.binary_member_falls_silent)
         _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + ((MEMBER_COMP_ID,) if member_outcomes else ())
         # The scenarios that check a refused command never reached the matching engine read the engine's outcomes for the
         # comp ids that send it.
@@ -15650,6 +15752,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_binary_reports_lost_on_the_way(prefix, bin_dir)
             else:
                 check_binary_member_names_each_kind_of_number(prefix, bin_dir)
+
+        # ── A binary member whose machine is lost (BUG-0405) ──────────────────
+        if scenario.binary_member_falls_silent:
+            log("=== A binary member falls silent without its connection closing ===")
+            if not has_happened(expect_connection_made("binary_order_gateway_a", "sequencer_primary"), _BINARY_READY_TIMEOUT):
+                die("binary member falls silent: binary_order_gateway_a never connected to the primary sequencer")
+            check_binary_member_falls_silent(prefix, bin_dir, me_log.stem)
 
         # ── Binary members are told that a report may be a repeat (BUG-0392) ──
         if scenario.binary_members_sent_repeats:

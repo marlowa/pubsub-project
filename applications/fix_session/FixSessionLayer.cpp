@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include <fmt/format.h>
@@ -43,6 +44,17 @@ void read_number(std::string_view field, int& number) {
     if (!field.empty()) {
         std::from_chars(field.data(), field.data() + field.size(), number);
     }
+}
+
+// Reads @p field into @p number if all of it is a number greater than zero. @return Whether it was.
+bool is_whole_number_above_zero(std::string_view field, int& number) {
+    int read = 0;
+    const auto [stopped_at, error] = std::from_chars(field.data(), field.data() + field.size(), read);
+    if (error != std::errc{} || stopped_at != field.data() + field.size() || read <= 0) {
+        return false;
+    }
+    number = read;
+    return true;
 }
 
 } // namespaces
@@ -90,7 +102,7 @@ FixSessionLayer::Disposition FixSessionLayer::on_message(const ParsedFixMessage&
             return Disposition::Handled;
         }
         on_logon(message);
-        return Disposition::LogonReceived;
+        return state_ == State::LogonReceived ? Disposition::LogonReceived : Disposition::Handled;
     }
     if (state_ != State::Open) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "{}: connection {} ({}) MsgType='{}' before Logon -- disconnecting", settings_.log_name,
@@ -201,8 +213,14 @@ void FixSessionLayer::on_logon(const ParsedFixMessage& message) {
     logon_seq_num_ = inbound_seq_num_of(message);
     logon_poss_dup_ = is_yes(message.get(Tag::PossDupFlag));
     reset_requested_ = is_yes(message.get(Tag::ResetSeqNumFlag));
+    const std::string_view heartbeat_interval = message.get(Tag::HeartBtInt);
     heartbeat_interval_seconds_ = 30;
-    read_number(message.get(Tag::HeartBtInt), heartbeat_interval_seconds_);
+    if (!heartbeat_interval.empty() && !is_whole_number_above_zero(heartbeat_interval, heartbeat_interval_seconds_)) {
+        // With no interval there would be no Heartbeats and no TestRequests, and nothing would show either side that the other's machine or
+        // network had been lost.
+        end("HeartBtInt must be a whole number of seconds, at least 1", fmt::format("its Logon carried HeartBtInt '{}'", heartbeat_interval));
+        return;
+    }
     if (reset_requested_) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "{}: connection {} Logon requests ResetSeqNumFlag=Y -- starting this session's numbering at 1",
                    settings_.log_name, connection_id_.get_value());
@@ -357,9 +375,7 @@ void FixSessionLayer::open(int32_t next_outbound, int32_t expected_inbound) {
     seconds_since_sent_ = 0;
     seconds_since_received_ = 0;
     test_request_outstanding_ = false;
-    if (heartbeat_interval_seconds_ > 0) {
-        liveness_deadline_ = owner_.add_session_deadline(*this, liveness_tick);
-    }
+    liveness_deadline_ = owner_.add_session_deadline(*this, liveness_tick);
     owner_.on_session_open(*this);
 
     if (outcome == LogonSequence::ProceedThenAskForGap && state_ == State::Open) {

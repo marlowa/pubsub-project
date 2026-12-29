@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 46 (17 defects, 29 tasks) |
-| Closed | 362 |
+| Open | 43 (15 defects, 28 tasks) |
+| Closed | 365 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-5 high, 32 medium, 9 low.
+4 high, 30 medium, 9 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -17,8 +17,6 @@
 | [BUG-0281](#bug_0281) | high     | task   | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0313](#bug_0313) | high     | task   | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0325](#bug_0325) | high     | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
-| [BUG-0405](#bug_0405) | high     | defect | When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile |
-| [BUG-0045](#bug_0045) | medium   | task   | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium   | task   | A member cannot ask the venue what it is holding |
@@ -47,7 +45,6 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium   | task   | No scenario withholds a record from a component catching up, to check that it refuses to act |
-| [BUG-0406](#bug_0406) | medium   | defect | The FIX gateway and the drop copy gateway accept a heartbeat interval of 0, which switches off every check that the member is still there |
 | [BUG-0407](#bug_0407) | medium   | task   | The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand |
 | [BUG-0408](#bug_0408) | medium   | defect | A second copy of a program, started by mistake, empties the running copy's log before it finds the port in use, and with metrics switched off it also opens the running copy's WAL first |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
@@ -1207,39 +1204,6 @@ Two things worth settling when it is picked up: how a burst is defined for this 
 a window, and which window), and whether the venue should do anything about one or merely report
 it. Reporting first is the safer order.
 
-### BUG-0045: A member has no defined way to discover its gateway instance is down {#bug_0045}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task -- an open design question, not a defect in what exists |
-| Found | 2026-08-06, recorded as an open question while designing session pinning |
-| Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
-| How | Reading the gateway HA design's own open-questions section against the bug list |
-| Impact | Moving to another gateway instance depends on member behaviour the venue has not specified |
-| Description | A member may log on to any instance of the gateway protocol it speaks. Nothing defined tells a member that the instance it is using is down and that it should connect to another instead |
-
-A member may log on to any instance of its protocol. Nothing states how a member learns it should
-try another instance.
-
-**Connection refusal is the simple answer and is what venues rely on**, but it interacts with
-logon timeouts: a member that dials a dead instance and waits for a timeout rather than a refusal
-spends that timeout before trying another instance, and the venue has no say in how long it is. A
-refusal is immediate; a black-holed SYN is not, and which one a member sees depends on how the
-instance died.
-
-**Decided by Andrew, 2026-12-29: what the member documentation is to say.** The instances of a gateway are equals, so a member whose
-connection closes, or falls silent and does not answer a TestRequest, tries another instance first and then alternates between them. It
-puts a short limit of its own on each attempt, because a machine that is gone refuses nothing and only leaves the attempt waiting.
-Eurex tells its FIX LF participants the same: after a connection is lost, start with the other gateway, then alternate. The London
-Stock Exchange gives three attempts on each gateway, at least three seconds apart (MIT202, section 3.4).
-
-Heartbeats are how a member notices a connection that has died without closing. The FIX gateway sends them. The binary gateway does not
-([BUG-0405](#bug_0405)), and the FIX gateway lets a member switch them off ([BUG-0406](#bug_0406)).
-
-Related: BUG-0019, where a logon racing the gateway's sequencer links took the five-second
-degraded path. The same class of problem -- the member's timeout budget deciding the outcome.
-
 ### BUG-0089: A member cannot ask the venue what it is holding {#bug_0089}
 
 | | |
@@ -2046,47 +2010,6 @@ R-0101 in the book's chapter on the shape of recovery.
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
-### BUG-0405: When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile {#bug_0405}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-29 |
-| Recorded | 2026-12-29 |
-| How | Reading the binary gateway to see how a member finds out that its gateway has gone ([BUG-0045](#bug_0045)) |
-| Impact | A member that asked for its orders to be cancelled if it disconnects can go on trading for ten minutes after it has gone, at prices it can no longer change. In the other direction, a quiet member is not told that the gateway's machine has gone. A quiet member that is perfectly well is disconnected after ten minutes |
-| Description | The binary protocol has no heartbeats. When a program dies its connection closes and the other side knows at once, but when a machine or a network is lost nothing closes, and only silence shows it. Each side then has nothing to tell a quiet member from one that has gone |
-
-**What happens now.** `binary_session.dsl` and [the binary gateway's document](venue/binary_order_gateway.md) say that heartbeats are not
-needed because the framework's transport detects a dead connection. It detects one that closes. For one that does not, the gateway has
-two limits: a connection that takes nothing sent to it is closed after 30 seconds, but only while something is waiting to be sent; and
-one from which nothing has arrived for 600 seconds is closed (`socket_maximum_inactivity_interval_` in `BinaryOrderGateway.cpp`), whether
-its member has gone or merely has nothing to say. This was found by reading the code, and no scenario shows it.
-
-**What is wanted.** Decided by Andrew, 2026-12-29: heartbeats in both directions in the binary protocol, as the FIX gateway has them
-(R-0199), and as the FIX interfaces of the London Stock Exchange, the London Metal Exchange and Euronext have them. The gateway sends one
-when it has sent a member nothing for the interval, and ends the session of a member from which nothing has arrived for long enough. The
-test clients do the same. First a scenario that shows the fault: a member whose program is stopped with SIGSTOP leaves its connection
-open and silent, as a lost machine does, and its orders must be cancelled within the time the heartbeats allow and the member's grace
-period. Then the requirement, and the two documents corrected.
-
-### BUG-0406: The FIX gateway and the drop copy gateway accept a heartbeat interval of 0, which switches off every check that the member is still there {#bug_0406}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-29 |
-| Recorded | 2026-12-29 |
-| How | Comparing the FIX gateway's heartbeats with what other exchanges publish, for [BUG-0045](#bug_0045) |
-| Impact | If such a member's machine or network is lost, the gateway notices only after ten minutes of silence, and the member's orders stay in the market meanwhile, even if it asked for them to be cancelled when it disconnects |
-| Description | A member chooses the interval in its Logon (HeartBtInt). With 0 the venue sends no Heartbeat and no TestRequest, so nothing tells either side that the other has gone. The member has to ask for this, which is why it is less serious than [BUG-0405](#bug_0405) |
-
-**What happens now.** `FixSessionLayer` starts the timer for these checks only if the interval is greater than 0.
-
-**What is wanted.** Decided by Andrew, 2026-12-29: a Logon with an interval of 0 is refused, with a Logout that says why, as the London
-Stock Exchange does (MIT202, section 4.2.2). A negative interval, and one that is not a number, are to be refused as well if they are
-not already. A requirement, and a scenario with a client that asks for 0.
-
 ### BUG-0407: The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand {#bug_0407}
 
 | | |
@@ -2163,6 +2086,68 @@ listening port of its own needs another way.
 Each must stop, and the log, the WAL and the open orders of the running copy must be as they were.
 
 ## Closed
+
+### BUG-0045: A member has no defined way to discover its gateway instance is down {#bug_0045}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task -- an open design question, not a defect in what exists |
+| Found | 2026-08-06, recorded as an open question while designing session pinning |
+| Recorded | 2026-08-24, lifted out of `docs/availability/gateway_ha.md` so it can be triaged |
+| Fixed | 2026-12-29 -- [What a member does when its gateway instance is down](availability/gateway_ha.md#member_changes_instance) says how a member notices, and that it tries another instance first and then alternates, with a short limit on each attempt |
+| How | Reading the gateway HA design's own open-questions section against the bug list |
+| Impact | Moving to another gateway instance depends on member behaviour the venue has not specified |
+| Description | A member may log on to any instance of the gateway protocol it speaks. Nothing defined tells a member that the instance it is using is down and that it should connect to another instead |
+
+A member whose connection closes, or falls silent, tries another instance first and then alternates between them, with a short limit of
+its own on each attempt, because a machine that is gone refuses nothing and only leaves the attempt waiting. Both protocols have
+heartbeats by which it can notice silence ([BUG-0405](#bug_0405)), and neither lets a member switch them off ([BUG-0406](#bug_0406)).
+Eurex and the London Stock Exchange (MIT202, section 3.4) tell their participants much the same.
+
+### BUG-0406: The FIX gateway and the drop copy gateway accept a heartbeat interval of 0, which switches off every check that the member is still there {#bug_0406}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- `FixSessionLayer::on_logon` refuses a HeartBtInt that is not a whole number of seconds, at least 1, with a Logout that says so, in the FIX gateway and the drop copy gateway. Scenario 145; R-0250 |
+| How | Comparing the FIX gateway's heartbeats with what other exchanges publish, for [BUG-0045](#bug_0045) |
+| Impact | If such a member's machine or network is lost, the gateway notices only after ten minutes of silence, and the member's orders stay in the market meanwhile, even if it asked for them to be cancelled when it disconnects |
+| Description | A member chooses the interval in its Logon (HeartBtInt). With 0 the venue sends no Heartbeat and no TestRequest, so nothing tells either side that the other has gone. The member has to ask for this, which is why it is less serious than [BUG-0405](#bug_0405) |
+
+An interval of 0, a negative one, one that is not a number, one followed by other characters and one too large to hold are each refused.
+A Logon without the field is given an interval of 30 seconds. `FixSessionLayerTest` checks each of the five, and scenario 145 checks that both
+gateways refuse 0.
+
+### BUG-0405: When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile {#bug_0405}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- the binary protocol has a `Heartbeat` message, sent by both sides, at an interval the member chooses in its `Logon`. The gateway ends the session of a member from which nothing has arrived for more than twice the interval (`MemberLiveness`, `BinaryOrderGatewayThread::check_member_is_there`). Scenario 183; R-0250 |
+| How | Reading the binary gateway to see how a member finds out that its gateway has gone ([BUG-0045](#bug_0045)) |
+| Impact | A member that asked for its orders to be cancelled if it disconnects can go on trading for ten minutes after it has gone, at prices it can no longer change. In the other direction, a quiet member is not told that the gateway's machine has gone. A quiet member that is perfectly well is disconnected after ten minutes |
+| Description | The binary protocol has no heartbeats. When a program dies its connection closes and the other side knows at once, but when a machine or a network is lost nothing closes, and only silence shows it. Each side then has nothing to tell a quiet member from one that has gone |
+
+**The rule.** Each side sends something at least once in each interval. The gateway sends a `Heartbeat` when it has sent the member no
+report for the interval. When nothing has arrived from a member for more than twice the interval, the gateway sends a `Logout` saying so
+and closes the connection, and the member's orders are treated as they are whenever its connection ends. There is no counterpart of
+the FIX TestRequest. An interval of 0 or less is refused. While the gateway has stopped reading from its members, it does not count
+their silence; the same correction was made in the FIX gateway, where a stop of over a minute would have ended the sessions of
+members that were well. The binary protocol is described in [the binary gateway's document](venue/binary_order_gateway.md#binary_heartbeats).
+
+**The clients.** `binary_client`, `binary_load_client` and the Java test client each send a `Heartbeat` once in every interval, and take
+the gateway to have gone when nothing arrives from it for more than twice as long.
+
+**Tests.** `MemberLivenessTest` covers the counting. In scenario 183 a member with five orders resting, a heartbeat interval of 2 seconds
+and a grace period of 8 is stopped with SIGSTOP, which leaves its connection open and silent. Its orders were cancelled 12.9 seconds
+later. A second member, quiet but running, stayed logged on and was sent Heartbeats. With the gateway made, on purpose, not to notice
+silence, the scenario fails. No scenario makes the gateway stop reading for longer than a heartbeat interval; for the FIX gateway a
+unit test covers the counting, and for the binary gateway only a reading of the code does.
 
 ### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
 

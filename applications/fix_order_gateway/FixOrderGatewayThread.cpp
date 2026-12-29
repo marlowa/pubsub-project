@@ -1037,6 +1037,10 @@ void FixOrderGatewayThread::on_session_deadline(pubsub_itc_fw::DeadlineID deadli
     }
     FixSession& session = *found;
     const pubsub_itc_fw::ConnectionID id = session.connection_id;
+    if (members_paused_) {
+        // The gateway is not reading from its members, so what this one has sent is waiting to be read.
+        session.layer.do_not_count_silence();
+    }
     if (session.layer.on_deadline(deadline)) {
         return;
     }

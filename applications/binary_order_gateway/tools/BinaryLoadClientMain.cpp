@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -59,12 +60,16 @@
 #include <binary_session.hpp>
 #include <fix_orders.hpp>
 
+#include "HeartbeatSender.hpp"
 #include "LastReportReceived.hpp"
 #include "PossibleRepeatReceived.hpp"
 
 namespace {
 
+using binary_order_gateway::HeartbeatSender;
 using binary_order_gateway::LastReportReceived;
+using binary_order_gateway::limit_wait_for_gateway;
+using binary_order_gateway::seconds_before_silent;
 using binary_order_gateway::take_out_of_possible_repeat;
 
 constexpr size_t decode_arena_size = 256 * 1024;
@@ -103,6 +108,8 @@ struct Options {
     bool minimal_order{false};
     // Where the last report received is kept between runs (LastReportReceived.hpp); empty keeps nothing.
     std::string last_report_directory;
+    // How many seconds either side may send nothing before it sends a Heartbeat, asked for in the Logon.
+    int heartbeat_interval_seconds{30};
 };
 
 /**
@@ -157,13 +164,15 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             options.party_sub_ids = std::stoi(argv[++index]);
         } else if (argument == "--last-report-directory" && has_value) {
             options.last_report_directory = argv[++index];
+        } else if (argument == "--heartbeat-interval" && has_value) {
+            options.heartbeat_interval_seconds = std::stoi(argv[++index]);
         } else if (argument == "--minimal-order") {
             options.minimal_order = true;
         } else {
             fmt::print("usage: {} [--host H] [--port P] [--comp-id-prefix ID] [--symbol SYM]\n", argv[0]);
             fmt::print("          [--sessions N] [--orders-per-burst N] [--bursts N] [--rate N]\n");
             fmt::print("          [--first-cl-ord-id N] [--cancel-ratio F]\n");
-            fmt::print("          [--last-report-directory DIRECTORY]\n\n");
+            fmt::print("          [--last-report-directory DIRECTORY] [--heartbeat-interval S]\n\n");
             fmt::print("  --password          SCRAM password for every session (default loadclientpassword)\n");
             fmt::print("  --target-comp-id    the venue name to send; must match the gateway\n");
             fmt::print("  --sessions          concurrent logged-on sessions, each with its own comp id\n");
@@ -179,6 +188,8 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("                      keep the last report received, for each comp id, in a file in\n");
             fmt::print("                      this directory, and give it at the next logon; without it,\n");
             fmt::print("                      every logon is sent all the day's reports for the comp id\n");
+            fmt::print("  --heartbeat-interval\n");
+            fmt::print("                      the heartbeat interval to ask for, in seconds (default 30)\n");
             fmt::print("  --underlyings       NoUnderlyings instances per order (default 3)\n");
             fmt::print("  --parties           NoPartyIDs instances per order (default 1)\n");
             fmt::print("  --party-sub-ids     NoPartySubIDs per party (default 1)\n");
@@ -188,8 +199,8 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             return argument == "--help" ? CommandLine::HelpOnly : CommandLine::Invalid;
         }
     }
-    if (options.session_count < 1 || options.orders_per_burst < 1) {
-        fmt::print("--sessions and --orders-per-burst must both be at least 1\n");
+    if (options.session_count < 1 || options.orders_per_burst < 1 || options.heartbeat_interval_seconds < 1) {
+        fmt::print("--sessions, --orders-per-burst and --heartbeat-interval must each be at least 1\n");
         return CommandLine::Invalid;
     }
     return CommandLine::Run;
@@ -257,7 +268,7 @@ class LoadSession {
     }
 
     LoadSession(std::string comp_id, std::string password, std::string target_comp_id, std::string symbol, int64_t first_cl_ord_id = 0,
-                double cancel_ratio = 0.0, const std::string& last_report_directory = {})
+                double cancel_ratio = 0.0, const std::string& last_report_directory = {}, int heartbeat_interval_seconds = 30)
         : comp_id_(std::move(comp_id))
         , password_(std::move(password))
         , target_comp_id_(std::move(target_comp_id))
@@ -266,7 +277,8 @@ class LoadSession {
         // order, so this list must match it or -Wreorder fails the build.
         , order_counter_(first_cl_ord_id)
         , cancel_ratio_(cancel_ratio)
-        , last_report_(last_report_directory, comp_id_) {}
+        , last_report_(last_report_directory, comp_id_)
+        , heartbeat_interval_seconds_(heartbeat_interval_seconds) {}
 
     LoadSession(const LoadSession&) = delete;
     LoadSession& operator=(const LoadSession&) = delete;
@@ -343,6 +355,13 @@ class LoadSession {
     }
 
     bool connect_and_logon(const std::string& host, uint16_t port);
+
+    /// Called on the thread that sends the heartbeats, while orders may be being sent on another.
+    void send_heartbeat(const pubsub_itc_fw_app::Heartbeat& heartbeat) {
+        // One that cannot be sent means the connection has gone, which the receiver thread finds out.
+        static_cast<void>(send_pdu(pubsub_itc_fw_app::Heartbeat::message_pdu_id, heartbeat));
+    }
+
     bool send_burst(int order_count, int64_t nanoseconds_between_orders);
     void start_receiver();
     void stop_receiver();
@@ -392,7 +411,10 @@ class LoadSession {
     std::atomic<int64_t> possible_repeats_{0};
     std::vector<int64_t> latencies_;
 
+    // Held while a message is encoded into send_buffer_ and written, so that a heartbeat cannot land in the middle of an order.
+    std::mutex send_mutex_;
     std::vector<uint8_t> send_buffer_;
+    int heartbeat_interval_seconds_{30};
 
     OrderShape shape_{};
     // Group instances are held here rather than built per order: their contents do not
@@ -404,6 +426,7 @@ class LoadSession {
 };
 
 template <typename MessageType> bool LoadSession::send_pdu(int16_t pdu_id, const MessageType& message) {
+    const std::lock_guard<std::mutex> guard(send_mutex_);
     size_t bytes_written = 0;
     size_t bytes_needed = 0;
     // The measuring pass reports a zero-size buffer as too small but still sets
@@ -460,6 +483,7 @@ bool LoadSession::connect_and_logon(const std::string& host, uint16_t port) {
     logon.comp_id = comp_id_;
     logon.password = password_;
     logon.target_comp_id = target_comp_id_;
+    logon.heartbeat_interval_seconds = heartbeat_interval_seconds_;
     last_report_.put_in(logon);
     if (!send_pdu(pubsub_itc_fw_app::Logon::message_pdu_id, logon)) {
         fmt::print("{}: failed to send Logon\n", comp_id_);
@@ -496,9 +520,8 @@ bool LoadSession::connect_and_logon(const std::string& host, uint16_t port) {
     }
 
     // Blocking reads from here on: the receiver thread should wait for reports rather
-    // than spin, and it is stopped by closing the socket.
-    timeval no_timeout{};
-    ::setsockopt(socket_fd_, SOL_SOCKET, SO_RCVTIMEO, &no_timeout, sizeof(no_timeout));
+    // than spin, and it is stopped by closing the socket, or by the gateway sending nothing at all, not even a Heartbeat.
+    limit_wait_for_gateway(socket_fd_, seconds_before_silent(heartbeat_interval_seconds_));
     return true;
 }
 
@@ -645,7 +668,11 @@ void LoadSession::receive_loop() {
     while (running_.load(std::memory_order_relaxed)) {
         pubsub_itc_fw::PduHeader header{};
         if (!read_fully(socket_fd_, reinterpret_cast<uint8_t*>(&header), sizeof(header))) {
-            return; // socket closed, by the peer or by stop_receiver
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                fmt::print("{}: nothing arrived from the gateway for {} seconds, so it is taken to have gone\n", comp_id_,
+                           seconds_before_silent(heartbeat_interval_seconds_));
+            }
+            return; // or the socket was closed, by the peer or by stop_receiver
         }
         if (ntohl(header.canary) != pubsub_itc_fw::pdu_canary_value) {
             fmt::print("{}: PDU canary mismatch -- stream out of sync\n", comp_id_);
@@ -737,7 +764,7 @@ int main(int argc, char** argv) {
     for (int index = 0; index < options.session_count; ++index) {
         const std::string comp_id = options.session_count == 1 ? options.comp_id_prefix : options.comp_id_prefix + "-" + std::to_string(index + 1);
         sessions.push_back(std::make_unique<LoadSession>(comp_id, options.password, options.target_comp_id, options.symbol, options.first_cl_ord_id,
-                                                         options.cancel_ratio, options.last_report_directory));
+                                                         options.cancel_ratio, options.last_report_directory, options.heartbeat_interval_seconds));
         OrderShape shape;
         shape.underlyings = options.underlyings;
         shape.parties = options.parties;
@@ -758,6 +785,12 @@ int main(int argc, char** argv) {
     for (const auto& session : sessions) {
         session->start_receiver();
     }
+
+    const HeartbeatSender heartbeats(options.heartbeat_interval_seconds, [&sessions](const pubsub_itc_fw_app::Heartbeat& heartbeat) {
+        for (const auto& session : sessions) {
+            session->send_heartbeat(heartbeat);
+        }
+    });
 
     // Per-session pacing interval. Sessions send independently, so the venue-wide offered
     // rate is this multiplied by the session count.

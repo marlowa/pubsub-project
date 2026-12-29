@@ -30,18 +30,19 @@ Every message is a 24-byte `PduHeader` followed by a DSL-encoded payload -- the 
 the components use between themselves, so the listener is a `FrameworkPdu` one and the
 framework does the framing. There is no byte-stream parsing anywhere in this application.
 
-Seven message types are specific to this gateway, defined in `applications/binary_session.dsl`
+Eight message types are specific to this gateway, defined in `applications/binary_session.dsl`
 (ids 700-709):
 
 | PDU | Direction | Purpose |
 |-----|-----------|---------|
-| `Logon` | client → gateway | `comp_id`, `password`, `target_comp_id`, and the last report the member has received: `last_report_received`, the highest non-zero `seq_no` in the PDU header of any `ExecutionReport` or `OrderCancelReject` sent to it, and `last_report_trading_day`, the trading day it received it on, as `YYYYMMDD`. Both are zero if it has received none |
+| `Logon` | client → gateway | `comp_id`, `password`, `target_comp_id`, and the last report the member has received: `last_report_received`, the highest non-zero `seq_no` in the PDU header of any `ExecutionReport` or `OrderCancelReject` sent to it, and `last_report_trading_day`, the trading day it received it on, as `YYYYMMDD`. Both are zero if it has received none. Last, `heartbeat_interval_seconds`, how many seconds either side may send nothing before it must send a `Heartbeat`, at least 1 |
 | `LogonAck` | gateway → client | `LogonOutcome`, plus optional text for logs |
 | `RequestRefused` | gateway → client | The gateway's answer to a request to cancel it refuses itself: the request's `cl_ord_id`, the refused message's PDU id, a `RefusalReason`, the reason in text, and the field at fault where there is one |
 | `TradingSessionStatus` | gateway → client | What the venue is doing: the state as FIX gives it in TradSesStatus (340), whether the trading day has started, the trading day, the phase, whether trading is halted, whether it was sent unasked, the same in words, and the request it answers if any. The counterpart of FIX 35=h |
 | `TradingSessionStatusRequest` | client → gateway | A member asks what the venue is doing, naming its request with `request_id`. The counterpart of FIX 35=g |
-| `Logout` | gateway → client | The gateway ends the member's session, saying why in `text`. It is sent to every logged-on member at the end of the trading day, before the gateway shuts down. The counterpart of a FIX Logout (35=5) sent by the venue |
+| `Logout` | gateway → client | The gateway ends the member's session, saying why in `text`. It is sent to every logged-on member at the end of the trading day, before the gateway shuts down, and to a member from which nothing has arrived for too long. The counterpart of a FIX Logout (35=5) sent by the venue |
 | `PossibleRepeat` | gateway → client | A report the member may have been sent before. `report` holds the `ExecutionReport` or `OrderCancelReject`, encoded as it is when it is sent on its own, and `report_pdu_id` says which of the two it is. The `seq_no` in the PDU header is the report's, and counts towards `last_report_received`. The counterpart of FIX PossResend (97) |
+| `Heartbeat` | both ways | Shows the other side that the sender is still there. `heartbeat_number` counts the sender's heartbeats on this connection. It is not answered. The counterpart of FIX 35=0 |
 
 Everything else is the DD-derived order messages from `fix_orders.dsl` (ids 1000+):
 `NewOrderSingle` (1000) and `OrderCancelRequest` (1001) inbound, `ExecutionReport` (1002) and
@@ -81,9 +82,32 @@ somewhere it did not intend should be told, not quietly traded.
 
 ### What the protocol deliberately omits
 
-- **No heartbeats or sequence numbers.** The framework's PDU transport already detects a dead
-  connection and delivers messages framed and in order. FIX needs both because it runs over a
-  bare byte stream it must itself keep alive and ordered.
+- **No sequence number on every message, and no resend requests.** The framework's PDU transport delivers messages
+  framed and in order. FIX numbers every message, the session's own included, because it runs over a bare byte stream it
+  must itself keep ordered.
+
+### Heartbeats {#binary_heartbeats}
+
+When a program dies, its machine closes its connections and the other side knows at once. When a machine or a network is lost
+nothing closes them, and only silence shows it. So each side sends something at least once in each heartbeat interval, which
+the member chooses in its `Logon` (R-0250):
+
+- **The gateway** sends a `Heartbeat` when it has sent the member no report for the interval.
+- **A member** may do the same, or send a `Heartbeat` once in every interval whatever else it sends, which is simpler and is what
+  the test clients do.
+- **Neither side answers a `Heartbeat`.** Any message at all shows that its sender is there.
+- **When nothing has arrived from a member for more than twice the interval**, the gateway sends it a `Logout` that says so and
+  closes the connection. The member's orders are then treated as they are whenever its connection ends: cancelled after its
+  grace period if it asked for that.
+- **When nothing has arrived from the gateway for that long**, the member should close the connection and log on to another
+  instance, as [What a member does when its gateway instance is down](../availability/gateway_ha.md#member_changes_instance) says.
+
+A `Logon` that asks for an interval of 0 or less is refused with `HeartbeatIntervalNotAccepted`. While the gateway has stopped
+reading from its members (`[unanswered_commands] limit`), it does not count their silence, because what they have sent is
+waiting to be read. `MemberLiveness` holds the counting for one member.
+
+A connection on which nothing arrives for 600 seconds is closed whatever interval was asked for, so an interval of 600 seconds or more
+does not keep a quiet member's session open.
 
 ## Order and ER flow
 

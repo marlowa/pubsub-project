@@ -133,6 +133,13 @@ class FixSessionLayer {
     /// Removes the deadlines the session is waiting for, for a connection that has gone.
     void remove_deadlines();
 
+    /// For a program that stops reading from the far side for a while: called before on_deadline while it does, so that the
+    /// far side's silence, which then says nothing about it, is not held against it.
+    void do_not_count_silence() {
+        seconds_since_received_ = 0;
+        test_request_outstanding_ = false;
+    }
+
     [[nodiscard]] const pubsub_itc_fw::ConnectionID& connection_id() const {
         return connection_id_;
     }

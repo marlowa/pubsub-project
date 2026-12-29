@@ -98,6 +98,7 @@ add_executable(binary_order_gateway_tests
         tests/BinaryProtocolTest.cpp
         tests/BinaryRejectionsTest.cpp
         tests/LastReportNamedTest.cpp
+        tests/MemberLivenessTest.cpp
         tests/PossibleRepeatTest.cpp
         tests/BinaryOrderGatewayConfigurationLoaderTest.cpp
         BinaryOrderGatewayConfigurationLoader.cpp

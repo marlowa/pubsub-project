@@ -26,7 +26,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 - **A trading day under load.** `perf_run.py --profile profiles/trading_day.toml` runs a shaped day
   of several million orders with cancels.
-- **Failover and restart of each pair.** `ha_test.py` has 181 scenarios: killing each component,
+- **Failover and restart of each pair.** `ha_test.py` has 182 scenarios: killing each component,
   restarting each in each role, stopping a whole machine, a member's open orders surviving a restart
   of the matching engine and a change of engine leader, a command that crashes both engines being
   voided, orders held while no engine leads, reports held for a gateway surviving the death of
@@ -48,7 +48,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 46 open entries, 5 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 43 open entries, 4 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 

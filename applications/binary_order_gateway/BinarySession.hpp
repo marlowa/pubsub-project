@@ -11,6 +11,7 @@
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/DeadlineID.hpp>
 
+#include "MemberLiveness.hpp"
 #include "MemberReportSource.hpp"
 #include "ReportsNotYetTaken.hpp"
 #include "SessionThrottles.hpp"
@@ -23,10 +24,11 @@ namespace binary_order_gateway {
  * @brief One logged-on binary client connection.
  *
  * Far smaller than its FIX counterpart, and deliberately so. A FIX session has to
- * track sequence numbers, heartbeat state and a logon deadline because it runs over
- * a bare byte stream that it must itself keep ordered and alive. Here the framework's
- * PDU transport already frames, orders and reaps connections, so all that is left
- * for a session to remember is who it belongs to.
+ * track sequence numbers and resends because it runs over a bare byte stream that it
+ * must itself keep ordered. Here the framework's PDU transport already frames and
+ * orders what is sent on a connection. What it cannot do is notice a member whose
+ * machine or network has been lost, which closes nothing, so a session does keep track
+ * of heartbeats.
  */
 struct BinarySession {
     /** @brief The client's connection, and the key the sequencer routes ERs back by. */
@@ -113,6 +115,18 @@ struct BinarySession {
     /** @brief Passes if the authentication service does not answer, so a logon cannot hang: a deadline in the gateway's
      *         table of session deadlines. */
     pubsub_itc_fw::DeadlineID scram_auth_deadline{};
+
+    /// How many seconds either side may send nothing before it must send a Heartbeat, as the member asked in its Logon.
+    int32_t heartbeat_interval_seconds{0};
+
+    /// When to send the member a Heartbeat, and when it has been silent for too long. In use once the member is logged on.
+    MemberLiveness liveness;
+
+    /// Passes once a second while the member is logged on: a deadline in the same table.
+    pubsub_itc_fw::DeadlineID liveness_deadline{};
+
+    /// How many Heartbeats this member has been sent.
+    int64_t heartbeats_sent{0};
 };
 
 } // namespaces

@@ -464,6 +464,10 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     // Handles a session deadline that has passed: a logon the authentication service did not answer in time.
     void on_session_deadline(pubsub_itc_fw::DeadlineID deadline, int64_t connection);
 
+    // Once a second for each logged-on member: sends it a Heartbeat if it has been sent nothing for its heartbeat interval, and ends its
+    // session if nothing has arrived from it for more than twice that (MemberLiveness).
+    void check_member_is_there(BinarySession& session);
+
     void expire_grace_sessions();
     void arm_grace_timer();
     // Discards any grace-period entry belonging to this comp id, and returns whether there was one.

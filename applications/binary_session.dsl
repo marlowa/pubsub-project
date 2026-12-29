@@ -20,7 +20,8 @@
 #  Logout, the counterpart of a FIX Logout (35=5) sent by the venue, which
 #  tells a member why its session is ending. And it adds PossibleRepeat, the
 #  counterpart of FIX PossResend (97), which carries a report the member may
-#  have been sent before.
+#  have been sent before. And it adds Heartbeat, the counterpart of a FIX Heartbeat
+#  (35=0), by which each side shows the other that it is still there.
 #
 #  Sequence:
 #
@@ -36,9 +37,11 @@
 #
 #  Deliberately absent, and why:
 #
-#    - No heartbeats or sequence numbers. The framework's PDU transport already
-#      detects a dead connection, and every PDU is framed and ordered by it.
-#      FIX needs those because it must work over a bare byte stream.
+#    - No numbering of every message, and so no resends by number. The
+#      framework's PDU transport frames and orders what is sent on a
+#      connection, and a member that has lost one names the last report it
+#      received when it logs on again. FIX numbers every message, the
+#      session's own included, because it must work over a bare byte stream.
 #
 #  Authentication is SCRAM-SHA-256, the same exchange the FIX gateway runs against
 #  the authentication service. The password in Logon never leaves the gateway
@@ -49,7 +52,7 @@
 #  ID range:
 #    700-709 reserved for the binary session protocol (700 Logon, 701 LogonAck,
 #    702 RequestRefused, 703 TradingSessionStatus, 704 TradingSessionStatusRequest,
-#    705 Logout, 706 PossibleRepeat). 100-401 the messages between
+#    705 Logout, 706 PossibleRepeat, 707 Heartbeat). 100-401 the messages between
 #    components (venue_messages.dsl, lease_messages.dsl), 500-519 authentication
 #    service and its admin channel, 600-619 matching engine replication, 1000+
 #    the DD-derived order messages.
@@ -89,6 +92,8 @@ enum LogonOutcome : i32 {
     # database, do not include "order". A drop copy session's comp id is one. Its own outcome rather than
     # AuthenticationFailed, which would send a member off changing a password that was never the problem.
     NotPermittedToUseThisKindOfGateway = 9
+    # The Logon asked for a heartbeat interval of 0 or less, which would leave neither side able to tell that the other has gone.
+    HeartbeatIntervalNotAccepted = 10
 }
 
 # ---------------------------------------------------------------------------
@@ -113,6 +118,8 @@ message Logon (id=700, version=1)
     # report for its session since the start of the day.
     i64    last_report_received
     i32    last_report_trading_day   # YYYYMMDD
+    # How many seconds either side may send nothing before it must send a Heartbeat, as HeartBtInt is in FIX. At least 1.
+    i32    heartbeat_interval_seconds
 end
 
 # ---------------------------------------------------------------------------
@@ -254,4 +261,27 @@ end
 message PossibleRepeat (id=706, version=1)
     i32   report_pdu_id              # the message type of the report inside: ExecutionReport (1002) or OrderCancelReject (1003)
     bytes report                     # the report, encoded as it is when it is sent on its own
+end
+
+# ---------------------------------------------------------------------------
+# Heartbeat (id=707)
+#
+# Shows the other side that the sender is still there: the counterpart of a FIX
+# Heartbeat (35=0). When a machine or a network is lost nothing closes the
+# connections to it, and only silence shows it, so each side must send
+# something at least once in each heartbeat interval, which the member chose in
+# its Logon. The gateway sends a Heartbeat when it has sent the member no
+# report for the interval. A member may do the same, or send one every
+# interval whatever else it sends, which is simpler.
+#
+# Neither side answers a Heartbeat. A side from which nothing at all has
+# arrived for more than twice the interval is taken to have gone. The gateway
+# then sends the member a Logout that says so and closes the connection, and
+# the member's orders are treated as they are whenever its connection ends. A
+# member that hears nothing from the gateway for that long should close its
+# connection and log on to another instance.
+# ---------------------------------------------------------------------------
+
+message Heartbeat (id=707, version=1)
+    i64 heartbeat_number             # how many Heartbeats the sender has sent on this connection, this one included; for logs
 end

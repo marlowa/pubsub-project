@@ -18,10 +18,14 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -30,8 +34,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Much smaller than its FIX counterpart, because there is no session layer to run. The
  * gateway speaks framed PDUs, so the framework already delivers whole messages in order and
- * notices a dead connection; there are no sequence numbers to track, no heartbeats to answer
- * and no resend logic. What is left is a socket, a Logon, and a thread reading reports.
+ * notices a connection that closes; there are no sequence numbers to track and no resend logic.
+ * What is left is a socket, a Logon, a thread reading reports, and one sending heartbeats, so that
+ * each side notices when the other's machine or network has been lost, which closes nothing.
  *
  * The wire types come from the same DSL the C++ side is generated from, so this client
  * cannot drift from the gateway it talks to.
@@ -41,6 +46,10 @@ public final class BinaryEngine {
     private static final Logger log = LoggerFactory.getLogger(BinaryEngine.class);
     private static final int CONNECT_TIMEOUT_MILLIS = 5000;
     private static final int LOGON_TIMEOUT_MILLIS = 10000;
+    // The interval asked for in the Logon. This client sends a Heartbeat once in each, and takes the gateway to have gone when nothing
+    // at all has arrived from it for more than twice as long.
+    private static final int HEARTBEAT_INTERVAL_SECONDS = 30;
+    private static final int GATEWAY_SILENT_MILLIS = (2 * HEARTBEAT_INTERVAL_SECONDS + 1) * 1000;
     // Where the PDU header holds the report's sequence number, after the size, the PDU id, the version and a filler byte.
     private static final int SEQUENCE_NUMBER_OFFSET = 8;
 
@@ -57,6 +66,7 @@ public final class BinaryEngine {
     private volatile DataInputStream input;
     private volatile OutputStream output;
     private volatile Thread receiver;
+    private volatile ScheduledExecutorService heartbeats;
 
     private volatile boolean loggedOn;
     private volatile String compId = "";
@@ -113,6 +123,7 @@ public final class BinaryEngine {
             LastReport lastReport = lastReports.computeIfAbsent(logonMessage.comp_id, name -> new LastReport());
             logonMessage.last_report_received = lastReport.sequenceNumber();
             logonMessage.last_report_trading_day = lastReport.tradingDay();
+            logonMessage.heartbeat_interval_seconds = HEARTBEAT_INTERVAL_SECONDS;
             sendPdu(BinarySession.Logon.PDU_ID, BinarySession.Logon.encodedSize(logonMessage),
                     buffer -> BinarySession.Logon.encode(logonMessage, buffer));
 
@@ -129,9 +140,9 @@ public final class BinaryEngine {
                                       + (ack.has_text ? " (" + ack.text + ")" : ""));
             }
 
-            // Blocking reads from here: the receiver waits for reports rather than spinning,
-            // and is stopped by closing the socket.
-            newSocket.setSoTimeout(0);
+            // Blocking reads from here: the receiver waits for reports rather than spinning, and is
+            // stopped by closing the socket, or by the gateway sending nothing, not even a Heartbeat.
+            newSocket.setSoTimeout(GATEWAY_SILENT_MILLIS);
             this.compId = compIdToUse.trim();
             this.loggedOn = true;
             this.logonTime = Instant.now();
@@ -141,6 +152,7 @@ public final class BinaryEngine {
             this.receiver = new Thread(this::receiveLoop, "binary-gateway-receiver");
             this.receiver.setDaemon(true);
             this.receiver.start();
+            startHeartbeats();
 
             // Asked at once, so that the blotter shows what the venue is doing without waiting for it to change.
             BinarySession.TradingSessionStatusRequest request = new BinarySession.TradingSessionStatusRequest();
@@ -153,6 +165,27 @@ public final class BinaryEngine {
         } catch (IOException e) {
             return closeWithError("connect failed: " + e.getMessage());
         }
+    }
+
+    private void startHeartbeats() {
+        ScheduledExecutorService sender = Executors.newSingleThreadScheduledExecutor(task -> {
+            Thread thread = new Thread(task, "binary-gateway-heartbeats");
+            thread.setDaemon(true);
+            return thread;
+        });
+        AtomicLong sent = new AtomicLong();
+        sender.scheduleAtFixedRate(() -> {
+            BinarySession.Heartbeat heartbeat = new BinarySession.Heartbeat();
+            heartbeat.heartbeat_number = sent.incrementAndGet();
+            try {
+                sendPdu(BinarySession.Heartbeat.PDU_ID, BinarySession.Heartbeat.encodedSize(heartbeat),
+                        buffer -> BinarySession.Heartbeat.encode(heartbeat, buffer));
+            } catch (IOException e) {
+                // The receiver finds out that the connection has gone, and says so.
+                sender.shutdown();
+            }
+        }, HEARTBEAT_INTERVAL_SECONDS, HEARTBEAT_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        this.heartbeats = sender;
     }
 
     /** Closes the session. The binary protocol has no Logout message: the socket is the session. */
@@ -298,6 +331,10 @@ public final class BinaryEngine {
                     log.info("The binary gateway says the trading session is {}: {}", tradingSession, status.text);
                     continue;
                 }
+                if (frame.pduId == BinarySession.Heartbeat.PDU_ID) {
+                    // That it arrived is all it says.
+                    continue;
+                }
                 if (frame.pduId == BinarySession.RequestRefused.PDU_ID) {
                     BinarySession.RequestRefused refused = BinarySession.RequestRefused.decode(ByteBuffer.wrap(frame.payload));
                     if (refused == null) {
@@ -320,6 +357,11 @@ public final class BinaryEngine {
                 blotterStore.add(BinaryBlotterRows.fromReport(blotterStore.nextRowId(), report));
                 lastReport.received(frame.sequenceNumber);
             }
+        } catch (SocketTimeoutException e) {
+            lastError = "nothing arrived from the gateway for " + GATEWAY_SILENT_MILLIS / 1000 + " seconds, so it is taken to have gone";
+            log.warn("Binary gateway: {}", lastError);
+            loggedOn = false;
+            closeSocket();
         } catch (IOException e) {
             if (loggedOn) {
                 // Only a surprise if we did not close the socket ourselves.
@@ -339,6 +381,11 @@ public final class BinaryEngine {
     }
 
     private void closeSocket() {
+        ScheduledExecutorService sender = heartbeats;
+        if (sender != null) {
+            sender.shutdown();
+        }
+        heartbeats = null;
         Socket current = socket;
         if (current != null) {
             try {

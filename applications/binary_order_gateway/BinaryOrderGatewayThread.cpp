@@ -57,6 +57,7 @@
 #include "FixOrderLimits.hpp"
 #include "GatewayMetrics.hpp"
 #include "LastReportNamed.hpp"
+#include "MemberLiveness.hpp"
 #include "OrderPathMetrics.hpp"
 #include "ReportsNotYetTaken.hpp"
 #include "SessionThrottles.hpp"
@@ -102,6 +103,9 @@ constexpr size_t scram_client_nonce_size = 16;
 
 // Orders between GW-PROGRESS lines; matches the FIX order gateway so the two are comparable.
 constexpr int64_t order_progress_interval = 1000;
+
+// How often each logged-on member is checked for silence, on its side and on the gateway's (MemberLiveness).
+constexpr std::chrono::milliseconds liveness_check_interval{1000};
 
 } // namespaces
 
@@ -202,7 +206,46 @@ void BinaryOrderGatewayThread::on_session_deadline(pubsub_itc_fw::DeadlineID dea
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "BinaryOrderGatewayThread: connection {} authentication timed out -- refusing logon",
                    session->connection_id.get_value());
         refuse_logon(*session, pubsub_itc_fw_app::LogonOutcome::AuthenticationTimeout, "authentication service did not respond");
+        return;
     }
+    if (session != nullptr && session->logged_on && deadline == session->liveness_deadline) {
+        check_member_is_there(*session);
+    }
+}
+
+void BinaryOrderGatewayThread::check_member_is_there(BinarySession& session) {
+    session.liveness_deadline = pubsub_itc_fw::DeadlineID{};
+    if (members_paused_) {
+        // The gateway is not reading from its members, so what this one has sent is waiting to be read.
+        session.liveness.received();
+    }
+    switch (session.liveness.on_second()) {
+        case MemberLiveness::Action::None:
+            break;
+        case MemberLiveness::Action::SendHeartbeat: {
+            pubsub_itc_fw_app::Heartbeat heartbeat{};
+            heartbeat.heartbeat_number = ++session.heartbeats_sent;
+            send_pdu(session.connection_id, pubsub_itc_fw_app::Heartbeat::message_pdu_id, 0, heartbeat);
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "BinaryOrderGatewayThread: connection {} comp_id='{}' sent Heartbeat {}",
+                       session.connection_id.get_value(), session.comp_id, session.heartbeats_sent);
+            break;
+        }
+        case MemberLiveness::Action::EndSession: {
+            const std::string text = fmt::format("Nothing received for {} seconds, with a heartbeat interval of {}", session.liveness.seconds_since_received(),
+                                                 session.heartbeat_interval_seconds);
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} comp_id='{}' ending the session: {}",
+                       session.connection_id.get_value(), session.comp_id, text);
+            // It reaches a member whose program is only slow. One whose machine is gone never sees it.
+            pubsub_itc_fw_app::Logout logout{};
+            logout.text = text;
+            send_pdu(session.connection_id, pubsub_itc_fw_app::Logout::message_pdu_id, 0, logout);
+            pubsub_itc_fw::ReactorControlCommand command(pubsub_itc_fw::ReactorControlCommand::CommandTag::Disconnect);
+            command.connection_id_ = session.connection_id;
+            get_reactor().enqueue_control_command(command);
+            return;
+        }
+    }
+    session.liveness_deadline = session_deadlines_.add(liveness_check_interval, session.connection_id.get_value());
 }
 
 void BinaryOrderGatewayThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
@@ -335,6 +378,7 @@ void BinaryOrderGatewayThread::on_connection_lost(const pubsub_itc_fw::Connectio
         // them, so cancel them on its behalf before the session is destroyed.
         note_session_ended(it->second);
         session_deadlines_.remove(it->second.scram_auth_deadline);
+        session_deadlines_.remove(it->second.liveness_deadline);
 #ifdef PUBSUB_ITC_FW_THREAD_CHECKS
         sessions_owner_.check();
 #endif
@@ -419,6 +463,7 @@ void BinaryOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::Eve
     }
 
     const int16_t pdu_id = message.pdu_id();
+    session->liveness.received();
 
     if (pdu_id == pubsub_itc_fw_app::Logon::message_pdu_id) {
         handle_logon(*session, message);
@@ -441,6 +486,11 @@ void BinaryOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::Eve
     }
     if (pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::OrderCancelRequest)) {
         handle_order_cancel_request(*session, message);
+        return;
+    }
+    if (pdu_id == pubsub_itc_fw_app::Heartbeat::message_pdu_id) {
+        // That it arrived is all it says.
+        release_pdu_payload(message);
         return;
     }
     if (pdu_id == pubsub_itc_fw_app::TradingSessionStatusRequest::message_pdu_id) {
@@ -522,6 +572,15 @@ void BinaryOrderGatewayThread::act_on_logon(BinarySession& session, const pubsub
         return;
     }
 
+    // Without heartbeats nothing would show either side that the other's machine or network had been lost.
+    if (view.heartbeat_interval_seconds <= 0) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
+                   "BinaryOrderGatewayThread: connection {} Logon for comp id '{}' refused -- it asks for a heartbeat interval of {} seconds",
+                   session.connection_id.get_value(), view.comp_id, view.heartbeat_interval_seconds);
+        refuse_logon(session, pubsub_itc_fw_app::LogonOutcome::HeartbeatIntervalNotAccepted, "heartbeat_interval_seconds must be at least 1");
+        return;
+    }
+
     // At most members_most_connected members, so that what the members can have waiting in this gateway stays within what
     // its queues are sized for (docs/availability/bounding_what_a_gateway_has_read.md).
     if (members_admitted() >= config_.members_most_connected) {
@@ -536,6 +595,7 @@ void BinaryOrderGatewayThread::act_on_logon(BinarySession& session, const pubsub
     session.comp_id.assign(view.comp_id.data(), view.comp_id.size());
     session.target_comp_id.assign(view.target_comp_id.data(), view.target_comp_id.size());
     session.client_password.assign(view.password.data(), view.password.size());
+    session.heartbeat_interval_seconds = view.heartbeat_interval_seconds;
     session.last_report_delivered = report_to_carry_on_after(view.last_report_received, view.last_report_trading_day, config_.trading_day);
     PUBSUB_LOG(
         get_logger(), pubsub_itc_fw::FwLogLevel::Info,
@@ -824,6 +884,8 @@ void BinaryOrderGatewayThread::handle_authentication_result(const pubsub_itc_fw:
                session.comp_id, throttle_limits.max_place_per_second, throttle_limits.max_amend_per_second, throttle_limits.max_cancel_per_second);
 
     session.logged_on = true;
+    session.liveness.logged_on(session.heartbeat_interval_seconds);
+    session.liveness_deadline = session_deadlines_.add(liveness_check_interval, session.connection_id.get_value());
     progress_metrics_.count_session_established();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "BinaryOrderGatewayThread: connection {} authenticated and logged on as '{}'",
                session.connection_id.get_value(), session.comp_id);
@@ -1875,6 +1937,8 @@ fix_common::ReportsNotYetTaken::Limits BinaryOrderGatewayThread::reports_waiting
 }
 
 void BinaryOrderGatewayThread::count_report_sent(BinarySession& session, size_t size) {
+    // Only reports are counted here. After any other message a Heartbeat may come sooner than it need, which does no harm.
+    session.liveness.sent();
     switch (session.reports_not_yet_taken.sent(size, reports_waiting_limits())) {
         case fix_common::ReportsNotYetTaken::Next::Nothing:
             return;
