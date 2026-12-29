@@ -689,7 +689,7 @@ def expect_role(component: str) -> Expect:
 
 def expect_started(component: str) -> Expect:
     """component has started: a thread of it introduced itself on the test event connection."""
-    return Expect(f"{component} started", (Condition(component, lambda m: introduced(m, resolved(component))),))
+    return Expect(f"{component} started", (Condition(component, lambda _: introduced(resolved(component))),))
 
 
 def expect_engine_reachable(engine: str, service: str | None = None) -> Expect:
@@ -703,7 +703,7 @@ def expect_engine_reachable(engine: str, service: str | None = None) -> Expect:
     the one for whichever engine engine stands for when the check runs.
     """
     return Expect(f"{engine} started and a sequencer connected to it",
-                  (Condition(engine, lambda m: introduced(m, resolved(engine))),
+                  (Condition(engine, lambda _: introduced(resolved(engine))),
                    Condition(None, lambda m: connection_made(m, None, service if service is not None else engine_service(resolved(engine))))))
 
 

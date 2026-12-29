@@ -989,6 +989,9 @@ INPUT                  = mainpage.dox \
                          CHANGELOG.md \
                          CLAUDE.md \
                          docs \
+                         libraries/tell_the_test/README.md \
+                         libraries/tell_the_test/include \
+                         libraries/tell_the_test/src \
                          libraries/pubsub_itc_fw/include \
                          libraries/pubsub_itc_fw/src \
                          libraries/pubsub_itc_fw/tests_common/include/pubsub_itc_fw/tests_common/LatencyRecorder.hpp

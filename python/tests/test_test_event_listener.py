@@ -21,15 +21,19 @@ import test_event_listener
 from dsl.generator_python import PythonGenerator
 from dsl.loader import load
 from dsl.validator import Validator
-from dsl import pdu_framing
+import pdu_framing
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 _PYTHON_DIR = _PROJECT_ROOT / "build" / "test_event_listener_tests"
 
+# The numbers of the library's question and answer (libraries/tell_the_test/include/tell_the_test/Messages.hpp).
+_CHECKPOINT_REQUEST = 141
+_CHECKPOINT_REACHED = 142
+
 
 @pytest.fixture(scope="module", autouse=True)
 def generated_modules():
-    """test_events.py and matching_engine_test_events.py, generated from their DSL files, beside a copy of pdu_framing.py."""
+    """test_events.py and matching_engine_test_events.py, generated from their DSL files."""
     _PYTHON_DIR.mkdir(parents=True, exist_ok=True)
     for dsl in (_PROJECT_ROOT / "libraries" / "pubsub_itc_fw" / "include" / "pubsub_itc_fw" / "test_events.dsl",
                 _PROJECT_ROOT / "applications" / "matching_engine" / "matching_engine_test_events.dsl",
@@ -40,7 +44,6 @@ def generated_modules():
         tree = load(dsl)
         Validator(tree).validate()
         (_PYTHON_DIR / f"{dsl.stem}.py").write_text(PythonGenerator(source_name=dsl.name).emit(tree))
-    (_PYTHON_DIR / "pdu_framing.py").write_text(Path(pdu_framing.__file__).read_text(encoding="utf-8"))
 
 
 @pytest.fixture(name="listener")
@@ -54,9 +57,8 @@ def listener_fixture():
 def _component(listener, name="sequencer_primary", process_id=None):
     """A connected socket that has introduced itself as name's SequencerThread, running as process_id (this process if None)."""
     sock = socket.create_connection((listener.host, listener.port))
-    events = listener.messages
-    hello = events.TestEventsHello(component=name, instance=1, thread="SequencerThread", process_id=os.getpid() if process_id is None else process_id)
-    sock.sendall(pdu_framing.encode_pdu(events.TestEventsHello.MESSAGE_ID, 1, hello.encode()))
+    hello = test_event_listener.Hello(component=name, instance=1, thread="SequencerThread", process_id=os.getpid() if process_id is None else process_id)
+    sock.sendall(pdu_framing.encode_pdu(test_event_listener.Hello.MESSAGE_ID, 1, hello.encode()))
     return sock
 
 
@@ -107,7 +109,7 @@ def test_an_introduction_is_kept_as_an_event_and_marks_where_the_present_process
     first = _component(listener)
     first.sendall(_role_changed(listener, listener.messages.LeadershipRole.Leader, 1))
     assert listener.wait_for(test_event_listener.leads(listener.messages, "sequencer_primary"), timeout=5.0) is not None
-    assert listener.find(test_event_listener.introduced(listener.messages, "sequencer_primary")) is not None
+    assert listener.find(test_event_listener.introduced("sequencer_primary")) is not None
     second = _component(listener)  # the component, started again
     second.sendall(_role_changed(listener, listener.messages.LeadershipRole.Follower, 2))
     assert listener.wait_for(test_event_listener.follows(listener.messages, "sequencer_primary"), timeout=5.0) is not None
@@ -260,7 +262,7 @@ def test_a_process_that_has_ended_but_not_been_waited_for_is_not_running():
         assert test_event_listener.process_is_running(os.getpid())
 
 
-def _answer_checkpoints(sock, events, stop):
+def _answer_checkpoints(sock, stop):
     """Plays a component's thread: answers each checkpoint request with its number."""
     reader = pdu_framing.PduReader()
     sock.settimeout(0.1)
@@ -272,10 +274,8 @@ def _answer_checkpoints(sock, events, stop):
         if not data:
             return
         for header, body in reader.feed(data):
-            if header.pdu_id == events.TestCheckpointRequest.MESSAGE_ID:
-                request, _ = events.TestCheckpointRequest.decode(body)
-                reached = events.TestCheckpointReached(number=request.number)
-                sock.sendall(pdu_framing.encode_pdu(events.TestCheckpointReached.MESSAGE_ID, 1, reached.encode()))
+            if header.pdu_id == _CHECKPOINT_REQUEST:  # the answer holds what the question held: its number
+                sock.sendall(pdu_framing.encode_pdu(_CHECKPOINT_REACHED, 1, body))
 
 
 def test_a_checkpoint_is_reached_once_the_component_answers(listener):
@@ -283,7 +283,7 @@ def test_a_checkpoint_is_reached_once_the_component_answers(listener):
     sock = _component(listener)
     listener.mark()
     stop = threading.Event()
-    answering = threading.Thread(target=_answer_checkpoints, args=(sock, listener.messages, stop))
+    answering = threading.Thread(target=_answer_checkpoints, args=(sock, stop))
     answering.start()
     try:
         assert listener.checkpoint("sequencer_primary", timeout=5.0)

@@ -1,20 +1,19 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""The framework's PDU framing, in plain Python: the 24-byte header in front of every DSL message on a connection.
+"""The 24-byte header in front of every message on a connection, in plain Python.
 
-The header's layout is fixed by libraries/pubsub_itc_fw/include/pubsub_itc_fw/PduHeader.hpp, not by the DSL, and
-is in network byte order (big-endian), while the DSL message after it is little-endian. In order:
+The header is in network byte order (big-endian), while the message after it is little-endian. In order:
 
     byte_count   4 bytes, unsigned   the length of the message after the header
-    pdu_id       2 bytes, signed     the DSL message id
+    pdu_id       2 bytes, signed     what kind of message it is
     version      1 byte,  signed     the message version
     filler_a     1 byte              zero
-    seq_no       8 bytes, signed     the sequencer's sequence number, or 0
+    seq_no       8 bytes, signed     a sequence number, or 0
     canary       4 bytes, unsigned   always 0xC0FFEE00
     filler_b     4 bytes             zero
 
-The C++ parser checks only the canary, and closes the connection when it is wrong; PduReader does the same check
-and raises FramingError. It runs on Python 3.12 and later, using only the standard library.
+The C++ side checks the canary, and closes the connection when it is wrong; PduReader does the same check and raises
+FramingError. It runs on Python 3.12 and later, using only the standard library.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ HEADER = struct.Struct(HEADER_FORMAT)
 HEADER_SIZE = struct.calcsize(HEADER_FORMAT)
 CANARY = 0xC0FFEE00
 
-assert HEADER_SIZE == 24, "the PDU header is 24 bytes, as PduHeader.hpp asserts"
+assert HEADER_SIZE == 24, "the PDU header is 24 bytes, as the C++ side has it"
 
 
 class FramingError(ValueError):
@@ -47,7 +46,7 @@ class PduHeader:
 
 
 def encode_header(header: PduHeader) -> bytes:
-    """The 24 bytes of a header, as the C++ framework writes them."""
+    """The 24 bytes of a header, as the C++ side writes them."""
     return HEADER.pack(header.byte_count, header.pdu_id, header.version, 0, header.seq_no, CANARY, 0)
 
 

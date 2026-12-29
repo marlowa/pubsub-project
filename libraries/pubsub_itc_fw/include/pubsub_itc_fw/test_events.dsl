@@ -14,8 +14,9 @@
 #  arrive in the order that thread sent them, and the test keeps each
 #  connection's events apart: there is no order between connections.
 #
-#  Message ids 140 to 229 are set aside for test events: 140 to 169 for
-#  the library's, here, and 170 to 229 for applications' own, in DSL
+#  Message ids 140 to 229 are set aside for test events: 140 to 142 are
+#  those of libraries/tell_the_test, with which a thread introduces itself
+#  and answers the test's checkpoints; 143 to 169 are for the library's, here, and 170 to 229 for applications' own, in DSL
 #  files of their own.
 
 # ------------------------------------------------------------
@@ -48,38 +49,6 @@ enum LeadershipRole : i8 {
     Follower = 1
     Leader = 2
 }
-
-# ------------------------------------------------------------
-#  140 -- TestEventsHello
-#  The first message on a connection: which component, which
-#  instance, and which of its threads sends the events that follow.
-#  The process id lets the test tell a connection that closed
-#  because the process ended from one that closed while it ran.
-# ------------------------------------------------------------
-message TestEventsHello (id=140, version=1)
-    string component    # the component's name, as its configuration gives it
-    i64    instance     # the component's instance id
-    string thread       # the thread that sends the events on this connection
-    i64    process_id   # the component's process id
-end
-
-# ------------------------------------------------------------
-#  141 -- TestCheckpointRequest
-#  Sent by the test. The thread answers with TestCheckpointReached once
-#  it has dealt with everything it received before this, so every event
-#  it sent before the answer has arrived by the time the answer does.
-# ------------------------------------------------------------
-message TestCheckpointRequest (id=141, version=1)
-    i64 number          # chosen by the test, and returned in the answer
-end
-
-# ------------------------------------------------------------
-#  142 -- TestCheckpointReached
-#  The answer to TestCheckpointRequest.
-# ------------------------------------------------------------
-message TestCheckpointReached (id=142, version=1)
-    i64 number          # the number of the request it answers
-end
 
 # ------------------------------------------------------------
 #  143 -- RoleChanged

@@ -1042,6 +1042,7 @@ endfunction()
 # ------------------------------------------------------------
 # Add the libraries
 # ------------------------------------------------------------
+add_subdirectory(libraries/tell_the_test)
 add_subdirectory(libraries/pubsub_itc_fw)
 add_subdirectory(libraries/scram_crypto)
 add_subdirectory(libraries/fix_codec)

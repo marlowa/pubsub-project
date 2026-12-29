@@ -130,6 +130,9 @@ happen.
 
 ## 5. How to begin in an existing project
 
+A small library that does what this document describes is in `libraries/tell_the_test`. It can be used by itself, in C++
+programs tested from Python, and its [README](../../libraries/tell_the_test/README.md) and example show how.
+
 1. List every place where a test reads a log. For each, write down the fact it proves and whether a user could see it.
 2. Move the ones a user could see to the test client. This needs no change to the programs.
 3. Build the connection, one event and the checkpoint, and use them for one check that something happened and one that

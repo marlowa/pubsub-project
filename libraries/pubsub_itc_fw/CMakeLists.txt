@@ -144,6 +144,8 @@ target_include_directories(pubsub_itc_fw SYSTEM PRIVATE
 # ------------------------------------------------------------
 target_link_libraries(pubsub_itc_fw PUBLIC
         fmt::fmt
+        # What a thread says to the test that started it (TestEventChannel.hpp, a public header). Header only.
+        tell_the_test
         # The record of command identifiers the replicated WAL keeps (LoggedCommandIdentifiers.hpp, a public
         # header). Header only.
         tsl::robin_map
@@ -246,6 +248,12 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/pubsub_itc_fw"
         FILES_MATCHING PATTERN "*.hpp"
 )
 
+# The headers of tell_the_test, which TestEventChannel.hpp includes -> include/tell_the_test
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../tell_the_test/include/tell_the_test"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+        FILES_MATCHING PATTERN "*.hpp"
+)
+
 # Generated DSL headers -> include/pubsub_itc_fw
 install(DIRECTORY "${DSL_OUTPUT_DIR}/"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/pubsub_itc_fw"
@@ -259,7 +267,7 @@ install(DIRECTORY "${DSL_PYTHON_OUTPUT_DIR}/"
         OPTIONAL
         FILES_MATCHING PATTERN "*.py"
 )
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../../python/dsl/pdu_framing.py"
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../tell_the_test/python/pdu_framing.py"
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/python"
 )
 

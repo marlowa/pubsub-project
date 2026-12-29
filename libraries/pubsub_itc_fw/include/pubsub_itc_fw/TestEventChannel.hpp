@@ -13,6 +13,8 @@
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 
+#include <tell_the_test/EventChannel.hpp>
+
 #include <test_events.hpp>
 
 namespace pubsub_itc_fw {
@@ -31,7 +33,7 @@ class TestEventLinksInterface {
  *
  * The design is docs/availability/test_events.md. A component whose configuration has a [test_events] section
  * registers a service of that name (service_name) and has the thread that owns this channel connect to it. When the
- * connection is made the channel says which component, instance and thread it speaks for (TestEventsHello), then
+ * connection is made the channel says which component, instance and thread it speaks for (tell_the_test::Hello), then
  * sends each event the thread reports, and answers the test's checkpoint requests on the same connection. Because a
  * connection delivers in order and the thread answers a request only once it has dealt with everything before it,
  * every event the thread sent before the answer has arrived by the time the answer does.
@@ -40,11 +42,15 @@ class TestEventLinksInterface {
  * sends nothing. The venue never waits for the test: sends are queued by the framework, which closes a connection
  * whose reader falls far behind, and the channel then sends nothing more.
  *
+ * Saying who is speaking, and answering the checkpoints, are the work of tell_the_test::EventChannel
+ * (libraries/tell_the_test), which knows nothing of the framework. This class adds the framework's connections and
+ * messages, and the events the library itself reports.
+ *
  * Each event is encoded into a buffer the channel owns, so sending one allocates nothing from the heap here.
  *
  * **Threading.** Everything here runs on the thread that owns the channel.
  */
-class TestEventChannel {
+class TestEventChannel : private tell_the_test::EventSenderInterface {
   public:
     /// The name of the service a component registers for the test's listener.
     static constexpr std::string_view service_name{"test_events"};
@@ -86,7 +92,7 @@ class TestEventChannel {
 
     /// Whether the connection to the test is up.
     [[nodiscard]] bool connected() const {
-        return connected_;
+        return to_the_test_.is_connected();
     }
 
     /**
@@ -133,7 +139,7 @@ class TestEventChannel {
      * @param[in] message The message, which the generated `encode` for its type writes into the channel's buffer.
      */
     template <typename Message> void send_event(int16_t pdu_id, const Message& message) {
-        if (connected_) {
+        if (connected()) {
             send(pdu_id, message);
         }
     }
@@ -146,8 +152,12 @@ class TestEventChannel {
         if (!encode(message, buffer_.data(), buffer_.size(), written, needed)) {
             return;
         }
-        links_.send_test_event(connection_, pdu_id, buffer_.data(), written);
+        to_the_test_.send(pdu_id, buffer_.data(), written);
     }
+    void send_to_test(int16_t message_id, const uint8_t* bytes, size_t size) override {
+        links_.send_test_event(connection_, message_id, bytes, size);
+    }
+
     enum class ConnectionChange : uint8_t { Made, Lost };
     void connection_changed(const ConnectionID& connection, ConnectionChange change, std::string_view reason);
 
@@ -160,11 +170,8 @@ class TestEventChannel {
     std::vector<ConnectionID> open_;
 
     TestEventLinksInterface& links_;
-    std::string component_;
-    int64_t instance_{0};
-    std::string thread_;
+    tell_the_test::EventChannel to_the_test_;
     ConnectionID connection_{};
-    bool connected_{false};
     std::array<uint8_t, 1024> buffer_{};
 };
 

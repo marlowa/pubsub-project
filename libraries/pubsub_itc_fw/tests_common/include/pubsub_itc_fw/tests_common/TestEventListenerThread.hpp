@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,11 +22,12 @@
 #include <pubsub_itc_fw/ThreadID.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 
+#include <tell_the_test/Messages.hpp>
 #include <test_events.hpp>
 
 namespace pubsub_itc_fw::tests_common {
 
-/// One test event as it arrived, with the component and instance that sent it, as the sender's TestEventsHello named them.
+/// One test event as it arrived, with the component and instance that sent it, as the sender's tell_the_test::Hello named them.
 struct ReceivedTestEvent {
     std::string component;
     int64_t instance{0};
@@ -104,7 +106,7 @@ class TestEventListenerThread : public ApplicationThread {
         const ConnectionID& connection = message.connection_id();
         const auto* bytes = message.payload();
         const auto size = static_cast<size_t>(message.payload_size());
-        if (message.pdu_id() == TestEventsHello::message_pdu_id) {
+        if (message.pdu_id() == tell_the_test::message_ids::hello) {
             note_sender(connection, bytes, size);
         } else {
             keep(connection, message.pdu_id(), bytes, size);
@@ -122,12 +124,9 @@ class TestEventListenerThread : public ApplicationThread {
     };
 
     void note_sender(const ConnectionID& connection, const uint8_t* bytes, size_t size) {
-        TestEventsHelloView hello{};
-        BumpAllocator arena(nullptr, 0);
-        size_t consumed = 0;
-        size_t arena_needed = 0;
-        if (decode(hello, bytes, size, consumed, arena, arena_needed)) {
-            senders_.push_back(Sender{connection, std::string(hello.component), hello.instance});
+        const std::optional<tell_the_test::Hello> hello = tell_the_test::read_hello(bytes, size);
+        if (hello.has_value()) {
+            senders_.push_back(Sender{connection, std::string(hello->component), hello->instance});
         }
     }
 

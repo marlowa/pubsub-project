@@ -268,6 +268,16 @@ def run_scripts_pytest(source_dir):
     print("\n\u2713 Script tests passed")
 
 
+def check_tell_the_test_alone(source_dir, build_dir):
+    """Build and test a copy of libraries/tell_the_test by itself, which is how people outside this project use it."""
+    run_command(
+        [sys.executable, str(source_dir / "scripts" / "check_tell_the_test.py"), "--build-dir", str(build_dir)],
+        cwd=source_dir,
+        description="Building and testing tell_the_test by itself"
+    )
+    print("\n\u2713 tell_the_test needs nothing else in this project")
+
+
 def rewrite_tracefile_for_genhtml(raw_info, clean_info):
     """
     Rewrite gcovr's lcov tracefile into something genhtml renders honestly.
@@ -1770,6 +1780,7 @@ Examples:
         if not skip_pytest:
             run_pytest(source_dir, build_dir)
             run_scripts_pytest(source_dir)
+            check_tell_the_test_alone(source_dir, build_dir)
 
         if not args.no_docs_check:
             run_documentation_checks(source_dir)

@@ -17,8 +17,8 @@ statement that must be true in every state reached, such as "no thread touches a
 destroyed". When a property fails, TLC prints the shortest sequence of steps that breaks it.
 
 A model checks the algorithm, not the C++. It assumes every thread sees every write in a single order,
-so it does not check whether each memory ordering given to a C++ atomic is strong enough; that would
-need a checker for C++ atomics, such as GenMC. It checks only within its bounds: a fault that needs more
+so it does not check whether each memory ordering given to a C++ atomic is strong enough. For the free
+list's head that is [BUG-0313](../../bug_list.md#bug_0313). It checks only within its bounds: a fault that needs more
 slabs or chunks than the bounds allow is not found.
 
 A model that finds nothing proves nothing until it has been shown able to fail. Every property below

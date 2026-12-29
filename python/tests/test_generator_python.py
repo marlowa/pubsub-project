@@ -1,6 +1,6 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Tests of the plain-Python generator (dsl/generator_python.py) and the PDU framing (dsl/pdu_framing.py).
+"""Tests of the plain-Python generator (dsl/generator_python.py) and the PDU framing (libraries/tell_the_test/python/pdu_framing.py).
 
 The first group checks the Python and Java generators against the C++ one byte for byte, through the programs in
 tests/cross_language.py; it needs cmake and cpptrace, as the pybind11 tests do, and Java 17 for the Java part. The
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from dsl import pdu_framing
+import pdu_framing
 from dsl.errors import DslError
 from dsl.generator_python import PythonGenerator
 from dsl.loader import load

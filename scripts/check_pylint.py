@@ -44,7 +44,9 @@ from toml_parser import toml_module
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _EXCEPTIONS_FILE = _PROJECT_ROOT / "scripts" / "pylint_exceptions.toml"
 # The directories checked, relative to the project root. Between them they hold every Python file in the project.
-_CHECKED_DIRECTORIES = ("scripts", "db", "python")
+_CHECKED_DIRECTORIES = ("scripts", "db", "python", "libraries")
+# The directories whose modules the checked files import, which pylint is given so that it can follow the imports.
+_IMPORTED_FROM = ("python", "libraries/tell_the_test/python", "libraries/tell_the_test/example")
 # A count in a message such as "Too many local variables (16/15)": the count pylint found, then its limit.
 _COUNT = re.compile(r"\((\d+)/(\d+)\)")
 # Files checked for pylint's error and fatal messages only, each with the bug entry that will restructure it; when that
@@ -57,7 +59,7 @@ _SWITCH_OFF_COMMENTS = ("locally-disabled", "file-ignored")
 
 
 def python_files(root: Path) -> list[Path]:
-    """Every Python file under scripts/, db/ and python/ in @p root, but not the copies a package build or a virtual environment
+    """Every Python file under scripts/, db/, python/ and libraries/ in @p root, but not the copies a package build or a virtual environment
     leaves there."""
     not_source = {"__pycache__", "build", ".venv", "venv"}
     return sorted(path for top in _CHECKED_DIRECTORIES if (root / top).is_dir() for path in (root / top).rglob("*.py")
@@ -79,9 +81,9 @@ def read_exceptions(path: Path) -> dict[tuple[str, str, str], dict]:
 
 def pylint_messages(root: Path, files: list[Path]) -> list[dict]:
     """Every message pylint reports for @p files, each with its file relative to @p root."""
-    # The dsl, dd_to_dsl and fix_dictionary packages are in python/. pylint is given that directory on PYTHONPATH, as the
+    # The dsl, dd_to_dsl and fix_dictionary packages are in python/, and tell_the_test in its library. pylint is given those directories on PYTHONPATH, as the
     # build gives it to the code generators, so that it can follow imports of those packages and check how they are used.
-    environment = {**os.environ, "PYTHONPATH": str(root / "python")}
+    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(str(root / directory) for directory in _IMPORTED_FROM)}
     # locally-disabled and file-ignored report a comment in the code that switches a check off, for a line, a block or a
     # whole file. pylint leaves them off, and does not report what such a comment hides; turned on, each comment is a
     # message like any other, so that it fails this check and the list of exceptions stays the one place a message is let

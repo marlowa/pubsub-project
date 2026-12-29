@@ -370,7 +370,7 @@ were missed by it:
 
 | Event | Kinds of check | Sent by |
 |---|---|---|
-| `TestEventsHello` | A | each thread that sends test events, when its connection to the test is made: a component has started |
+| `Hello` (of `libraries/tell_the_test`) | A | each thread that sends test events, when its connection to the test is made: a component has started |
 | `RoleChanged` | A | the library's `ReplicatedWal` for sequencers, the matching engine, and the arbiter |
 | `LeaseChanged` | A | the library's `PairLeaseAgent`: asking to lead, granted a lease, lease ran out, no leader, resuming the lead |
 | `LeaseGrantedTo` | A | the arbiter, when the active arbiter grants an instance a lease |

@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +22,7 @@
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
+#include <tell_the_test/Messages.hpp>
 #include <test_events.hpp>
 
 namespace pubsub_itc_fw::tests {
@@ -52,6 +54,12 @@ template <typename View> View decoded(const SentMessage& message) {
     return view;
 }
 
+tell_the_test::Hello introduction(const SentMessage& message) {
+    const std::optional<tell_the_test::Hello> hello = tell_the_test::read_hello(message.bytes.data(), message.bytes.size());
+    EXPECT_TRUE(hello.has_value());
+    return hello.value_or(tell_the_test::Hello{});
+}
+
 class TestEventChannelTest : public ::testing::Test {
   protected:
     RecordingLinks links_;
@@ -60,13 +68,10 @@ class TestEventChannelTest : public ::testing::Test {
     const ConnectionID elsewhere_{8, "peer"};
 
     EventMessage checkpoint_request(const ConnectionID& connection, int64_t number) {
-        TestCheckpointRequest request{};
-        request.number = number;
-        size_t needed = 0;
-        size_t written = 0;
-        EXPECT_TRUE(encode(request, request_bytes_.data(), request_bytes_.size(), written, needed));
-        return EventMessage::create_framework_pdu_message(request_bytes_.data(), static_cast<int>(written), invalid_slab_handle, connection,
-                                                          TestCheckpointRequest::message_pdu_id, 0);
+        tell_the_test::FieldWriter writer(request_bytes_.data(), request_bytes_.size());
+        writer.write_integer(number);
+        return EventMessage::create_framework_pdu_message(request_bytes_.data(), static_cast<int>(writer.size()), invalid_slab_handle, connection,
+                                                          tell_the_test::message_ids::checkpoint_request, 0);
     }
 
   private:
@@ -92,8 +97,8 @@ TEST_F(TestEventChannelTest, TheConnectionToTheTestIsClaimedAndTheThreadIntroduc
     EXPECT_TRUE(channel_.connected());
     ASSERT_EQ(links_.sent.size(), 1U);
     EXPECT_EQ(links_.sent[0].connection, to_test_);
-    EXPECT_EQ(links_.sent[0].pdu_id, TestEventsHello::message_pdu_id);
-    const auto hello = decoded<TestEventsHelloView>(links_.sent[0]);
+    EXPECT_EQ(links_.sent[0].pdu_id, tell_the_test::message_ids::hello);
+    const tell_the_test::Hello hello = introduction(links_.sent[0]);
     EXPECT_EQ(hello.component, "sequencer_primary");
     EXPECT_EQ(hello.instance, 1);
     EXPECT_EQ(hello.thread, "SequencerThread");
@@ -115,7 +120,7 @@ TEST_F(TestEventChannelTest, AChangeOfRoleIsSentWithEveryField) {
 TEST_F(TestEventChannelTest, TheIntroductionCarriesTheProcessId) {
     channel_.on_connection_established(to_test_);
     ASSERT_EQ(links_.sent.size(), 1U);
-    EXPECT_EQ(decoded<TestEventsHelloView>(links_.sent[0]).process_id, static_cast<int64_t>(getpid()));
+    EXPECT_EQ(introduction(links_.sent[0]).process_id, static_cast<int64_t>(getpid()));
 }
 
 TEST_F(TestEventChannelTest, AChangeOfLeaseIsSentWithEveryField) {
@@ -175,7 +180,7 @@ TEST_F(TestEventChannelTest, AConnectionMadeBeforeTheTestIsReportedWhenTheTestCo
     EXPECT_TRUE(links_.sent.empty());
     channel_.on_connection_established(to_test_);
     ASSERT_EQ(links_.sent.size(), 2U);
-    EXPECT_EQ(links_.sent[0].pdu_id, TestEventsHello::message_pdu_id);
+    EXPECT_EQ(links_.sent[0].pdu_id, tell_the_test::message_ids::hello);
     EXPECT_EQ(links_.sent[1].pdu_id, ConnectionChanged::message_pdu_id);
     const auto made = decoded<ConnectionChangedView>(links_.sent[1]);
     EXPECT_EQ(made.service, "peer");
@@ -187,15 +192,15 @@ TEST_F(TestEventChannelTest, AConnectionMadeAndLostBeforeTheTestIsNotReported) {
     EXPECT_FALSE(channel_.on_connection_lost(elsewhere_, "gone"));
     channel_.on_connection_established(to_test_);
     ASSERT_EQ(links_.sent.size(), 1U);
-    EXPECT_EQ(links_.sent[0].pdu_id, TestEventsHello::message_pdu_id);
+    EXPECT_EQ(links_.sent[0].pdu_id, tell_the_test::message_ids::hello);
 }
 
 TEST_F(TestEventChannelTest, ACheckpointRequestIsAnsweredWithItsNumber) {
     channel_.on_connection_established(to_test_);
     EXPECT_TRUE(channel_.on_framework_pdu_message(checkpoint_request(to_test_, 42)));
     ASSERT_EQ(links_.sent.size(), 2U);
-    EXPECT_EQ(links_.sent[1].pdu_id, TestCheckpointReached::message_pdu_id);
-    EXPECT_EQ(decoded<TestCheckpointReachedView>(links_.sent[1]).number, 42);
+    EXPECT_EQ(links_.sent[1].pdu_id, tell_the_test::message_ids::checkpoint_reached);
+    EXPECT_EQ(tell_the_test::FieldReader(links_.sent[1].bytes.data(), links_.sent[1].bytes.size()).read_integer(), 42);
 }
 
 TEST_F(TestEventChannelTest, AMessageOnAnotherConnectionIsLeftToTheOwner) {

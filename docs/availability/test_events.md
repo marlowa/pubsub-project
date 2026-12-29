@@ -169,7 +169,7 @@ Encoding a value out of its field's range, such as 200 in an `i8`, raises `Encod
 
 **The PDU header** is not described by the DSL. Its layout is fixed by `PduHeader.hpp`: 24 bytes, in network
 byte order (big-endian), holding the payload's length, the message id, the version, the sequence number and a
-canary value that must be `0xC0FFEE00`. The framing is written once by hand, as `python/dsl/pdu_framing.py`,
+canary value that must be `0xC0FFEE00`. The framing is written once by hand, as `libraries/tell_the_test/python/pdu_framing.py`,
 beside the generator: it reads a header, checks the canary, and returns whole messages from a stream however the
 bytes arrive, keeping an incomplete one until the rest comes.
 
@@ -246,7 +246,7 @@ yet, such as lists of lists and fixed arrays (decision 4).
 ### 4.1 What step 2 built
 
 **The generator.** `python/dsl/generator_python.py` writes the module section 3.3 describes, and
-`python/tools/code_generators/generate_cpp_from_dsl.py` writes it with `--python`. `python/dsl/pdu_framing.py` reads and writes the
+`python/tools/code_generators/generate_cpp_from_dsl.py` writes it with `--python`. `libraries/tell_the_test/python/pdu_framing.py` reads and writes the
 PDU header and returns whole PDUs from a stream. Every DSL file of the project generates a module that imports and
 round-trips its messages, on Python 3.12, here and in the project's Rocky Linux 8 image.
 
@@ -273,9 +273,13 @@ so they cannot be built for a list of enums either. The reference is the small C
 
 ### 4.2 What step 3 built
 
-**The library's side.** `libraries/pubsub_itc_fw/include/pubsub_itc_fw/test_events.dsl` defines the first four
-messages: `TestEventsHello`, with which a thread introduces itself; `TestCheckpointRequest` and
-`TestCheckpointReached`; and `RoleChanged`. `TestEventChannel` holds one thread's connection to the test, encodes
+**The library's side.** `libraries/pubsub_itc_fw/include/pubsub_itc_fw/test_events.dsl` defines the
+library's events, the first of them `RoleChanged`. The messages every program needs, whatever it does, are in a small
+library of their own, `libraries/tell_the_test`: `Hello`, with which a thread introduces itself, and the checkpoint's
+question and answer. That library has its own [README](../../libraries/tell_the_test/README.md), and an example with two
+servers. It uses nothing else in this project, so that other projects can take it by itself, and
+`scripts/check_tell_the_test.py`, which every build runs, copies it elsewhere and builds and tests the copy to make sure.
+`TestEventChannel` holds one thread's connection to the test, encodes
 each event into a buffer of its own and sends it through its owner (`TestEventLinksInterface`, implemented with
 `send_pdu_payload`), and answers checkpoint requests. `TestEventsConfigurationLoader` reads the optional
 `[test_events]` section. The library's `ReplicatedWal` reports each change of role through the channel it is given
@@ -286,7 +290,8 @@ from every library DSL file and installs them, with `pdu_framing.py`, into `lib/
 **The sequencer** is the first component to send test events: with a `[test_events]` section it registers the
 service, connects when it is ready, and passes its connections and messages to the channel first.
 
-**The test's side.** `scripts/test_event_listener.py` opens the listener before the venue starts; `ha_test.py`
+**The test's side.** The listener is `libraries/tell_the_test/python/tell_the_test.py`, and `scripts/test_event_listener.py` adds the
+venue's events to it. It is opened before the venue starts; `ha_test.py`
 writes the section into a copy of the sequencer's configuration in `launch_app`, so every start and restart of a
 sequencer has it. The listener reads its sockets only while the test waits, with no thread of its own. It fails the
 test on a message it cannot decode, a message id the DSL does not define, a framing error, or a component's connection

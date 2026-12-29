@@ -3,6 +3,18 @@
 # only shrink: check_pylint.py reports an entry pylint no longer reports, so that it is taken off.
 
 [[exception]]
+file = "libraries/tell_the_test/example/test_two_servers.py"
+name = "TwoServers.start"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the example server, which runs until the test stops it."
+
+[[exception]]
+file = "libraries/tell_the_test/tests/test_tell_the_test.py"
+name = "TheProgramsEnd.start_the_server"
+check = "consider-using-with"
+reason = "Not in a with block because it outlives this function: the example server, which runs until the test stops it."
+
+[[exception]]
 file = "db/create_db.py"
 name = "main"
 check = "too-many-statements"
@@ -1226,14 +1238,14 @@ count = 110
 reason = "To be split under BUG-0301: the 142-line function report into a function for each of its steps."
 
 [[exception]]
-file = "scripts/test_event_listener.py"
+file = "libraries/tell_the_test/python/tell_the_test.py"
 name = "TestEventListener"
 check = "too-many-instance-attributes"
 count = 14
 reason = "The attributes are the state of one TestEventListener, which its methods read and change together; split across objects they would be held apart for no gain."
 
 [[exception]]
-file = "scripts/test_event_listener.py"
+file = "libraries/tell_the_test/python/tell_the_test.py"
 name = "_Connection"
 check = "too-many-instance-attributes"
 count = 11

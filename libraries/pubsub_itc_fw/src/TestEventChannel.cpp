@@ -3,15 +3,11 @@
 
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <utility>
 
-#include <unistd.h>
-
-#include <pubsub_itc_fw/BumpAllocator.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <test_events.hpp>
@@ -19,12 +15,12 @@
 namespace pubsub_itc_fw {
 
 TestEventChannel::TestEventChannel(TestEventLinksInterface& links, std::string component, int64_t instance, std::string thread)
-    : links_(links), component_(std::move(component)), instance_(instance), thread_(std::move(thread)) {}
+    : links_(links), to_the_test_(*this, std::move(component), instance, std::move(thread)) {}
 
 bool TestEventChannel::on_connection_established(const ConnectionID& connection) {
     if (connection.service_name() != service_name) {
         open_.push_back(connection);
-        if (connected_) {
+        if (connected()) {
             connection_changed(connection, ConnectionChange::Made, {});
         } else {
             made_before_the_test_.push_back(connection);
@@ -32,13 +28,7 @@ bool TestEventChannel::on_connection_established(const ConnectionID& connection)
         return false;
     }
     connection_ = connection;
-    connected_ = true;
-    TestEventsHello hello{};
-    hello.component = component_;
-    hello.instance = instance_;
-    hello.thread = thread_;
-    hello.process_id = static_cast<int64_t>(getpid());
-    send(TestEventsHello::message_pdu_id, hello);
+    to_the_test_.connected();
     for (const ConnectionID& earlier : made_before_the_test_) {
         connection_changed(earlier, ConnectionChange::Made, {});
     }
@@ -56,7 +46,7 @@ bool TestEventChannel::on_connection_lost(const ConnectionID& lost, std::string_
             break;
         }
     }
-    if (!connected_) {
+    if (!connected()) {
         for (auto it = made_before_the_test_.begin(); it != made_before_the_test_.end(); ++it) {
             if (*it == connection) {
                 made_before_the_test_.erase(it);
@@ -69,34 +59,21 @@ bool TestEventChannel::on_connection_lost(const ConnectionID& lost, std::string_
         connection_changed(connection, ConnectionChange::Lost, reason);
         return false;
     }
-    connected_ = false;
+    to_the_test_.disconnected();
     return true;
 }
 
 bool TestEventChannel::on_framework_pdu_message(const EventMessage& message) {
-    if (!connected_ || message.connection_id() != connection_) {
+    if (!connected() || message.connection_id() != connection_) {
         return false;
     }
-    if (message.pdu_id() != TestCheckpointRequest::message_pdu_id) {
-        return true; // nothing else is sent to a component on this connection
-    }
-    // The request holds one integer, so decoding it takes nothing from the arena; the decoder still needs one.
-    std::array<uint8_t, 16> arena_storage{};
-    BumpAllocator arena(arena_storage.data(), arena_storage.size());
-    TestCheckpointRequestView request{};
-    size_t consumed = 0;
-    size_t arena_needed = 0;
-    if (!decode(request, message.payload(), static_cast<size_t>(message.payload_size()), consumed, arena, arena_needed)) {
-        return true; // the test sent something malformed; it fails for want of an answer
-    }
-    TestCheckpointReached reached{};
-    reached.number = request.number;
-    send(TestCheckpointReached::message_pdu_id, reached);
+    // Nothing else is sent to a component on this connection than the test's checkpoint requests.
+    to_the_test_.received(message.pdu_id(), message.payload(), static_cast<size_t>(message.payload_size()));
     return true;
 }
 
 void TestEventChannel::role_changed(std::string_view owner, int64_t instance, LeadershipRole from, LeadershipRole to, int32_t epoch) {
-    if (!connected_) {
+    if (!connected()) {
         return;
     }
     RoleChanged event{};
@@ -109,7 +86,7 @@ void TestEventChannel::role_changed(std::string_view owner, int64_t instance, Le
 }
 
 void TestEventChannel::lease_changed(std::string_view owner, int64_t instance, LeaseChange change, Voter granted_by, int32_t epoch) {
-    if (!connected_) {
+    if (!connected()) {
         return;
     }
     LeaseChanged event{};
@@ -122,7 +99,7 @@ void TestEventChannel::lease_changed(std::string_view owner, int64_t instance, L
 }
 
 void TestEventChannel::lease_granted_to(int32_t pair_id, int64_t instance, int32_t epoch) {
-    if (!connected_) {
+    if (!connected()) {
         return;
     }
     LeaseGrantedTo event{};
@@ -133,7 +110,7 @@ void TestEventChannel::lease_granted_to(int32_t pair_id, int64_t instance, int32
 }
 
 void TestEventChannel::connection_changed(const ConnectionID& connection, ConnectionChange change, std::string_view reason) {
-    if (!connected_) {
+    if (!connected()) {
         return;
     }
     ConnectionChanged event{};
