@@ -101,13 +101,38 @@ Each of these needs an answer, and a scenario, before the idea can be accepted.
 
 ## What it could save
 
-It is not known, and has to be measured before anything is built. The legs between the sequencer and the matching engine took 20.7 and
-27.0 microseconds at the median in the run recorded in [latency_findings.md](../operations/latency_findings.md), but in that run the
-programs slept between orders, and much of each leg was the time to wake. The figure to compare with is one taken with the programs
-kept awake.
+Measured on 29 December 2026 on the development machine, with the programs kept awake (`reactor.spin_before_block` of 50 milliseconds),
+four binary sessions and 1,050 orders a second. Each figure is the difference between the medians of `order_path_elapsed_nanoseconds` at
+two points.
 
-The leading sequencer's wait for the other sequencer to confirm each record crosses the network in any case, so shared memory cannot
-shorten that.
+| Stage | Microseconds |
+|---|---|
+| Gateway to sequencer | 20 |
+| The leading sequencer waits until the other sequencer holds the record | 44 |
+| Sequencer to matching engine | 24 |
+| Matching engine | 2 |
+| Matching engine to sequencer | 26 |
+| Sequencer handles the report | 1 |
+| Sequencer to gateway | 24 |
+| **Total** | **141** |
+
+Shared memory would shorten the two stages between the sequencer and the matching engine, 50 of the 141. By how much is not known, and
+has to be measured with a small trial before anything is built: part of each stage is the passing of the message between the reactor
+thread and the application thread at each end, which shared memory does not remove.
+
+## Why the 44 microseconds cannot be saved by sending to both at once
+
+It looks tempting to send each command to the matching engine at the same moment as to the other sequencer, and to hold back only the
+member's report until the other sequencer has the record. **This is ruled out.** It breaks principle V5 of the
+[design principles](../design_principles.md), and this is what would follow:
+
+1. The leading sequencer gives an order the number 1,000, sends it to an engine on the other machine, and its own machine dies before
+   the other sequencer has the record.
+2. The other sequencer takes the lead. Its WAL ends at 999, so it gives the number 1,000 to a different order.
+3. The engine holds an order that the WAL says never existed, and may have matched other orders against it. It has no means of undoing
+   an order.
+
+Holding back the report hides this from the member. It does not prevent it.
 
 ## See Also
 
