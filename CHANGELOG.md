@@ -11,6 +11,9 @@ change in any release.
 
 ### Changed
 
+- **The switch for high availability is `enabled` in the section `[ha]` of every component's file.** The sequencer and the matching
+  engine publisher called it `ha_enabled`, and the order gateways had it as `ha_enabled` in `[sequencer]`. A component given
+  a file with the old name refuses to start (BUG-0386).
 - **More wrong configurations are refused at start-up.** The administration service refuses a properties file that leaves out any
   setting, naming it, where it used to use a value written in its code (BUG-0384). The sequencer and the matching engine
   publisher refuse a WAL segment too small for the largest record (BUG-0389).
@@ -22,6 +25,8 @@ change in any release.
 
 ### Removed
 
+- **The matching engine publisher's setting `default_max_lag_records`**, and its section `[subscriber_lag]`. It claimed a limit on
+  how far a subscriber may fall behind, and nothing used it: no subscriber is ever dropped for being behind (BUG-0334, BUG-0388).
 - **The messages `StatusQuery` and `StatusResponse`**, which no component sent.
 - **The halt a matching engine asked for when it could not account for the orders the venue holds.** The WAL is never
   trimmed, so an engine rebuilding its book from the WAL always reaches the first command of the day, and the halt

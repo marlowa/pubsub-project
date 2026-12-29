@@ -110,7 +110,7 @@ gateway's metrics and to find the matching engine's refusals of a cancel.
    cancels are refused outside pre-open and open, with the texts and reasons the sequencer gives
    ("the trading day has not started", "the market is not open", "the market is closed", "the trading
    day has ended"), by the same rule (`fix_common/TradingSession.hpp`). The primary sequencer counts,
-   and so does the secondary when `ha_enabled` is true. The leading sequencer says whether the
+   and so does the secondary when `[ha] enabled` is true. The leading sequencer says whether the
    venue is accepting orders, and what it is doing, with an `OrderAcceptance` message, on the
    connection it holds to the gateway, as it does to the FIX gateway.
 5. **The session is within its throttle limits** ([gateway_throttles.md](gateway_throttles.md)).
@@ -200,7 +200,7 @@ environment:
 | Client listener | 9890 | 9891 | The FIX gateway's equivalents are 9879 and 9881 |
 | ER listener | 11110 | 11111 | Must match this instance's `[[gateway]]` entry in the sequencer's config |
 | Sequencer primary | 11001 | 11001 | Outbound, dialled by the gateway |
-| Sequencer secondary | 11002 | 11002 | Outbound, when `ha_enabled` |
+| Sequencer secondary | 11002 | 11002 | Outbound, when `[ha] enabled` |
 | Authentication service | 11070 / 11071 | 11070 / 11071 | Outbound, for the SCRAM exchange |
 
 `[order_limits] max_symbol_length` and `max_order_qty_length` are the longest Symbol and OrderQty

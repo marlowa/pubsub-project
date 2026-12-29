@@ -377,7 +377,7 @@ empty, since without it any client could halt the venue. \\
 Setting & Meaning \\
 \midrule
 \endhead
-\texttt{ha.ha\_enabled} & Whether the venue runs a second sequencer. \\
+\texttt{ha.enabled} & Whether the venue runs a second sequencer. \\
 \texttt{ha.instance\_id} & This instance's number. \\
 \texttt{ha.role} & \texttt{primary} or \texttt{secondary}. With high availability off, the secondary
 refuses to start. \\
@@ -709,9 +709,6 @@ venue's trading phase, its trading day, and whether trading is halted. \\
 publisher receives the write-ahead log's records. \\
 \texttt{sequencer\_wal\_secondary.host}, \texttt{sequencer\_wal\_secondary.port} & The secondary
 sequencer, likewise. \\
-\texttt{subscriber\_\allowbreak{}lag.default\_\allowbreak{}max\_\allowbreak{}lag\_\allowbreak{}records} & Required and checked to be positive, but not
-used: no subscriber is dropped for falling behind, however far. This is a defect recorded in the bug
-list as BUG-0388. \\
 \bottomrule
 \end{longtable}
 
@@ -744,7 +741,7 @@ point rather than from the start. Nothing is deleted when it does. Must be posit
 Setting & Meaning \\
 \midrule
 \endhead
-\texttt{ha.ha\_enabled} & Whether the venue runs a second publisher. \\
+\texttt{ha.enabled} & Whether the venue runs a second publisher. \\
 \texttt{ha.instance\_id} & This instance's number. \\
 \texttt{ha.role} & \texttt{primary} or \texttt{secondary}. \\
 \texttt{ha.arbiter\_primary\_host}, \texttt{ha.arbiter\_primary\_port},
@@ -827,7 +824,7 @@ Where the sequencers connect to deliver execution reports. \\
 1 is \texttt{\_a} and instance 2 is \texttt{\_b}. It goes with every order to the sequencer, so that
 the sequencer sends the order's reports back to this process, and it must match one of the
 sequencer's \texttt{[[gateway]]} tables (\cref{subsec:configuration:sequencer:connections}). \\
-\texttt{sequencer.ha\_enabled} & Whether the venue runs two sequencers and two authentication
+\texttt{ha.enabled} & Whether the venue runs two sequencers and two authentication
 services. \\
 \texttt{sequencer.primary\_host}, \texttt{sequencer.primary\_port} & The primary sequencer. \\
 \texttt{sequencer.secondary\_host}, \texttt{sequencer.secondary\_port} & The secondary sequencer.

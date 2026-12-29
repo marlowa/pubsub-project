@@ -8047,15 +8047,8 @@ def _client_highest_seq_num(client_output: Path) -> int | None:
     return max(numbers) if numbers else None
 
 
-# The venue switch as it appears in a deployed config, which is in two spellings and three
-# sections. `ha_enabled` is unambiguous wherever it appears -- the gateways carry it under
-# [sequencer] and the publishers under their own section -- while a bare `enabled` means the switch
-# only inside [ha], since half the file is full of enabled flags for other things.
-#
-# All of them are filled from the one [ha] enabled in the environment file. The spread of spellings
-# is a wart, and knowing where it is beats papering over it: this is the list of places that a
-# venue-wide switch has to reach, and BUG-0061 was four of them disagreeing.
-_HA_ENABLED_RE = re.compile(r"(^\s*ha_enabled\s*=\s*)(true|false)", re.MULTILINE)
+# The switch for high availability in a deployed configuration: `enabled` in the [ha] section. The section is part of what is
+# matched, because other sections have an `enabled` of their own.
 _HA_SECTION_RE = re.compile(r"(^\[ha\]\n(?:(?!^\[).*\n)*?^\s*enabled\s*=\s*)(true|false)",
                             re.MULTILINE)
 
@@ -8076,8 +8069,6 @@ def set_installed_ha(prefix: Path, enabled: bool) -> int:
         except OSError:
             continue
         result, count = _HA_SECTION_RE.subn(lambda m: m.group(1) + wanted, text)
-        result, extra = _HA_ENABLED_RE.subn(lambda m: m.group(1) + wanted, result)
-        count += extra
         if count and result != text:
             toml_path.write_text(result)
             changed += 1
@@ -9158,7 +9149,7 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
                         for key in ("tls_certificate_path", "tls_private_key_path", "tls_ca_path")}
         # Each run is one instance on its own with high availability off, so it runs as a primary whichever instance it was:
         # with high availability off a secondary refuses to start (R-0163).
-        config = config_with_values(sequencer_config, {("ha", "ha_enabled"): "false", ("ha", "role"): '"primary"', ("wal", "directory"): f'"{wal_copy}"',
+        config = config_with_values(sequencer_config, {("ha", "enabled"): "false", ("ha", "role"): '"primary"', ("wal", "directory"): f'"{wal_copy}"',
                                                        ("recovery", "automatic_recovery_limit_seconds"): "86400",
                                                        ("catch_up", "send_every_report"): "true",
                                                        # Its own last-state file, so that it does not overwrite the venue's.

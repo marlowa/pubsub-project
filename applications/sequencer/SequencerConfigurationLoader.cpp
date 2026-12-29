@@ -61,7 +61,7 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         toml.get_required_except("network.listen_host", config.listen_host);
         toml.get_required_except("network.execution_report_listen_host", config.execution_report_listen_host);
         toml.get_required_except("matching_engine.host", config.matching_engine_host);
-        toml.get_required_except("ha.ha_enabled", config.ha_enabled);
+        toml.get_required_except("ha.enabled", config.ha_enabled);
 
         int32_t listen_port = 0;
         int32_t execution_report_listen_port = 0;

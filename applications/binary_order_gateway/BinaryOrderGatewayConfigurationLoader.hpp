@@ -24,8 +24,10 @@ namespace binary_order_gateway {
  * execution_report_listen_host = "127.0.0.1"
  * execution_report_listen_port = 7110
  *
+ * [ha]
+ * enabled        = true
+ *
  * [sequencer]
- * ha_enabled     = true
  * primary_host   = "127.0.0.1"
  * primary_port   = 7001
  * secondary_host = "127.0.0.1"
@@ -34,7 +36,7 @@ namespace binary_order_gateway {
  *
  * Plus the [logging], [reactor], [event_queue_pool] and [command_queue_pool]
  * sections common to every application. All fields are required; the secondary
- * sequencer only when ha_enabled is true. Throws ConfigurationException on any error.
+ * sequencer only when ha.enabled is true. Throws ConfigurationException on any error.
  */
 class BinaryOrderGatewayConfigurationLoader {
   public:

@@ -44,9 +44,9 @@ listener (`execution_report_listen_port`, 11010 for instance `a`) and retries ev
 without limit. Starting the sequencers first costs at most one retry interval before reports can
 flow, and loses nothing, because there are no orders yet to report on.
 
-**Every order goes to both sequencers.** With `ha_enabled = true`, the gateway sends each order and
+**Every order goes to both sequencers.** With `[ha] enabled = true`, the gateway sends each order and
 cancel to the primary and the secondary sequencer. Only the leading sequencer acts on it; the
-follower discards its copy. With `ha_enabled = false` only the primary is used.
+follower discards its copy. With `[ha] enabled = false` only the primary is used.
 
 ## How the gateway uses `fix_codec` {#gw_fix_codec_migration}
 
@@ -316,7 +316,7 @@ file.
 | `[network] listen_port`, `tls_listen_port` | The member listeners, plain and TLS (9879 and 9880 for instance `a`) |
 | `[network] execution_report_listen_port` | Where the sequencers connect to send execution reports (11010 for instance `a`) |
 | `[network] raw_buffer_capacity` | Receive buffer per session, 16 MiB |
-| `[sequencer] primary_host/port`, `secondary_host/port`, `ha_enabled` | The two sequencers' order listeners (11001 and 11002); with `ha_enabled = false` only the primary is used |
+| `[sequencer] primary_host/port`, `secondary_host/port` | The two sequencers' order listeners (11001 and 11002); with `[ha] enabled = false` only the primary is used |
 | `[authentication_service] host/port`, `secondary_host/port` | The two authentication service instances (11070 and 11071) |
 | `[gateway] instance_id` | Which instance of the FIX gateway this is, stamped on every order |
 | `[fix_session] sender_comp_id`, `default_target_comp_id` | The gateway's SenderCompID, and the TargetCompID `FixSerialiser` writes when a message is serialised without naming a member's comp id |

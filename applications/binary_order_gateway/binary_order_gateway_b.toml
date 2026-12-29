@@ -13,8 +13,12 @@ execution_report_listen_port = ${binary_order_gateway_b_network_execution_report
 # error naming the pair if it has reports for an instance it was never told about.
 instance_id = ${binary_order_gateway_b_gateway_instance_id}
 
+[ha]
+# Whether the venue runs a second sequencer and a second authentication service for this gateway to connect to. Filled from the one
+# switch in the environment file, as in every component's configuration.
+enabled = ${ha_enabled}
+
 [sequencer]
-ha_enabled     = ${ha_enabled}
 primary_host   = "${binary_order_gateway_b_sequencer_primary_host}"
 primary_port   = ${binary_order_gateway_b_sequencer_primary_port}
 secondary_host = "${binary_order_gateway_b_sequencer_secondary_host}"

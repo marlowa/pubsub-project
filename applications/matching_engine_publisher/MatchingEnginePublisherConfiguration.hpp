@@ -133,10 +133,6 @@ struct MatchingEnginePublisherConfiguration {
      */
     pubsub_itc_fw::LeaseTiming lease{};
 
-    // Subscriber flow control
-
-    int64_t max_lag_records{100'000};
-
     // Logging
 
     pubsub_itc_fw::FwLogLevel applog_level{pubsub_itc_fw::FwLogLevel::Info};

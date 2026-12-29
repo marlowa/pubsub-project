@@ -54,7 +54,7 @@ host = "${sequencer_primary_matching_engine_host}"
 port = ${sequencer_primary_matching_engine_port}
 
 # Pre-warmed standby connection to ME-secondary (used on ME failover).
-# Required when ha.ha_enabled = true.
+# Required when ha.enabled = true.
 [matching_engine_secondary]
 host = "${sequencer_primary_matching_engine_secondary_host}"
 port = ${sequencer_primary_matching_engine_secondary_port}
@@ -96,7 +96,7 @@ longest_wait_for_copies_seconds = ${shared_end_of_day_longest_wait_for_copies_se
 last_state_file = "${last_state_dir}/sequencer_primary.last_state"
 
 [ha]
-ha_enabled                  = ${ha_enabled}
+enabled                     = ${ha_enabled}
 instance_id                 = 1
 # Which instance of the pair this is. With high availability off, the secondary refuses to start (R-0163).
 role                        = "primary"
@@ -113,7 +113,7 @@ port                             = ${sequencer_primary_peer_port}
 
 # How long a lease lasts, how much shorter an instance takes a lease it holds to be, and how
 # often a leader renews. Shared across the venue, because every voter must agree; see
-# environments/*.toml. Read only when [ha] ha_enabled is true.
+# environments/*.toml. Read only when [ha] enabled is true.
 [lease]
 period_milliseconds = ${shared_lease_period_milliseconds}
 drift_allowance_milliseconds = ${shared_lease_drift_allowance_milliseconds}

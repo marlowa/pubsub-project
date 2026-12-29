@@ -35,7 +35,7 @@ host = "127.0.0.1"
 port = 11023
 
 [ha]
-ha_enabled                  = true
+enabled                     = true
 instance_id                 = 1
 role                        = "primary"
 arbiter_primary_host        = "127.0.0.1"
@@ -594,8 +594,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsADailyCapacityOfNoNewOrders) {
 // secondary refuses to start (R-0163, BUG-0061).
 TEST(SequencerConfigurationLoaderTest, ReadsTheRoleWithHighAvailabilityOff) {
     std::string sections(required_sections);
-    const std::string enabled = "ha_enabled                  = true";
-    sections.replace(sections.find(enabled), enabled.size(), "ha_enabled                  = false");
+    const std::string enabled = "enabled                     = true";
+    sections.replace(sections.find(enabled), enabled.size(), "enabled                     = false");
     const std::string role = "role                        = \"primary\"";
     sections.replace(sections.find(role), role.size(), "role                        = \"secondary\"");
     pubsub_itc_fw::TomlConfiguration toml;
@@ -622,8 +622,8 @@ TEST(SequencerConfigurationLoaderTest, RejectsAMissingOrUnknownRole) {
 // size is read in both configurations.
 TEST(SequencerConfigurationLoaderTest, ReadsHowManyCommandIdentifiersToReserveWithHighAvailabilityOff) {
     std::string sections(required_sections);
-    const std::string enabled = "ha_enabled                  = true";
-    sections.replace(sections.find(enabled), enabled.size(), "ha_enabled                  = false");
+    const std::string enabled = "enabled                     = true";
+    sections.replace(sections.find(enabled), enabled.size(), "enabled                     = false");
     pubsub_itc_fw::TomlConfiguration toml;
     const auto [ok, error] = toml.load_string(sections + one_gateway);
     ASSERT_TRUE(ok) << error;

@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 403 |
-| Open | 65 (31 defects, 34 tasks) |
-| Closed | 338 |
+| Open | 62 (28 defects, 34 tasks) |
+| Closed | 341 |
 | Next id | BUG-0404 |
 
 ## Open bugs by severity
 
-2 high, 26 medium, 37 low.
+2 high, 26 medium, 34 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -60,7 +60,6 @@
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
 | [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0331](#bug_0331) | low | task | Try taking writes to the WAL file off the sequencer's thread altogether |
-| [BUG-0334](#bug_0334) | low | defect | The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it |
 | [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
 | [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
@@ -76,8 +75,6 @@
 | [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
 | [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
 | [BUG-0385](#bug_0385) | low | task | The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be |
-| [BUG-0386](#bug_0386) | low | defect | The switch that turns high availability on is called by three different names in the components' files |
-| [BUG-0388](#bug_0388) | low | defect | The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it |
 
 ---
 
@@ -404,24 +401,6 @@ records without a lock (principle F2); what happens when the writing thread fall
 path's latency, measured with the four-session load runs, improves on the change of BUG-0175.
 
 **Principles.** F4, no order-handling thread waits for the disk.
-
-### BUG-0334: The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it {#bug_0334}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-13 |
-| Recorded | 2026-12-13 |
-| How | Reading the code to find what happens when the order activity recorder stops reading for a long time |
-| Impact | An operator who changes `default_max_lag_records` changes nothing. No subscriber is dropped, which is what the venue needs |
-| Description | The publisher's configuration files must hold `default_max_lag_records`, and the publisher refuses to start without it. Nothing then uses the value: a subscriber is never dropped, however far behind it falls |
-
-`MatchingEnginePublisherConfigurationLoader.cpp` reads the setting into `max_lag_records` and refuses a value of 0 or less.
-`MatchingEnginePublisherThread` makes its three `TopicPublisher` objects with 0, which means no limit.
-
-**The setting should be removed, not connected.** If it took effect, two subscribers would lose records. A drop copy session more than
-100,000 records behind would be disconnected, and would then be served only from a later record, against R-0202. The same would happen to the order
-activity recorder, against R-0049 ([oar_external_stream.md](pubsub/oar_external_stream.md), section 13.4).
 
 ### BUG-0330: `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates {#bug_0330}
 
@@ -2461,6 +2440,8 @@ removed, and to give a ThreadSanitizer report with the exchange relaxed.
 | Impact | A setting typed with a wrong name, or left in a file after the component stopped reading it, is ignored without a word. Because every setting is required ([BUG-0370](#bug_0370)), a misspelt name usually also leaves the real setting missing, which stops the component; but a setting kept after it stopped being read, or one misspelt in a file that also has the right name, goes unnoticed |
 | Description | `TomlConfiguration` records every key a loader looks up and can list the keys in a section that nobody looked up (`unread_keys`), and a section can declare keys present on purpose. Only the `[external_messaging]` section uses this. The design for every component, and how to introduce it without breaking the existing files, is in [Configuration files, and refusing unknown keys](framework/configuration_files.md), sections 3 and 7, and is not built |
 
+## Closed
+
 ### BUG-0386: The switch that turns high availability on is called by three different names in the components' files {#bug_0386}
 
 | | |
@@ -2468,12 +2449,15 @@ removed, and to give a ThreadSanitizer report with the exchange relaxed.
 | Severity | low |
 | Found | 2026-12-26 |
 | Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 -- every component reads the switch as `ha.enabled` |
 | How | Listing every setting each component's loader reads, for the book's configuration chapter |
 | Impact | An operator setting up a component has to know which of three names its file uses. Nothing is switched wrongly today, since each loader requires its own name and the shipped files use them |
 | Description | The arbiter, the witness, the matching engine, the drop copy gateway and the order activity recorder read `ha.enabled`. The sequencer and the matching engine publisher read `ha.ha_enabled`. The FIX and binary order gateways read `sequencer.ha_enabled`, which says whether there is a second sequencer to send to |
 
-One name, `ha.enabled`, read the same way by every component, would remove the difference. For the two gateways the
-setting may be better described as whether a second sequencer is configured, since that is all it decides there.
+Decided by Andrew on 29 December 2026: one name in every component's file, the two order gateways' included, always filled in from the one
+switch in the environment file. In a gateway's file it has a section of its own, with a comment saying what it decides there: whether the
+gateway connects to a second sequencer and a second authentication service. A deployment's own files must use the new name; a component
+given a file with the old one refuses to start, naming the setting it lacks.
 
 ### BUG-0388: The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it {#bug_0388}
 
@@ -2482,13 +2466,30 @@ setting may be better described as whether a second sequencer is configured, sin
 | Severity | low |
 | Found | 2026-12-26 |
 | Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 -- the setting is removed |
 | How | Writing the book's configuration chapter, by following each setting the publisher's loader reads to the code that uses it |
 | Impact | An operator who lowers the setting expecting a subscriber that falls far behind to be dropped gets no change: no subscriber is ever dropped for falling behind. The file says there is a limit of 100,000 records when there is none |
 | Description | `MatchingEnginePublisherConfigurationLoader.cpp` reads the setting, refuses a value that is not positive, and stores it in `max_lag_records`, which nothing reads. `MatchingEnginePublisherThread.cpp` builds each of its three topic publishers with 0 in that place, and `TopicPublisher` takes 0 to mean that it keeps serving a subscriber however far behind it falls |
 
-There are two ways to settle it, and the choice is Andrew's. One is to pass the setting to the three topic publishers, so that a subscriber more than that many records behind is dropped with a TopicLagged message. The other is to remove the setting, since the WAL is kept whole all day and a subscriber can always be served from it, so that the file no longer claims a limit that does not exist. Either way, the shipped files and the book's configuration chapter change with it.
+This is the same fault as [BUG-0334](#bug_0334), whose entry gives the reasons for removing the setting. Decided by Andrew on 29 December 2026.
 
-## Closed
+### BUG-0334: The matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it {#bug_0334}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-13 |
+| Recorded | 2026-12-13 |
+| Fixed | 2026-12-29 -- the setting is removed |
+| How | Reading the code to find what happens when the order activity recorder stops reading for a long time |
+| Impact | An operator who changes `default_max_lag_records` changes nothing. No subscriber is dropped, which is what the venue needs |
+| Description | The publisher's configuration files must hold `default_max_lag_records`, and the publisher refuses to start without it. Nothing then uses the value: a subscriber is never dropped, however far behind it falls |
+
+Decided by Andrew on 29 December 2026: the setting is removed, from the publisher's files, its loader and its configuration. If it had taken
+effect, a drop copy session or the order activity recorder more than 100,000 records behind would have been disconnected and then served
+only from a later record, against R-0202 and R-0049 ([oar_external_stream.md](pubsub/oar_external_stream.md), section 13.4). The WAL is
+kept whole all day, so a subscriber however far behind can be served from it. The same fault was also recorded as
+[BUG-0388](#bug_0388).
 
 ### BUG-0389: Nothing checks at start-up that a WAL segment can hold the largest record a component writes {#bug_0389}
 

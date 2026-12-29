@@ -76,7 +76,7 @@ carries a record list, so this is purely a pacing choice, not a protocol change.
 
 Transient slowness is absorbed by the WAL and a per-topic retention window, `max_lag_records`, which `TopicPublisher` is given when it is
 made; 0 means no window. **The matching engine publisher gives 0 for each of its topics, so it never drops a subscriber for being
-behind.** Its setting `subscriber_lag.default_max_lag_records` is read but has no effect ([BUG-0334](../bug_list.md#bug_0334)).
+behind.** The WAL is kept whole all day, so a subscriber that is far behind can always be served from it.
 
 Where there is a window, "too slow" means a subscriber's acknowledged position has fallen more than
 that window behind the head of the log. When that happens:

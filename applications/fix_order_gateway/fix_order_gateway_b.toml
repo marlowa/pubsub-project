@@ -15,8 +15,12 @@ port           = ${fix_order_gateway_b_authentication_service_port}
 secondary_host = "${fix_order_gateway_b_authentication_service_secondary_host}"
 secondary_port = ${fix_order_gateway_b_authentication_service_secondary_port}
 
+[ha]
+# Whether the venue runs a second sequencer and a second authentication service for this gateway to connect to. Filled from the one
+# switch in the environment file, as in every component's configuration.
+enabled = ${ha_enabled}
+
 [sequencer]
-ha_enabled      = ${ha_enabled}
 primary_host    = "${fix_order_gateway_b_sequencer_primary_host}"
 primary_port    = ${fix_order_gateway_b_sequencer_primary_port}
 secondary_host  = "${fix_order_gateway_b_sequencer_secondary_host}"

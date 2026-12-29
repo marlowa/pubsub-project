@@ -47,12 +47,9 @@ stay_up_after_the_end_seconds = 10
 enabled = false
 
 [ha]
-ha_enabled  = false
+enabled     = false
 instance_id = 1
 role        = "primary"
-
-[subscriber_lag]
-default_max_lag_records = 100000
 
 [logging]
 applog_level = "info"

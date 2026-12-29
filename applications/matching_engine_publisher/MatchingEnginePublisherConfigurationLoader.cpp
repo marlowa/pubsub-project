@@ -126,7 +126,7 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
             }
         }
 
-        toml.get_required_except("ha.ha_enabled", config.ha_enabled);
+        toml.get_required_except("ha.enabled", config.ha_enabled);
         toml.get_required_except("ha.instance_id", config.instance_id);
         toml.get_required_except("ha.role", config.ha_role);
         if (config.ha_role != "primary" && config.ha_role != "secondary") {
@@ -160,13 +160,6 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
             config.peer_port = static_cast<uint16_t>(peer_port);
             config.lease = pubsub_itc_fw::LeaseTiming::load(toml, "MatchingEnginePublisherConfigurationLoader");
         }
-
-        int64_t max_lag_records = 0;
-        toml.get_required_except("subscriber_lag.default_max_lag_records", max_lag_records);
-        if (max_lag_records <= 0) {
-            throw pubsub_itc_fw::ConfigurationException("MatchingEnginePublisherConfigurationLoader: subscriber_lag.default_max_lag_records must be positive");
-        }
-        config.max_lag_records = max_lag_records;
 
         std::string applog_level_str;
         std::string syslog_level_str;

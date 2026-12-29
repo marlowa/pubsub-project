@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 65 open entries, and each is judged below. The figures:
+There are 62 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 65 open entries, and each is judged below. The figures:
 | New requirement | 8 |
 | Investigation | 17 |
 | Test or tool | 20 |
-| Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0386, BUG-0388 |
+| Defect that breaks no principle | 7: BUG-0309, BUG-0328, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381 |
 
 **The decisions that would unblock the most.**
 
@@ -116,7 +116,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0330](bug_list.md#bug_0330) | A test tool; the venue refuses the duplicates correctly, and a run that gives each session its own `--first-cl-ord-id` is not affected |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
-| [BUG-0334](bug_list.md#bug_0334) | The setting has no effect, and having none is what the venue needs: no subscriber is dropped for being behind |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312), [BUG-0345](bug_list.md#bug_0345), [BUG-0347](bug_list.md#bug_0347) | Each is in a test, a script, a model check or the build, not in the venue |
@@ -291,12 +290,9 @@ Twelve entries.
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
-| [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 | [BUG-0353](bug_list.md#bug_0353): memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path | **Investigation** | Eighteen alternating runs in measurement mode, 21 Dec 2026: the recorder and Kafka add 2 to 4 µs at the median, the order viewer in its first seconds about 4 more; two loops copying memory on the efficiency cores add 14 µs with no recorder at all | The same comparison on a machine like the production ones, with Kafka on machines of its own |
 | [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |
 | [BUG-0385](bug_list.md#bug_0385): the C++ components do not refuse a setting that nothing reads | **New requirement** | `TomlConfiguration` records what is read; only `[external_messaging]` refuses the rest. The design is in `framework/configuration_files.md` | Build it in the two steps that document sets out |
-| [BUG-0386](bug_list.md#bug_0386): the switch that turns high availability on has three names | **Defect that breaks no principle** | `ha.enabled` in five components, `ha.ha_enabled` in two, `sequencer.ha_enabled` in the two order gateways | One name for all |
-| [BUG-0388](bug_list.md#bug_0388): the matching engine publisher requires `subscriber_lag.default_max_lag_records` and never uses it | **Defect that breaks no principle** | Each topic publisher is built with 0, no limit, and the stored setting is read by nothing | Andrew to choose: pass it on, or remove it |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small.

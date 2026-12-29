@@ -534,7 +534,7 @@ State:
 Key callbacks:
 - `on_initial_event()`: open WAL, recover write cursor.
 - `on_app_ready_event()`: connect to both sequencer WAL listeners; begin leader-follower
-  election (if `ha_enabled`).
+  election (if `[ha] enabled`).
 - `on_connection_established(id)`: if sequencer connection — send `WalFollowRequest`.
   If topic subscriber connection — await `TopicSubscribeRequest`.
 - `on_framework_pdu_message(msg)`:
@@ -549,17 +549,15 @@ Key callbacks:
 - `on_connection_lost(id, reason)`: if sequencer — schedule reconnect. If subscriber —
   call `ExternalWalSubscriberRegistry::remove_subscriber` immediately; log at Info level.
   No cursor anchor is retained; the subscriber is responsible for persisting its own cursor.
-- `on_timer_event("housekeeping")`: check subscriber lag thresholds; disconnect slow subscribers.
-  Also log the sequencer-MEP WAL lag (see implementation note 2 below).
+- `on_timer_event("housekeeping")`: log the sequencer-MEP WAL lag (see implementation note 2 below).
 
 **Implementation notes for `MatchingEnginePublisherThread`:**
 
 1. **Slow subscriber backpressure.** The framework's per-connection isolation means a slow
    topic subscriber's TCP window filling up stalls only that connection's outbound queue —
    it does not block delivery to other subscribers and does not block MEP from receiving
-   `WalRecord` PDUs from the sequencer. The lag threshold disconnect is the enforcement
-   mechanism. During testing, verify the threshold is tuned correctly for the expected
-   throughput before declaring the fanout path healthy.
+   `WalRecord` PDUs from the sequencer. No subscriber is disconnected for
+   being behind: the WAL is kept whole all day, so it can always be served from it.
 
 2. **Sequencer-MEP WAL lag monitoring.** If MEP's consumption of `WalRecord` PDUs from the
    sequencer is slow, delivery latency to topic subscribers increases — and this lag may be
@@ -683,7 +681,7 @@ listen_port = 7040
 listen_port = 7041
 
 [ha]
-ha_enabled           = ${matching_engine_publisher_ha_enabled}
+enabled              = ${ha_enabled}
 instance_id          = ${matching_engine_publisher_instance_id}
 peer_host            = "${matching_engine_publisher_peer_host}"
 peer_port            = 7044
@@ -692,12 +690,6 @@ arbiter_port         = 7100
 
 [wal]
 directory = "${matching_engine_publisher_wal_directory}"
-
-[subscriber_lag]
-# Per-subscriber lag threshold in number of records. A subscriber whose
-# cursor falls this far behind MEP's WAL head is disconnected.
-# Configure per subscriber_id if needed; this is the default.
-default_max_lag_records = 100000
 
 [wal_retention]
 # Minimum retention window. MEP never truncates records newer than this
@@ -793,7 +785,6 @@ New substitution sections needed:
 network_listen_host             = "127.0.0.1"
 sequencer_wal_host              = "127.0.0.1"
 sequencer_wal_secondary_host    = "127.0.0.1"
-ha_enabled                      = true
 instance_id                     = 1
 peer_host                       = "127.0.0.1"
 arbiter_primary_host            = "127.0.0.1"
@@ -806,7 +797,6 @@ wal_directory                   = "var/mep_primary_wal"
 [order_activity_recorder_primary]
 mep_orders_host              = "127.0.0.1"
 mep_execution_reports_host   = "127.0.0.1"
-ha_enabled                   = true
 instance_id                  = 1
 peer_host                    = "127.0.0.1"
 arbiter_primary_host         = "127.0.0.1"

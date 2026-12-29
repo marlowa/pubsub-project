@@ -89,7 +89,7 @@ Some keys are legitimately present in a file but not read in a particular config
 The loader must say so explicitly. It declares the section or key, and the reason, for example:
 
 ```
-ha: ha_enabled is false
+ha: ha.enabled is false
 external_messaging.pulsar: system is kafka
 ```
 

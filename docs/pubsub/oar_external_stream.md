@@ -2271,7 +2271,7 @@ how far behind a subscriber may fall: past a retention window, the publisher sto
 other subscribers that gap is explicit and recoverable. For OAR it would be a permanent loss of
 events, which R-0049 forbids, and a long outage of the external messaging system, with OAR not
 reading, is exactly what would cause it. So the retention window must never apply to OAR. The matching engine publisher applies none to any
-subscriber; its setting `default_max_lag_records` has no effect ([BUG-0334](../bug_list.md#bug_0334)). The
+subscriber. The
 publisher keeps every record OAR has not acknowledged, however long that is. It also keeps the records OAR has
 acknowledged, until the end of the day, because no WAL is trimmed during the day. However far behind OAR falls, trading goes on, and the publisher reports it at
 Critical once the oldest record OAR has not acknowledged is older than `backlog_alarm_after` (section 13.2).

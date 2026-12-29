@@ -73,7 +73,7 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
     }
     config.instance_id = static_cast<int16_t>(instance_id);
     toml.get_required_except("network.execution_report_listen_host", config.execution_report_listen_host);
-    toml.get_required_except("sequencer.ha_enabled", config.ha_enabled);
+    toml.get_required_except("ha.enabled", config.ha_enabled);
     toml.get_required_except("sequencer.primary_host", config.sequencer_primary_host);
 
     int32_t listen_port = 0;

@@ -35,7 +35,7 @@ nothing, because there are no orders yet to report on.
 Both instances make all of these connections, whichever of them leads, so a follower that takes the
 lead already holds every connection it needs.
 
-**With high availability off** (`[ha] ha_enabled = false`), the sequencer takes the next leadership
+**With high availability off** (`[ha] enabled = false`), the sequencer takes the next leadership
 epoch and leads at once. It connects to no arbiter, no peer and no secondary matching engine, and
 nothing waits for a follower.
 
@@ -73,7 +73,7 @@ In the development environment. The preprod, prod and test-1 environment files u
 | `[network] listen_port`, `execution_report_listen_port` | This sequencer's order listener and report listener |
 | `[[gateway]] protocol`, `instance`, `enabled`, `host`, `port` | One entry for each gateway instance: its protocol (1 for FIX, 2 for binary), its instance number, and its report listener. An entry with `enabled = false` is skipped, and a sequencer with no enabled entry refuses to start |
 | `[matching_engine]`, `[matching_engine_secondary]` | The two matching engines' order listeners |
-| `[ha] ha_enabled`, `instance_id` | The venue-wide high availability switch, and this instance's number |
+| `[ha] enabled`, `instance_id` | The venue-wide high availability switch, and this instance's number |
 | `[ha] arbiter_primary_*`, `arbiter_secondary_*` | The two arbiters |
 | `[peer] listen_port`, `host`, `port` | The connection to the peer sequencer: this instance listens on one port and connects to the other's |
 | `[lease]` | The lease period, the allowance for clock drift and the renewal interval, from the environment's shared values so that every voter agrees |
