@@ -2663,17 +2663,17 @@ connection with 3,000 reports on their way to it; scenario 179 has a member give
 has not reached. In each the member must be sent exactly the reports it should be, compared by sequence number with
 every report the WAL holds for its session.
 
-### BUG-0400: Four scenarios cannot pass, because each logs a member on while the client that placed its first orders still has that comp id's session {#bug_0400}
+### BUG-0400: Five scenarios cannot pass, because each logs a member on while the client that placed its first orders still has that comp id's session {#bug_0400}
 
 | | |
 |---|---|
 | Severity | medium |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
-| Fixed | 2026-12-28 -- scenarios 85, 94, 95 and 164 of `ha_test.py` end the first client's session before they log the member on, as the other scenarios do. Each now passes. Every scenario was searched for the same mistake, and only these four had it |
+| Fixed | 2026-12-28 -- scenarios 85, 94, 95, 128 and 164 of `ha_test.py` end the first client's session before they log the member on, as the other scenarios do. Each now passes. Scenario 128 was found on 29 December by a run of the whole set, having been missed by a search for the same mistake |
 | How | Running scenario 95 to check the renaming of a file of message definitions |
-| Impact | On the venue, none. The four scenarios test an operator's halt and its lift, orders held when a halt cancels the book, and many members logging on at once, and none of that was tested until this was found |
-| Description | These four scenarios first have a client log on as `CLIENT` and place 1,000 orders, and leave it logged on. Each then logs a second client on under the same comp id. The FIX gateway refuses that logon, because a comp id has one session at a time on a gateway ([BUG-0365](#bug_0365)), so the scenario stops there |
+| Impact | On the venue, none. The five scenarios test an operator's halt and its lift, orders held when a halt cancels the book, a leader whose lease has run out, and many members logging on at once, and none of that was tested until this was found |
+| Description | These five scenarios first have a client log on as `CLIENT` and place 1,000 orders, and leave it logged on. Each then logs a second client on under the same comp id. The FIX gateway refuses that logon, because a comp id has one session at a time on a gateway ([BUG-0365](#bug_0365)), so the scenario stops there |
 
 The gateway has refused a second logon since [BUG-0365](#bug_0365) was fixed on 27 December 2026. The whole set of scenarios had last been
 run earlier the same day.

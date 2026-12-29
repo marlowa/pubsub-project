@@ -17841,6 +17841,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("leader acts on nothing after its lease: sequencer_primary is not leading")
             primary_config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
             primary_wal = primary_config.parent / installed_toml_section_value(primary_config, "wal", "directory")
+            # The gateway lets a comp id have one session at a time, and the client that placed the baseline orders is logged on as this one.
+            if member_proc is not None:
+                stop_member_client(member_proc)
+                member_proc = None
+                time.sleep(_RAW_CLIENT_SETTLE)
             member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
             member.connect()
             member.logon(reset_seq_num=True)
