@@ -5358,8 +5358,9 @@ _SCENARIOS: list[Scenario] = [
     # BUG-0202. A sequencer sends reports to a gateway on a connection it makes to the gateway, apart from the gateway's
     # connection to it for orders. Here both sequencers' connections for reports to fix_order_gateway_a go through a
     # relay this script runs, which at first accepts nothing, so the leading sequencer has no connection for reports to
-    # the gateway while the gateway can send it orders. A member sends 50 orders, which are sequenced and answered by the
-    # engine. The sequencer must hold their reports, say so, and send none until the relay lets the connection through;
+    # the gateway while the gateway can send it orders. A member logs on and sends 50 orders. It is not up to date, so their
+    # reports are sent from the WAL, each once, when the relay lets the connection through. The relay then takes the connection
+    # away again. The member, now up to date, sends 50 more orders, which are sequenced and answered by the engine. The sequencer must hold their reports, say so, and send none until the relay lets the connection through;
     # then every order must be reported to the member exactly once.
     Scenario(
         number=81,
@@ -9358,6 +9359,8 @@ def config_with_other_identifier_secret(config: Path) -> Path:
 # Scenario 81: the relay port for the sequencers' connection for reports to fix_order_gateway_a, and the port the
 # gateway listens on for it.
 _GATEWAY_REPORT_RELAY_PORTS = {11931: 11010}
+# The name a sequencer gives that connection in its test events.
+_GATEWAY_REPORT_SERVICE = "gateway_1_1"
 
 
 def config_with_gateway_report_relay(config: Path) -> Path:
@@ -19251,9 +19254,41 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 member.close()
                 die("gateway reports: the raw client could not log on.")
 
+            # The member logged on while the sequencer had no connection to send it reports on, so what it is sent first comes from
+            # the WAL once there is one (docs/availability/pacing_each_members_reports.md, section 6). Those reports are not held one
+            # by one. The scenario is about a member that is up to date, so the connection is let through until it is, and then taken away.
+            run_tag = datetime.now().strftime("%H%M%S")
+            first_orders = [f"gwfirst-{run_tag}-{number}" for number in range(1, 51)]
+            for cl_ord_id in first_orders:
+                member.new_order_single(cl_ord_id)
+            if any(m.get(35) == "8" for m in member.receive(timeout=1.0)):
+                member.close()
+                die("gateway reports: a report reached the member while the sequencer had no connection for reports to its gateway, so the "
+                    "relay did not keep the connection away and nothing here was tested.")
+            first_relay = PortRelay(_GATEWAY_REPORT_RELAY_PORTS)
+            first_relay.start()
+            first_reports: list[str] = []
+            deadline = time.monotonic() + 20.0
+            while len(set(first_reports)) < len(first_orders) and time.monotonic() < deadline:
+                first_reports += [m.get(11) for m in member.receive(timeout=0.5) if m.get(35) == "8" and m.get(39) == "0" and m.get(97) != "Y"]
+            first_reports += [m.get(11) for m in member.receive(timeout=1.0) if m.get(35) == "8" and m.get(39) == "0" and m.get(97) != "Y"]
+            lost_from = _TEST_EVENTS.mark()
+            first_relay.stop()
+            if sorted(first_reports) != sorted(first_orders):
+                member.close()
+                die(f"gateway reports: the member logged on and placed {len(first_orders)} orders while the sequencer had no connection for reports to "
+                    f"its gateway. Once it had one, the member was sent {len(first_reports)} reports, for {len(set(first_reports))} of the orders, "
+                    "not one for each.")
+            log(f"  the member logged on and placed {len(first_orders)} orders with no connection for reports, and was sent each report once it "
+                "was made -- OK")
+            if _TEST_EVENTS.wait_for(message_of(_TEST_EVENTS.messages.ConnectionChanged, "sequencer_primary", service=_GATEWAY_REPORT_SERVICE, made=False),
+                                     timeout=10.0, since=lost_from) is None:
+                member.close()
+                die("gateway reports: sequencer_primary never reported the loss of its connection for reports to fix_order_gateway_a.")
+            log("  the member is up to date, and sequencer_primary has lost its connection for reports to the member's gateway")
+
             events_from = _TEST_EVENTS.mark()
             sequencer_events = "sequencer_test_events"
-            run_tag = datetime.now().strftime("%H%M%S")
             sent = [f"gwheld-{run_tag}-{number}" for number in range(1, 51)]
             for cl_ord_id in sent:
                 member.new_order_single(cl_ord_id)

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 402 |
+| Bugs recorded | 403 |
 | Open | 70 (36 defects, 34 tasks) |
-| Closed | 332 |
-| Next id | BUG-0403 |
+| Closed | 333 |
+| Next id | BUG-0404 |
 
 ## Open bugs by severity
 
@@ -2595,6 +2595,21 @@ handles no orders, so it can wait there. A scenario makes the write slow at a ch
 **Principle.** Breaks F4: no order-handling thread waits for the disk.
 
 ## Closed
+
+### BUG-0403: Scenarios 81 and 101 cannot pass, because the member they use is not up to date when its reports are to be held {#bug_0403}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 -- both scenarios let the sequencer connect to the gateway until the member is up to date, and then take the connection away. Both pass |
+| How | A run of the whole set of scenarios |
+| Impact | On the venue, none. The scenarios test that the leading sequencer holds reports for a gateway it has no connection to, and that they survive the death of the leader, and neither was tested until this was found |
+| Description | In both scenarios a member logged on and traded while the leading sequencer had no connection to its gateway for reports, and the sequencer was expected to hold each report. Since [BUG-0379](#bug_0379) was fixed, a member that has just logged on is sent its reports from the WAL until it is up to date, so the sequencer has no need to hold them, and keeps the member's request until the connection is made. The scenarios waited for reports to be held and none were |
+
+The first half of each scenario now checks that case too: the member logs on and places 50 orders while there is no connection, and must be sent
+the report of each exactly once when there is one.
 
 ### BUG-0402: Scenario 71 cannot pass, because it gives the FIX gateway a configuration the gateway refuses {#bug_0402}
 
