@@ -72,7 +72,7 @@ struct Options {
     std::string host{"127.0.0.1"};
     uint16_t port{9890};
     std::string comp_id_prefix{"LOADCLIENT"};
-    std::string password{"stubpassword"};
+    std::string password{"loadclientpassword"};
     std::string target_comp_id{"BINARY-GATEWAY"};
     std::string symbol{"AAPL"};
     int session_count{1};
@@ -162,7 +162,7 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("          [--sessions N] [--orders-per-burst N] [--bursts N] [--rate N]\n");
             fmt::print("          [--first-cl-ord-id N] [--cancel-ratio F]\n");
             fmt::print("          [--last-report-directory DIRECTORY]\n\n");
-            fmt::print("  --password          SCRAM password for every session (default stubpassword)\n");
+            fmt::print("  --password          SCRAM password for every session (default loadclientpassword)\n");
             fmt::print("  --target-comp-id    the venue name to send; must match the gateway\n");
             fmt::print("  --sessions          concurrent logged-on sessions, each with its own comp id\n");
             fmt::print("  --orders-per-burst  orders each session sends per burst (default 1000)\n");

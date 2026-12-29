@@ -10,7 +10,7 @@
 // functions rather than through the framework, so it also demonstrates that a client
 // needs nothing from pubsub_itc_fw beyond the PDU header layout.
 //
-//   binary_client --host 127.0.0.1 --port 9890 --comp-id BINCLIENT --orders 5
+//   binary_client --host 127.0.0.1 --port 9890 --comp-id LOADCLIENT --orders 5
 
 #include <arpa/inet.h>
 #include <asm-generic/socket.h>
@@ -52,8 +52,8 @@ constexpr size_t decode_arena_size = 64 * 1024;
 struct Options {
     std::string host{"127.0.0.1"};
     uint16_t port{9890};
-    std::string comp_id{"BINCLIENT"};
-    std::string password{"stubpassword"};
+    std::string comp_id{"LOADCLIENT"};
+    std::string password{"loadclientpassword"};
     std::string target_comp_id{"BINARY-GATEWAY"};
     std::string symbol{"AAPL"};
     int order_count{1};

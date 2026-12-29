@@ -262,7 +262,7 @@ comp id.
 `bin/binary_client` logs on, sends orders, and prints the ERs that come back:
 
 ```
-binary_client --port 9890 --comp-id BINCLIENT --password stubpassword --orders 3
+binary_client --port 9890 --comp-id LOADCLIENT --password loadclientpassword --orders 3
 ```
 
 It uses plain sockets and the generated codecs rather than the framework, which shows that a
