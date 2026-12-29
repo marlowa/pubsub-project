@@ -14,8 +14,10 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
+#include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
+#include <pubsub_itc_fw/Wal.hpp>
 
 namespace sequencer {
 
@@ -245,6 +247,14 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: wal.segment_size must be positive");
         }
         config.wal_segment_size = static_cast<size_t>(segment_size_bytes);
+        // A record is itself sent as one message, to the other instance and to subscribers, so none is larger than a message may be.
+        const size_t largest_record = pubsub_itc_fw::ReactorConfiguration{}.largest_message_bytes;
+        const size_t smallest_segment = pubsub_itc_fw::Wal::smallest_segment_size_for(largest_record);
+        if (config.wal_segment_size < smallest_segment) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: wal.segment_size is " + std::to_string(config.wal_segment_size) +
+                                                        " bytes, and must be at least " + std::to_string(smallest_segment) +
+                                                        " to hold a record as large as the largest message, " + std::to_string(largest_record) + " bytes");
+        }
         int64_t segments_kept_ready = 0;
         toml.get_required_except("wal.segments_kept_ready", segments_kept_ready);
         if (segments_kept_ready < 1) {

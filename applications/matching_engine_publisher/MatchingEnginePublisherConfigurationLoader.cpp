@@ -13,8 +13,10 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
+#include <pubsub_itc_fw/ReactorConfiguration.hpp>
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
+#include <pubsub_itc_fw/Wal.hpp>
 
 namespace matching_engine_publisher {
 
@@ -24,7 +26,10 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
     if (!ok) {
         throw pubsub_itc_fw::ConfigurationException("MatchingEnginePublisherConfigurationLoader: failed to load '" + file_path + "': " + error);
     }
+    return load(toml);
+}
 
+MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader::load(const pubsub_itc_fw::TomlConfiguration& toml) {
     MatchingEnginePublisherConfiguration config;
 
     auto validate_port = [&](int32_t port, const std::string& name) {
@@ -68,6 +73,14 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
             throw pubsub_itc_fw::ConfigurationException("MatchingEnginePublisherConfigurationLoader: wal.segment_size must be positive");
         }
         config.wal_segment_size = static_cast<size_t>(wal_segment_size);
+        // A record is itself sent as one message, to the other instance and to subscribers, so none is larger than a message may be.
+        const size_t largest_record = pubsub_itc_fw::ReactorConfiguration{}.largest_message_bytes;
+        const size_t smallest_segment = pubsub_itc_fw::Wal::smallest_segment_size_for(largest_record);
+        if (config.wal_segment_size < smallest_segment) {
+            throw pubsub_itc_fw::ConfigurationException(
+                "MatchingEnginePublisherConfigurationLoader: wal.segment_size is " + std::to_string(config.wal_segment_size) + " bytes, and must be at least " +
+                std::to_string(smallest_segment) + " to hold a record as large as the largest message, " + std::to_string(largest_record) + " bytes");
+        }
         int64_t segments_kept_ready = 0;
         toml.get_required_except("wal.segments_kept_ready", segments_kept_ready);
         if (segments_kept_ready < 1) {
@@ -177,9 +190,9 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
-
-            config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
         }
+        // Read whether or not the component is pinned: serving measurements has nothing to do with pinning.
+        config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
         toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
         toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);

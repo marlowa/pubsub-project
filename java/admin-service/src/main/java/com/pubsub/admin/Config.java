@@ -33,6 +33,12 @@ public record Config(
         int sequencerOperatorSecondaryPort,
         String operatorCertificatesDirectory
 ) {
+    /**
+     * Reads the service's settings. Every one must be in the file, though its value may be empty, so that anyone reading the
+     * file sees every value the service runs on.
+     *
+     * @throws IllegalStateException when the file cannot be read, or a setting is missing; the message names the setting
+     */
     public static Config load() {
         Properties props = new Properties();
         try (InputStream stream = Config.class.getResourceAsStream("/application.properties")) {
@@ -43,33 +49,44 @@ public record Config(
         } catch (IOException e) {
             throw new IllegalStateException("Failed to load application.properties", e);
         }
+        return from(props);
+    }
 
+    static Config from(Properties props) {
         return new Config(
-                env("PUBSUB_DB_URL",      props.getProperty("db.url")),
-                env("PUBSUB_DB_USERNAME", props.getProperty("db.username")),
-                env("PUBSUB_APP_DB_PASSWORD", props.getProperty("db.password")),
-                props.getProperty("db.table-prefix", "pubsub_"),
-                Boolean.parseBoolean(props.getProperty("auth-service.enabled", "true")),
-                props.getProperty("auth-service.host", "127.0.0.1"),
-                Integer.parseInt(props.getProperty("auth-service.admin-port", "7072")),
-                props.getProperty("auth-service.secondary-host", ""),
-                Integer.parseInt(props.getProperty("auth-service.secondary-admin-port", "0")),
-                Integer.parseInt(props.getProperty("server.port", "8082")),
-                props.getProperty("admin.users-file", "admin_users.toml"),
-                props.getProperty("brand.name", "PubSub Admin"),
-                props.getProperty("brand.logo-url", ""),
-                props.getProperty("brand.css-file", ""),
-                props.getProperty("technical-events.primary-host", ""),
-                Integer.parseInt(props.getProperty("technical-events.primary-port", "0")),
-                props.getProperty("technical-events.secondary-host", ""),
-                Integer.parseInt(props.getProperty("technical-events.secondary-port", "0")),
-                props.getProperty("end-of-day.last-state-file", ""),
-                props.getProperty("sequencer-operator.primary-host", ""),
-                Integer.parseInt(props.getProperty("sequencer-operator.primary-port", "0")),
-                props.getProperty("sequencer-operator.secondary-host", ""),
-                Integer.parseInt(props.getProperty("sequencer-operator.secondary-port", "0")),
-                props.getProperty("operator.certificates-directory", "")
+                env("PUBSUB_DB_URL",      required(props, "db.url")),
+                env("PUBSUB_DB_USERNAME", required(props, "db.username")),
+                env("PUBSUB_APP_DB_PASSWORD", required(props, "db.password")),
+                required(props, "db.table-prefix"),
+                Boolean.parseBoolean(required(props, "auth-service.enabled")),
+                required(props, "auth-service.host"),
+                Integer.parseInt(required(props, "auth-service.admin-port")),
+                required(props, "auth-service.secondary-host"),
+                Integer.parseInt(required(props, "auth-service.secondary-admin-port")),
+                Integer.parseInt(required(props, "server.port")),
+                required(props, "admin.users-file"),
+                required(props, "brand.name"),
+                required(props, "brand.logo-url"),
+                required(props, "brand.css-file"),
+                required(props, "technical-events.primary-host"),
+                Integer.parseInt(required(props, "technical-events.primary-port")),
+                required(props, "technical-events.secondary-host"),
+                Integer.parseInt(required(props, "technical-events.secondary-port")),
+                required(props, "end-of-day.last-state-file"),
+                required(props, "sequencer-operator.primary-host"),
+                Integer.parseInt(required(props, "sequencer-operator.primary-port")),
+                required(props, "sequencer-operator.secondary-host"),
+                Integer.parseInt(required(props, "sequencer-operator.secondary-port")),
+                required(props, "operator.certificates-directory")
         );
+    }
+
+    private static String required(Properties props, String name) {
+        String value = props.getProperty(name);
+        if (value == null) {
+            throw new IllegalStateException("application.properties does not give the setting " + name);
+        }
+        return value;
     }
 
     /** Returns the environment variable value if set, otherwise the fallback. */

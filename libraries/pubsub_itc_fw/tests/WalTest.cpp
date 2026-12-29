@@ -96,6 +96,18 @@ class WalClassTest : public ::testing::Test {
 
 // Construction and initial state
 
+TEST_F(WalClassTest, TheSmallestSegmentForARecordHoldsItAndOneByteLessDoesNot) {
+    constexpr size_t record_size = 1000;
+    const std::vector<uint8_t> record(record_size, 7);
+    const size_t smallest = Wal::smallest_segment_size_for(record_size);
+    Wal wal;
+    wal.open(dir_ + "/large_enough", smallest);
+    EXPECT_NO_THROW(wal.append(1, 100, record.data(), static_cast<int>(record.size()), 0, 1));
+    Wal wal_too_small;
+    wal_too_small.open(dir_ + "/too_small", smallest - 1);
+    EXPECT_THROW(wal_too_small.append(1, 100, record.data(), static_cast<int>(record.size()), 0, 1), PubSubItcException);
+}
+
 TEST_F(WalClassTest, NotOpenByDefault) {
     const Wal wal;
     EXPECT_FALSE(wal.is_open());

@@ -26,6 +26,7 @@
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/StringUtils.hpp>
 #include <pubsub_itc_fw/WalCursor.hpp>
+#include <pubsub_itc_fw/WalEntryChecks.hpp>
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 #include <pubsub_itc_fw/WalReader.hpp>
@@ -38,6 +39,11 @@ std::string Wal::snapshot_path() const {
 
 std::string Wal::segment_path_for_delete(uint64_t seg_num) const {
     return directory_ + fmt::format("/wal_{:06}.log", seg_num);
+}
+
+size_t Wal::smallest_segment_size_for(size_t largest_record) {
+    // WalWriter puts its own header before each entry and a checksum after it, and Wal puts its header before the record.
+    return sizeof(wal_entry_checks::EntryHeader) + wal_entry_header_size + largest_record + sizeof(uint32_t);
 }
 
 int64_t Wal::open(const std::string& directory, size_t segment_size, ReplayCallback replay_callback, WalOpenMode open_mode) {

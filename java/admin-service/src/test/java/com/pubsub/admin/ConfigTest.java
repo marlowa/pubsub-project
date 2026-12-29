@@ -3,14 +3,18 @@
 
 package com.pubsub.admin;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigTest {
     @Test
-    void loadReadsDefaultsFromPropertiesFile() {
+    void loadReadsThePropertiesFile() {
         Config config = Config.load();
 
         assertEquals("jdbc:postgresql://localhost:5432/pubsub", config.dbUrl());
@@ -24,5 +28,21 @@ class ConfigTest {
         assertEquals("", config.brandLogoUrl());
         assertEquals("", config.brandCssFile());
         assertEquals("admin_users.toml", config.adminUsersFile());
+    }
+
+    @Test
+    void aMissingSettingIsRefusedByName() throws IOException {
+        Properties complete = new Properties();
+        try (InputStream stream = ConfigTest.class.getResourceAsStream("/application.properties")) {
+            complete.load(stream);
+        }
+        assertEquals(24, complete.size());
+        for (String name : complete.stringPropertyNames()) {
+            Properties incomplete = new Properties();
+            incomplete.putAll(complete);
+            incomplete.remove(name);
+            IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> Config.from(incomplete), name);
+            assertTrue(refusal.getMessage().endsWith(" " + name), refusal.getMessage());
+        }
     }
 }

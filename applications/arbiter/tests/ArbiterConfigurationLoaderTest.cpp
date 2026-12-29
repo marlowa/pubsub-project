@@ -15,7 +15,7 @@ namespace {
 // Everything the loader requires apart from the pairs, so that each test below varies only the
 // [[voting_pair]] and [own_pair] tables and nothing else can be why it fails. Taken from
 // applications/arbiter/arbiter_primary.toml with values in place of the deployment's placeholders,
-// and with pinning off, so that the metrics section is not needed.
+// and with pinning off, so that no CPU layout file is needed.
 constexpr const char* required_sections = R"(
 [network]
 listen_host = "127.0.0.1"
@@ -66,6 +66,13 @@ secondary_port = 0
 
 [end_of_day]
 last_state_file = "/run/venue/arbiter_primary.last_state"
+
+[metrics]
+enabled     = true
+application = "venue"
+component   = "arbiter_primary"
+listen_host = "127.0.0.1"
+listen_port = 0
 )";
 
 // The venue's pairs, as arbiter_primary.toml configures them.
@@ -206,4 +213,11 @@ name    = "sequencer"
 pair_id = 1
 )");
     EXPECT_NE(refusal.find("own_pair"), std::string::npos) << refusal;
+}
+
+TEST(ArbiterConfigurationLoaderTest, ReadsTheMetricsSettingsWithPinningOff) {
+    const auto config = load_with_pairs(venue_pairs);
+    EXPECT_FALSE(config.cpu_pinning_enabled);
+    EXPECT_TRUE(config.metrics_configuration.enabled);
+    EXPECT_EQ(config.metrics_configuration.application, "venue");
 }

@@ -118,9 +118,9 @@ ArbiterConfiguration ArbiterConfigurationLoader::load(const pubsub_itc_fw::TomlC
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
-
-            config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
         }
+        // Read whether or not the component is pinned: serving measurements has nothing to do with pinning.
+        config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
         config.test_events = pubsub_itc_fw::TestEventsConfigurationLoader::load(toml);
         toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 

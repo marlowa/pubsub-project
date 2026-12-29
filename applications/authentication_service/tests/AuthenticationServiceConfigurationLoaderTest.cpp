@@ -66,6 +66,13 @@ secondary_port = 0
 
 [end_of_day]
 last_state_file = "/run/venue/authentication_service_a.last_state"
+
+[metrics]
+enabled     = true
+application = "venue"
+component   = "authentication_service_a"
+listen_host = "127.0.0.1"
+listen_port = 0
 )";
 
 const std::string stored_key_hex(64, 'a');
@@ -136,6 +143,13 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsTheListenerAndTheInact
     EXPECT_EQ(config.listen_port, 11'070);
     EXPECT_EQ(config.admin_listen_port, 11'072);
     EXPECT_EQ(config.connection_inactivity_limit, std::chrono::seconds(600));
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsTheMetricsSettingsWithPinningOff) {
+    const auto config = load(credential("MEMBER1"));
+    EXPECT_FALSE(config.cpu_pinning_enabled);
+    EXPECT_TRUE(config.metrics_configuration.enabled);
+    EXPECT_EQ(config.metrics_configuration.application, "venue");
 }
 
 TEST_F(AuthenticationServiceConfigurationLoaderTest, ReadsAnInactivityLimitGivenInMinutes) {

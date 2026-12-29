@@ -413,6 +413,18 @@ TEST(SequencerConfigurationLoaderTest, RejectsADefaultShareOfNone) {
     EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
 }
 
+TEST(SequencerConfigurationLoaderTest, RejectsASegmentTooSmallForTheLargestRecord) {
+    const std::string shipped = "segment_size              = 4194304";
+    // The largest message is 1 MiB, and a segment of exactly that has no room for what the WAL stores around a record.
+    const std::string too_small = "segment_size              = 1048576";
+    std::string sections(required_sections);
+    sections.replace(sections.find(shipped), shipped.size(), too_small);
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
+    EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
+}
+
 TEST(SequencerConfigurationLoaderTest, ReadsWhatACommandAddsToTheWal) {
     const auto config = load_with_gateways(one_gateway);
     EXPECT_EQ(config.wal_bytes_for_each_command, 833);

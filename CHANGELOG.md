@@ -11,6 +11,11 @@ change in any release.
 
 ### Changed
 
+- **More wrong configurations are refused at start-up.** The administration service refuses a properties file that leaves out any
+  setting, naming it, where it used to use a value written in its code (BUG-0384). The sequencer and the matching engine
+  publisher refuse a WAL segment too small for the largest record (BUG-0389).
+- **The arbiters, the witness, the authentication services and the matching engine publishers serve their measurements whether or
+  not they are pinned to processors** (BUG-0387).
 - **`leader_follower.dsl` is now `venue_messages.dsl`.** It holds the messages the venue's components send one another, most
   of which have nothing to do with which instance leads. The generated C++ header and Python module, and the admin service's
   Java class, `VenueMessages`, are renamed with it.

@@ -46,6 +46,8 @@ add_executable(matching_engine_publisher_tests
         tests/EndOfDayStopTest.cpp
         tests/ReplayStopTest.cpp
         tests/ReplayPaceTest.cpp
+        tests/MatchingEnginePublisherConfigurationLoaderTest.cpp
+        MatchingEnginePublisherConfigurationLoader.cpp
 )
 
 target_include_directories(matching_engine_publisher_tests PRIVATE
@@ -53,6 +55,7 @@ target_include_directories(matching_engine_publisher_tests PRIVATE
 )
 
 target_link_libraries(matching_engine_publisher_tests PRIVATE
+        pubsub_itc_fw
         GTest::gtest_main
 )
 

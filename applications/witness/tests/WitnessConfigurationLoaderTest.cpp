@@ -13,8 +13,8 @@
 namespace {
 
 // Everything the loader requires apart from the pair, taken from applications/witness/witness.toml
-// with values in place of the deployment's placeholders, and with pinning off, so that the metrics
-// section is not needed.
+// with values in place of the deployment's placeholders, and with pinning off, so that no CPU
+// layout file is needed.
 constexpr const char* required_sections = R"(
 [network]
 listen_host = "127.0.0.1"
@@ -52,6 +52,13 @@ secondary_port = 0
 
 [end_of_day]
 last_state_file = "/run/venue/witness.last_state"
+
+[metrics]
+enabled     = true
+application = "venue"
+component   = "witness"
+listen_host = "127.0.0.1"
+listen_port = 0
 )";
 
 witness::WitnessConfiguration load_with_pair(const std::string& pair_table) {
@@ -103,4 +110,11 @@ name    = ""
 pair_id = 4
 )");
     EXPECT_NE(refusal.find("voting_pair.name must not be empty"), std::string::npos) << refusal;
+}
+
+TEST(WitnessConfigurationLoaderTest, ReadsTheMetricsSettingsWithPinningOff) {
+    const auto config = load_with_pair("[voting_pair]\nname = \"arbiter\"\npair_id = 4\n");
+    EXPECT_FALSE(config.cpu_pinning_enabled);
+    EXPECT_TRUE(config.metrics_configuration.enabled);
+    EXPECT_EQ(config.metrics_configuration.application, "venue");
 }

@@ -123,6 +123,17 @@ class Wal {
     Wal& operator=(const Wal&) = delete;
 
     /**
+     * @brief The smallest segment that can hold a record of a given size, with what the WAL stores around it.
+     *
+     * A configuration loader uses it to refuse, at start-up, a segment size too small for the largest record the component
+     * can write. Otherwise append() throws when the first such record is written, which may be in the middle of a trading day.
+     *
+     * @param[in] largest_record The size in bytes of the largest record that will be given to append().
+     * @return The segment size in bytes.
+     */
+    [[nodiscard]] static size_t smallest_segment_size_for(size_t largest_record);
+
+    /**
      * @brief Opens (or creates) the WAL and replays any uncommitted records.
      *
      * Loads the snapshot (if present), replays post-snapshot WAL entries to

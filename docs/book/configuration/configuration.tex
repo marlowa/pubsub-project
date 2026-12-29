@@ -129,10 +129,7 @@ authentication service and the FIX and binary order gateways. \\
 \label{subsec:configuration:metrics}
 
 Each component can serve its measurements for Prometheus to collect, as described in
-\cref{ch:metrics}. Every component reads these five settings, whether metrics are on or off, with
-one exception: the arbiter, the witness, the authentication service and the matching engine
-publisher read them only when processor pinning is on, and otherwise serve no measurements, which
-is a defect recorded in the bug list as BUG-0387.
+\cref{ch:metrics}. Every component reads these five settings, whether metrics are on or off.
 
 \begin{longtable}{@{}p{0.30\textwidth}p{0.64\textwidth}@{}}
 \toprule
@@ -458,7 +455,8 @@ Setting & Meaning \\
 \endhead
 \texttt{wal.directory} & The directory that holds the write-ahead log. \\
 \texttt{wal.segment\_size} & The size in bytes of each of the files the log is made of, its
-segments. Must be positive. \\
+segments. Must be large enough for a record as large as the largest message the venue's components
+send one another, 1~MiB, and the 42 bytes the log stores around it; the component refuses to start otherwise. \\
 \texttt{wal.segments\_kept\_ready} & How many empty segments a helper thread keeps made and ready
 ahead of the one being written, so that the thread writing the log has to make one itself only if
 the disk stalls for as long as filling this many takes. At least 1. \\
@@ -729,7 +727,7 @@ Setting & Meaning \\
 \endhead
 \texttt{wal.directory} & The directory that holds the publisher's copy of the log. \\
 \texttt{wal.segment\_size} & The size in bytes of each of the files the copy is made of. Must be
-positive. \\
+large enough for the largest record, as for the sequencer (\cref{subsec:configuration:sequencer:wal}). \\
 \texttt{wal.segments\_kept\_ready} & How many empty segments are kept made ahead of the one being
 written, as for the sequencer (\cref{subsec:configuration:sequencer:wal}). At least 1. \\
 \texttt{wal.snapshot\_\allowbreak{}interval\_\allowbreak{}seconds} & How often the publisher records in a small file, in the

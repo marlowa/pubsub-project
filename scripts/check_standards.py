@@ -44,6 +44,10 @@ Checks implemented:
       away, or one whose result decides whether the setting is read or a missing setting is replaced, except where the
       table of permitted optional settings lists it with its reason (BUG-0370)
 
+For Java:
+  35. A property read with a default, getProperty(name, default), in a component's own code: a setting left out of the
+      file would go unnoticed (BUG-0384)
+
 And, for every file of the project rather than C++ alone, when the whole tree is checked:
   34. A file or directory name containing a space or any other white space character, among the files git tracks and the
       new files it would add
@@ -1705,6 +1709,19 @@ def check_optional_settings(path: Path, lines: list[str], stripped: list[str]) -
     return violations
 
 
+_PROPERTY_WITH_DEFAULT_RE = re.compile(r'\bgetProperty\s*\(\s*"[^"]*"\s*,')
+
+
+def check_java_property_defaults(path: Path, lines: list[str]) -> list[Violation]:
+    """Flag a Java component reading a setting with a default, so that the file may leave it out. Tests are not checked."""
+    if path.suffix != '.java' or '/src/main/' not in path.as_posix():
+        return []
+    return [Violation(path, i + 1,
+                      "getProperty with a default lets the file leave the setting out, and nothing then shows what value is used. "
+                      "Read it without a default, and refuse to start when it is missing (BUG-0384)")
+            for i, line in enumerate(lines) if _PROPERTY_WITH_DEFAULT_RE.search(line)]
+
+
 def report_unused_permitted_optional_settings() -> list[str]:
     """Entries of _PERMITTED_OPTIONAL_SETTINGS that matched nothing. Run only on the whole tree: an entry whose setting is
     now required must be deleted."""
@@ -1859,15 +1876,15 @@ def main() -> int:
         print(message)
         total += 1
 
-    # Java and Python are checked for the copyright and licence lines only; Java's other rules are java/checkstyle.xml's,
-    # and Python's are pylint's.
+    # Java and Python are checked here for the copyright and licence lines, and Java for settings read with a default; Java's
+    # other rules are java/checkstyle.xml's, and Python's are pylint's.
     for path in java_files:
         try:
             java_lines = path.read_text(encoding='utf-8', errors='replace').splitlines(keepends=True)
         except OSError as exc:
             print(f"error: cannot read {path}: {exc}", file=sys.stderr)
             continue
-        for violation in check_copyright_and_licence(path, java_lines, java_lines):
+        for violation in check_copyright_and_licence(path, java_lines, java_lines) + check_java_property_defaults(path, java_lines):
             print(violation)
             total += 1
 

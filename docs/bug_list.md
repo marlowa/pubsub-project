@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 403 |
-| Open | 68 (34 defects, 34 tasks) |
-| Closed | 335 |
+| Open | 65 (31 defects, 34 tasks) |
+| Closed | 338 |
 | Next id | BUG-0404 |
 
 ## Open bugs by severity
 
-2 high, 26 medium, 40 low.
+2 high, 26 medium, 37 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -75,12 +75,9 @@
 | [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 | [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
 | [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
-| [BUG-0384](#bug_0384) | low | defect | The administration service would start with any of 21 settings left out of its properties file, using a value written in its code |
 | [BUG-0385](#bug_0385) | low | task | The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be |
 | [BUG-0386](#bug_0386) | low | defect | The switch that turns high availability on is called by three different names in the components' files |
-| [BUG-0387](#bug_0387) | low | defect | Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing |
 | [BUG-0388](#bug_0388) | low | defect | The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it |
-| [BUG-0389](#bug_0389) | low | defect | Nothing checks at start-up that a WAL segment can hold the largest record a component writes |
 
 ---
 
@@ -2452,20 +2449,6 @@ builds, so that the real build is unchanged. The test pauses there, gives back t
 thread, lets `allocate` continue, and checks that the slab is reclaimed. It should be shown to fail with the step
 removed, and to give a ThreadSanitizer report with the exchange relaxed.
 
-### BUG-0384: The administration service would start with any of 21 settings left out of its properties file, using a value written in its code {#bug_0384}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-26 |
-| Recorded | 2026-12-26 |
-| How | Closing [BUG-0370](#bug_0370), which made every setting of the C++ components required, by looking at how the Java components read theirs |
-| Impact | None today: the shipped `application.properties` gives all 21. A file that left one out would go unnoticed, and the service would run on a value no file shows, which is what BUG-0370 removed from the C++ components |
-| Description | `java/admin-service/src/main/java/com/pubsub/admin/Config.java` reads 21 settings with `Properties.getProperty(name, default)`, among them the authentication services' hosts and ports, the web server's port, and the sequencers' operator ports, so each falls back to a value in the code when the file leaves it out. The other Java components' settings were looked at and have no such defaults |
-
-Each of the 21 should be read so that a missing one stops the service at start-up with the setting named, and
-`scripts/check_standards.py` could refuse `getProperty` with a default in Java as it refuses an optional setting in C++.
-
 ### BUG-0385: The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be {#bug_0385}
 
 | | |
@@ -2492,19 +2475,6 @@ Each of the 21 should be read so that a missing one stops the service at start-u
 One name, `ha.enabled`, read the same way by every component, would remove the difference. For the two gateways the
 setting may be better described as whether a second sequencer is configured, since that is all it decides there.
 
-### BUG-0387: Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing {#bug_0387}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-26 |
-| Recorded | 2026-12-26 |
-| How | Writing the book's configuration chapter, by reading where each loader reads the `[metrics]` section |
-| Impact | An environment that turns processor pinning off, as a test machine or a small one might, loses every measurement the arbiters, the witness, the authentication services and the matching engine publishers serve, with no message to say so. Trading is not affected. The shipped files turn pinning on, so it does not happen today |
-| Description | The loaders of the arbiter, the witness, the authentication service and the matching engine publisher call `MetricsConfigurationLoader::load` inside the block that reads the processor registry's paths, which runs only when `reactor.cpu_pinning_enabled` is true. Otherwise the configuration keeps the metrics settings it was made with, which serve nothing. The other six loaders read their metrics outside that block, and the binary order gateway's says why |
-
-The fix is to move the one call out of the block in each of the four loaders, and to add a loader test for each that reads metrics with pinning off.
-
 ### BUG-0388: The matching engine publisher requires subscriber_lag.default_max_lag_records and then never uses it {#bug_0388}
 
 | | |
@@ -2518,6 +2488,8 @@ The fix is to move the one call out of the block in each of the four loaders, an
 
 There are two ways to settle it, and the choice is Andrew's. One is to pass the setting to the three topic publishers, so that a subscriber more than that many records behind is dropped with a TopicLagged message. The other is to remove the setting, since the WAL is kept whole all day and a subscriber can always be served from it, so that the file no longer claims a limit that does not exist. Either way, the shipped files and the book's configuration chapter change with it.
 
+## Closed
+
 ### BUG-0389: Nothing checks at start-up that a WAL segment can hold the largest record a component writes {#bug_0389}
 
 | | |
@@ -2525,15 +2497,47 @@ There are two ways to settle it, and the choice is Andrew's. One is to pass the 
 | Severity | low |
 | Found | 2026-12-27 |
 | Recorded | 2026-12-27 |
+| Fixed | 2026-12-29 -- the sequencer and the matching engine publisher refuse at start-up a WAL segment too small for the largest record |
 | How | Checking, for Andrew, each place that throws PreconditionAssertion for whether the fault is really a caller breaking a function's contract |
 | Impact | A component configured with a WAL segment smaller than its largest record starts normally, and fails only when such a record arrives, which may be in the middle of a trading day |
 | Description | `WalWriter` refuses an entry larger than its segment, with a `PubSubItcException` naming both sizes. No configuration loader compares the segment size with the largest message the component can write (`largest_message_bytes`), so the mismatch is found only when the first such record is written, not when the component starts |
 
-**What is wanted.** Each component that writes a WAL refuses at start-up, with a `ConfigurationException` naming both
-settings, a segment size that cannot hold its largest record and the WAL entry's own header. The shipped segments are
-far larger than the largest message, so no shipped file is affected.
+The two components that write a WAL refuse, with a `ConfigurationException`, a `wal.segment_size` that cannot hold a record as large as the
+largest message (`ReactorConfiguration::largest_message_bytes`, 1 MiB) and the 42 bytes the WAL stores around it.
+`Wal::smallest_segment_size_for` gives the size, and its test shows that a segment of that size holds the record and one a byte smaller
+does not. Each loader has a test that gives it a segment of exactly 1 MiB. The shipped segments are 4 MiB, so no shipped file changes.
 
-## Closed
+### BUG-0387: Four components read their metrics settings only when processor pinning is on, so with pinning off they serve no measurements and say nothing {#bug_0387}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 -- the four loaders read the metrics settings whether or not pinning is on |
+| How | Writing the book's configuration chapter, by reading where each loader reads the `[metrics]` section |
+| Impact | An environment that turns processor pinning off, as a test machine or a small one might, loses every measurement the arbiters, the witness, the authentication services and the matching engine publishers serve, with no message to say so. Trading is not affected. The shipped files turn pinning on, so it does not happen today |
+| Description | The loaders of the arbiter, the witness, the authentication service and the matching engine publisher call `MetricsConfigurationLoader::load` inside the block that reads the processor registry's paths, which runs only when `reactor.cpu_pinning_enabled` is true. Otherwise the configuration keeps the metrics settings it was made with, which serve nothing. The other six loaders read their metrics outside that block, and the binary order gateway's says why |
+
+The four loaders called `MetricsConfigurationLoader::load` inside the block that runs only when `reactor.cpu_pinning_enabled` is true; the call
+is now after it. Each has a test that reads the metrics settings with pinning off, and each test failed with the call made, on purpose,
+to depend on pinning again.
+
+### BUG-0384: The administration service would start with any of 21 settings left out of its properties file, using a value written in its code {#bug_0384}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 -- a setting missing from the properties file stops the service at start-up, naming the setting |
+| How | Closing [BUG-0370](#bug_0370), which made every setting of the C++ components required, by looking at how the Java components read theirs |
+| Impact | None today: the shipped `application.properties` gives all 21. A file that left one out would go unnoticed, and the service would run on a value no file shows, which is what BUG-0370 removed from the C++ components |
+| Description | `java/admin-service/src/main/java/com/pubsub/admin/Config.java` reads 21 settings with `Properties.getProperty(name, default)`, among them the authentication services' hosts and ports, the web server's port, and the sequencers' operator ports, so each falls back to a value in the code when the file leaves it out. The other Java components' settings were looked at and have no such defaults |
+
+`Config` reads every setting through one function that refuses a missing one. An empty value is still allowed, because it is how the file says
+that something is not configured. `ConfigTest` removes each of the 24 settings in turn and requires a refusal that names it.
+`scripts/check_standards.py` refuses `getProperty` with a default in a Java component's code, and was seen to refuse the earlier `Config`.
 
 ### BUG-0392: A binary member is never told that a report may be a repeat {#bug_0392}
 

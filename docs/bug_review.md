@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 68 open entries, and each is judged below. The figures:
+There are 65 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 68 open entries, and each is judged below. The figures:
 | New requirement | 8 |
 | Investigation | 17 |
 | Test or tool | 20 |
-| Defect that breaks no principle | 13: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0384, BUG-0386, BUG-0387, BUG-0388, BUG-0389 |
+| Defect that breaks no principle | 10: BUG-0309, BUG-0328, BUG-0334, BUG-0344, BUG-0354, BUG-0355, BUG-0364, BUG-0381, BUG-0386, BUG-0388 |
 
 **The decisions that would unblock the most.**
 
@@ -294,12 +294,9 @@ Twelve entries.
 | [BUG-0334](bug_list.md#bug_0334): the matching engine publisher requires a limit on how far behind a subscriber may fall, and ignores it | **Defect** | The configuration loader reads `default_max_lag_records`; the publisher's thread makes each `TopicPublisher` with 0, which means no limit | Remove the setting from the loader, the configuration and both configuration files |
 | [BUG-0353](bug_list.md#bug_0353): memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path | **Investigation** | Eighteen alternating runs in measurement mode, 21 Dec 2026: the recorder and Kafka add 2 to 4 µs at the median, the order viewer in its first seconds about 4 more; two loops copying memory on the efficiency cores add 14 µs with no recorder at all | The same comparison on a machine like the production ones, with Kafka on machines of its own |
 | [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |
-| [BUG-0384](bug_list.md#bug_0384): the administration service would start with any of 21 settings left out of its properties file, using a value written in its code | **Defect that breaks no principle** | `Config.java` reads all 21 with a default; the shipped `application.properties` gives every one | Read each so that a missing one stops the service, and have `check_standards.py` refuse a Java default |
 | [BUG-0385](bug_list.md#bug_0385): the C++ components do not refuse a setting that nothing reads | **New requirement** | `TomlConfiguration` records what is read; only `[external_messaging]` refuses the rest. The design is in `framework/configuration_files.md` | Build it in the two steps that document sets out |
 | [BUG-0386](bug_list.md#bug_0386): the switch that turns high availability on has three names | **Defect that breaks no principle** | `ha.enabled` in five components, `ha.ha_enabled` in two, `sequencer.ha_enabled` in the two order gateways | One name for all |
-| [BUG-0387](bug_list.md#bug_0387): four components read their metrics settings only when processor pinning is on | **Defect that breaks no principle** | In the arbiter, the witness, the authentication service and the matching engine publisher, the call to `MetricsConfigurationLoader::load` is inside the block that runs only with pinning on | Move the call out in each, with a loader test for each |
 | [BUG-0388](bug_list.md#bug_0388): the matching engine publisher requires `subscriber_lag.default_max_lag_records` and never uses it | **Defect that breaks no principle** | Each topic publisher is built with 0, no limit, and the stored setting is read by nothing | Andrew to choose: pass it on, or remove it |
-| [BUG-0389](bug_list.md#bug_0389): nothing checks at start-up that a WAL segment can hold the largest record a component writes | **Defect that breaks no principle** | `WalWriter` refuses an entry larger than its segment only when one is written; no loader compares the two settings | Each component that writes a WAL refuses the mismatch at start-up, with a `ConfigurationException` naming both settings |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small, and so is BUG-0384.
+exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small.

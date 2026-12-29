@@ -668,7 +668,7 @@ leader forwarded, and the session state.
 reach the member from the new leader, scenarios 177 to 179, in which a binary member is sent
 exactly the reports it does not have, and the session scenarios.
 
-**Today: holds on the paths tested, with four known gaps.**
+**Today: holds on the paths tested, with two known gaps.**
 
 - A report that reached neither sequencer, for example because the matching engine's connection to the
   follower was down when the leader died, can be recovered only by an order status enquiry (R-0002),
