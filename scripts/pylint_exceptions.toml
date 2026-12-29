@@ -640,23 +640,9 @@ reason = "The attributes are the state of one FixRawClient, which its methods re
 
 [[exception]]
 file = "scripts/fix_raw_client.py"
-name = "FixRawClient.__init__"
-check = "too-many-arguments"
-count = 6
-reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
-
-[[exception]]
-file = "scripts/fix_raw_client.py"
 name = "FixRawClient.new_order_single"
 check = "too-many-arguments"
 count = 8
-reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
-
-[[exception]]
-file = "scripts/fix_raw_client.py"
-name = "FixRawClient.order_cancel_request"
-check = "too-many-arguments"
-count = 6
 reason = "Each argument is a separate value its callers choose; an object made only to carry them would hide which values the function uses."
 
 [[exception]]
@@ -1424,13 +1410,6 @@ name = "main"
 check = "too-many-statements"
 count = 77
 reason = "A 103-line function doing one job in order; split, its parts would have to pass most of its variables between them."
-
-[[exception]]
-file = "python/tools/fix_file_client/fix_file_client.py"
-name = "FixFileClient._process_line"
-check = "too-many-arguments"
-count = 6
-reason = "The line, where in the file it came from, whether the Logon has been sent, and its place in a repetition are separate values its callers choose; an object made only to carry them would hide which values the function uses."
 
 [[exception]]
 file = "python/tools/fix_file_client/fix_file_protocol.py"

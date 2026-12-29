@@ -29,8 +29,8 @@ about four minutes.
 The exit status is 0 only if every test passed.
 
 Usage:
-    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0
-    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0 two_partitions compaction
+    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.2 --apicurio ~/apicurio-registry-app-3.4.0
+    ./scripts/kafka_deployment_test.py --kafka ~/kafka_2.13-4.3.2 --apicurio ~/apicurio-registry-app-3.4.0 two_partitions compaction
 """
 
 from __future__ import annotations
@@ -47,11 +47,20 @@ from kafka_client_test import TestFailure
 
 CHECKER = "oar_output_checker"
 DEAD_LETTER_TOPIC = f"{TOPIC}.{CHECKER}.dead_letter"
-RECORDER_PERMISSIONS = {("User:oar", f"TOPIC {TOPIC} LITERAL", "READ"), ("User:oar", f"TOPIC {TOPIC} LITERAL", "WRITE")}
+# A day that has ended may be published again to the recovery topic, so the recorder uses that as it uses the topic itself.
+RECORDER_PERMISSIONS = {("User:oar", f"TOPIC {topic} LITERAL", operation) for topic in (TOPIC, f"recovery.{TOPIC}") for operation in ("READ", "WRITE")}
 CHECKER_PERMISSIONS = {(f"User:{CHECKER}", f"TOPIC {TOPIC} LITERAL", "READ"), (f"User:{CHECKER}", f"TOPIC {DEAD_LETTER_TOPIC} LITERAL", "WRITE"),
                        (f"User:{CHECKER}", f"GROUP {CHECKER} LITERAL", "READ")}
 VIEWER_PERMISSIONS = {("User:oar_order_viewer", f"TOPIC {TOPIC} LITERAL", "READ")}
-ALL_PERMISSIONS = RECORDER_PERMISSIONS | CHECKER_PERMISSIONS | VIEWER_PERMISSIONS
+# What the schema registry needs, and why, is in docs/operations/schema_registry.md.
+REGISTRY_OPERATIONS = {
+    "TOPIC kafkasql-journal LITERAL": ("CREATE", "DESCRIBE", "DESCRIBE_CONFIGS", "READ", "WRITE"),
+    "TOPIC kafkasql-snapshots LITERAL": ("CREATE", "DESCRIBE", "DESCRIBE_CONFIGS", "READ", "WRITE"),
+    "TOPIC registry-events LITERAL": ("CREATE", "DESCRIBE", "DESCRIBE_CONFIGS", "WRITE"),
+    "GROUP apicurio- PREFIXED": ("READ", "DESCRIBE"),
+}
+REGISTRY_PERMISSIONS = {("User:schema_registry", resource, operation) for resource, operations in REGISTRY_OPERATIONS.items() for operation in operations}
+ALL_PERMISSIONS = RECORDER_PERMISSIONS | CHECKER_PERMISSIONS | VIEWER_PERMISSIONS | REGISTRY_PERMISSIONS
 
 
 def first_deployment(deployment: Deployment) -> None:
@@ -62,8 +71,8 @@ def first_deployment(deployment: Deployment) -> None:
 
 
 def topic_was_created(deployment: Deployment) -> None:
-    """It has one partition, and so has the topic for events the checker cannot process. The recorder, the checker and the order
-    viewer have exactly the permissions they need."""
+    """It has one partition, and so has the topic for events the checker cannot process. The recorder, the checker, the order
+    viewer and the schema registry have exactly the permissions they need."""
     require(deployment.administration().describe_topic(TOPIC).partitions == 1, "the topic does not have one partition")
     require(deployment.administration().describe_topic(DEAD_LETTER_TOPIC).partitions == 1, "the topic for events set aside does not have one partition")
     require(deployment.permissions() == ALL_PERMISSIONS, f"the permissions are {deployment.permissions()}")

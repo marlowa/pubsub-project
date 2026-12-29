@@ -30,9 +30,9 @@ tmp/kafka_recorder_test under the directory it is run from, which it empties fir
 The exit status is 0 only if every test passed.
 
 Usage:
-    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.1
-    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.1 --tests '*Frozen*' --repeat 10
-    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.1 --kerberos --build build-kerberos --tests '*Kerberos*'
+    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.2
+    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.2 --tests '*Frozen*' --repeat 10
+    ./scripts/kafka_recorder_test.py --kafka ~/kafka_2.13-4.3.2 --kerberos --build build-kerberos --tests '*Kerberos*'
 """
 
 from __future__ import annotations

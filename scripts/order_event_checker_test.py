@@ -18,7 +18,7 @@ tmp/order_event_checker_test under the directory it is run from, which it emptie
 The exit status is 0 only if every test passed.
 
 Usage:
-    ./scripts/order_event_checker_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0
+    ./scripts/order_event_checker_test.py --kafka ~/kafka_2.13-4.3.2 --apicurio ~/apicurio-registry-app-3.4.0
 """
 
 from __future__ import annotations

@@ -75,7 +75,7 @@ esac
 # The unpacked Kafka and Apicurio Registry releases that the development environment runs for the order activity recorder
 # (scripts/development_kafka.py and scripts/development_schema_registry.py). The deploy step starts both to set up the topics
 # and the schemas. They are kept in the third-party directory on every platform, and a value already set in the shell is kept.
-export PUBSUB_KAFKA_DIRECTORY="${PUBSUB_KAFKA_DIRECTORY:-${THIRDPARTY_DIR}/kafka_2.13-4.3.1}"
+export PUBSUB_KAFKA_DIRECTORY="${PUBSUB_KAFKA_DIRECTORY:-${THIRDPARTY_DIR}/kafka_2.13-4.3.2}"
 export PUBSUB_APICURIO_DIRECTORY="${PUBSUB_APICURIO_DIRECTORY:-${THIRDPARTY_DIR}/apicurio-registry-3.4.0}"
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"

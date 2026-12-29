@@ -48,8 +48,8 @@ With the usual three runs of each test that depends on chance, it takes about 15
 every test passed.
 
 Usage:
-    ./scripts/kafka_client_test.py --kafka ~/kafka_2.13-4.3.1
-    ./scripts/kafka_client_test.py --kafka ~/kafka_2.13-4.3.1 --runs 1 library_limit frozen_late
+    ./scripts/kafka_client_test.py --kafka ~/kafka_2.13-4.3.2
+    ./scripts/kafka_client_test.py --kafka ~/kafka_2.13-4.3.2 --runs 1 library_limit frozen_late
 """
 
 from __future__ import annotations

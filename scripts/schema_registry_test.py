@@ -32,8 +32,8 @@ four minutes.
 The exit status is 0 only if every test passed.
 
 Usage:
-    ./scripts/schema_registry_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0
-    ./scripts/schema_registry_test.py --kafka ~/kafka_2.13-4.3.1 --apicurio ~/apicurio-registry-app-3.4.0 wrong_number
+    ./scripts/schema_registry_test.py --kafka ~/kafka_2.13-4.3.2 --apicurio ~/apicurio-registry-app-3.4.0
+    ./scripts/schema_registry_test.py --kafka ~/kafka_2.13-4.3.2 --apicurio ~/apicurio-registry-app-3.4.0 wrong_number
 """
 
 from __future__ import annotations
