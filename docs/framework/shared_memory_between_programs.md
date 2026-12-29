@@ -72,6 +72,10 @@ operating system for nothing. They are the next section.
 messages go through memory made for that connection alone, and the socket carries none of them. When a program dies, its socket closes
 and the other is told, exactly as today; when it returns, a new connection has new memory.
 
+It also shows when a program is already running. A second copy, started by mistake, finds the port in use and can stop before it touches
+the shared memory. That works only if the program takes its port first, which the venue's programs do not yet do
+([BUG-0408](../bug_list.md#bug_0408)).
+
 The socket tells of a program that has died, not of one that is alive and has stopped working, because the operating system keeps the
 connections of such a program open. That is the same with sockets alone, so nothing is lost by the change, and the leases go on dealing
 with it: a leader that stops renewing its lease loses the lead.

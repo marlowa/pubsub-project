@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 48 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -19,7 +19,7 @@ There are 47 open entries, and each is judged below. The figures:
 | New requirement | 7 |
 | Investigation | 14 |
 | Test or tool | 14 |
-| Defect that breaks no principle | 3: BUG-0309, BUG-0405, BUG-0406 |
+| Defect that breaks no principle | 4: BUG-0309, BUG-0405, BUG-0406, BUG-0408 |
 
 **The decisions that would unblock the most.**
 
@@ -270,6 +270,7 @@ Twelve entries.
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 | [BUG-0407](bug_list.md#bug_0407): the test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand | **Decided, and waiting to be built** | `preprod.toml` compared with `dev.toml` on 29 December 2026: 414 of development's settings are missing from it | The three files reduced to what differs, one function that combines them with `dev.toml`, a refusal of development's passwords, and a test that every environment is complete |
+| [BUG-0408](bug_list.md#bug_0408): a second copy of a program, started by mistake, empties the running copy's log before it finds the port in use, and with metrics switched off it also opens the running copy's WAL first | **Defect that breaks no principle** | Read in the code: the log is opened with `FileOpenMode::Truncate` first, and the listening ports after the threads have prepared | Ports taken before any file is opened, and a scenario that starts a second copy |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
 exists. BUG-0245 needs one run.
