@@ -27,6 +27,14 @@ class TookCharge(Event):
     after_silence_of_ms: int
 
 
+@dataclass
+class StandingBy(Event):
+    """A server has heard from the one in charge, and so it stands by."""
+
+    MESSAGE_ID = 2
+    server: str
+
+
 def two_free_ports() -> tuple[int, int]:
     """Two ports that nothing is using, for the servers to talk to each other on."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as first, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as second:
@@ -39,7 +47,7 @@ class TwoServers(unittest.TestCase):
     """Server A starts in charge and server B stands by."""
 
     def setUp(self) -> None:
-        self.listener = TestEventListener([TookCharge])
+        self.listener = TestEventListener([TookCharge, StandingBy])
         self.addCleanup(self.listener.close)
         port_a, port_b = two_free_ports()
         self.ports = {"A": (port_a, port_b), "B": (port_b, port_a)}
@@ -84,11 +92,16 @@ class TwoServers(unittest.TestCase):
         self.assertEqual(self.who_took_charge(since), ["B"])
 
     def test_a_server_that_returns_stands_by(self) -> None:
-        """A server that is started again does not take charge, because the other has it."""
+        """A server that is started again does not take charge, because the other has it.
+
+        The test waits until server A has heard that server B is in charge. Asked before that, server A could truthfully say
+        that it had told the test everything, and take charge a moment later.
+        """
         self.kill("A")
         self.assertIsNotNone(self.listener.wait_for(message_of(TookCharge, server="B"), timeout=10.0))
         since = self.listener.mark()
         self.start("A")
+        self.assertIsNotNone(self.listener.wait_for(message_of(StandingBy, server="A"), timeout=10.0, since=since))
         self.assertEqual(self.who_took_charge(since), [])
 
     def test_the_test_above_can_fail(self) -> None:

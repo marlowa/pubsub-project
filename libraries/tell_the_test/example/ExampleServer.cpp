@@ -7,7 +7,8 @@
 // has come for a while. A real pair needs more than this to be safe when the network fails between them; it is only
 // something small to test.
 //
-// Whenever it takes charge, the server tells the test, if a test started it. That is one line of code: events.send().
+// The server tells the test, if a test started it, when it takes charge, and when it first hears from the other server and
+// so stands by. Each is one line of code: events.send().
 
 #include <array>
 #include <chrono>
@@ -42,6 +43,16 @@ struct TookCharge {
     void write_fields(tell_the_test::FieldWriter& writer) const {
         writer.write_string(server);
         writer.write_integer(after_silence_of_ms);
+    }
+};
+
+/// The event: this server has heard from the other, which is in charge, and so it stands by.
+struct StandingBy {
+    static constexpr int16_t message_id = 2;
+    std::string server;
+
+    void write_fields(tell_the_test::FieldWriter& writer) const {
+        writer.write_string(server);
     }
 };
 
@@ -121,11 +132,16 @@ class ExampleServer {
         // A send to a port that nobody listens on is reported by the next recv(), as ECONNREFUSED. It is not a message.
         while (recv(socket_, message.data(), message.size(), 0) > 0) {
             last_heard_ = Clock::now();
+            if (!in_charge_ && !standing_by_) {
+                standing_by_ = true;
+                events_.send(StandingBy{settings_.name});
+            }
         }
     }
 
     void take_charge(std::chrono::milliseconds silence) {
         in_charge_ = true;
+        standing_by_ = false;
         std::cout << settings_.name << " is in charge now" << std::endl; // for people; no test reads it
         events_.send(TookCharge{settings_.name, silence.count()});
     }
@@ -134,6 +150,7 @@ class ExampleServer {
     tell_the_test::SocketEventChannel events_;
     int socket_{-1};
     bool in_charge_{false};
+    bool standing_by_{false};
     Clock::time_point last_heard_;
 };
 
