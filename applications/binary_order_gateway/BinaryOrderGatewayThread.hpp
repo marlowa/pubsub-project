@@ -217,8 +217,18 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
      * @param[in] session The session to send it to.
      * @param[in] report  The engine's report, for which fix_common::is_cancel_rejection is true.
      * @param[in] seq_no  The report's sequence number, carried on the reply as on any relayed report.
+     * @param[in] possible_repeat Whether the venue marked the report as one the member may have been sent before.
      */
-    void send_engine_cancel_rejection(const BinarySession& session, const pubsub_itc_fw_app::ExecutionReportView& report, int64_t seq_no);
+    void send_engine_cancel_rejection(const BinarySession& session, const pubsub_itc_fw_app::ExecutionReportView& report, int64_t seq_no, bool possible_repeat);
+
+    /**
+     * @brief Sends the member a report it may have been sent before, inside a PossibleRepeat message, which tells it so.
+     * @param[in] session The session to send it to.
+     * @param[in] pdu_id  The report's message type.
+     * @param[in] seq_no  The report's sequence number.
+     * @param[in] report  The encoded report.
+     */
+    void send_possible_repeat(const BinarySession& session, int16_t pdu_id, int64_t seq_no, const pubsub_itc_fw_app::BytesView& report);
 
     /** @brief Sends a LogonAck; on anything but Accepted the connection is then closed. */
     void send_logon_ack(const pubsub_itc_fw::ConnectionID& connection_id, pubsub_itc_fw_app::LogonOutcome outcome, std::string_view text);
@@ -321,6 +331,8 @@ class BinaryOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     GatewayTestEventLinks test_event_links_{*this};
     std::optional<pubsub_itc_fw::TestEventChannel> test_events_;
     std::vector<uint8_t> unanswered_encode_buffer_;
+    // Holds an OrderCancelReject encoded to go inside a PossibleRepeat message.
+    std::vector<uint8_t> cancel_rejection_encode_buffer_;
     std::vector<uint8_t> resend_arena_buffer_ = std::vector<uint8_t>(64 * 1024);
     // The highest sequencer leadership epoch an OrderAcceptance has carried; zero before the first.
     int32_t highest_leader_epoch_seen_{0};

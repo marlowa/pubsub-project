@@ -8,11 +8,11 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 69 open entries, and each is judged below. The figures:
+There are 68 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 3: BUG-0119, BUG-0363, BUG-0392; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 2: BUG-0119, BUG-0363; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
@@ -215,7 +215,6 @@ Nine entries.
 |---|---|---|---|
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
-| [BUG-0392](bug_list.md#bug_0392): a binary member is never told that a report may be a repeat | **Breach of a named principle** (V8, R-0122) | The binary gateway relays the report's bytes, and the binary execution report has no field for the venue's possible-repeat mark | Decided by Andrew, 28 December 2026: a binary session message of its own that carries the report, sent only for a repeat; to be built, with a scenario that sends a binary member a repeat |
 | [BUG-0045](bug_list.md#bug_0045): a member has no defined way to discover that its gateway instance is down | **New requirement**, an open design question | Nothing in the member documentation says what a member should do | A statement of what a member should do, in the member documentation |
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |
 | [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |

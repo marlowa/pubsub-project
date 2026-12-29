@@ -225,8 +225,7 @@ regular update matters when a gateway dies without unbinding its sessions: the r
 the last update are then sent again, marked as possible repeats, when the member logs on. The binary gateway
 does not report the figure, because the member's own is better. A member's number that is higher than any record in the WAL
 cannot be right, and the member is then sent every report for its session since the start of the day, marked as
-possible repeats. A binary member is not shown the mark, because the binary execution report has no field for it
-([BUG-0392](../bug_list.md#bug_0392)).
+possible repeats. A binary member is shown the mark by being sent the report inside a `PossibleRepeat` message.
 
 ## Answering a resend
 

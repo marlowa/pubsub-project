@@ -245,18 +245,6 @@ public final class BinaryEngine {
         }
     }
 
-    private static final class Frame {
-        private final int pduId;
-        private final long sequenceNumber;
-        private final byte[] payload;
-
-        private Frame(int pduId, long sequenceNumber, byte[] payload) {
-            this.pduId = pduId;
-            this.sequenceNumber = sequenceNumber;
-            this.payload = payload;
-        }
-    }
-
     private Frame readFrame() throws IOException {
         DataInputStream stream = input;
         if (stream == null) {
@@ -279,6 +267,15 @@ public final class BinaryEngine {
                 Frame frame = readFrame();
                 if (frame == null) {
                     return;
+                }
+                if (frame.isPossibleRepeat()) {
+                    log.info("The binary gateway sent report {} as a possible repeat: this client may have received it before", frame.sequenceNumber);
+                    // The report inside is read as any other, and shown on the blotter as the venue sent it.
+                    frame = frame.reportInside();
+                    if (frame == null) {
+                        log.warn("PossibleRepeat from the binary gateway could not be decoded");
+                        continue;
+                    }
                 }
                 if (frame.pduId == FixOrders.OrderCancelReject.PDU_ID) {
                     FixOrders.OrderCancelReject reject = FixOrders.OrderCancelReject.decode(ByteBuffer.wrap(frame.payload));

@@ -29,6 +29,10 @@ change in any release.
 
 ### Added
 
+- **A binary member is told when a report may be one it has been sent before.** The gateway sends such a report inside a new
+  message, `PossibleRepeat` (id 706 in `binary_session.dsl`), and every other report as before. A member's program must handle the
+  new message, or it will not see those reports (BUG-0392). `binary_client` prints `PossibleRepeat=yes` or `no` for each report.
+  Scenario 181 checks this.
 - **A binary member is sent every report that did not reach it, including those lost on the way when its connection broke.** Its
   Logon has two new required fields, `last_report_received` and `last_report_trading_day`, and the venue sends every
   report for its session after that one (BUG-0046). `binary_client` and `binary_load_client` keep the number in a file with

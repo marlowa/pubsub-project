@@ -668,14 +668,11 @@ leader forwarded, and the session state.
 reach the member from the new leader, scenarios 177 to 179, in which a binary member is sent
 exactly the reports it does not have, and the session scenarios.
 
-**Today: holds on the paths tested, with five known gaps.**
+**Today: holds on the paths tested, with four known gaps.**
 
 - A report that reached neither sequencer, for example because the matching engine's connection to the
   follower was down when the leader died, can be recovered only by an order status enquiry (R-0002),
   which the venue does not answer: [BUG-0089](bug_list.md#bug_0089).
-- A binary member is never told that a report may be a repeat, because the binary execution report has
-  no field for the mark, so the repeats a new leader or a restarted engine sends it look like new
-  events: [BUG-0392](bug_list.md#bug_0392).
 - A resend from far back, or a member logging on after being away most of the day, makes the sequencer
   read much of the day's WAL on the thread that sequences orders, so late in a busy day one member's
   request could stop the sequencer taking orders for minutes:

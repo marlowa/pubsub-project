@@ -98,6 +98,7 @@ add_executable(binary_order_gateway_tests
         tests/BinaryProtocolTest.cpp
         tests/BinaryRejectionsTest.cpp
         tests/LastReportNamedTest.cpp
+        tests/PossibleRepeatTest.cpp
 )
 
 target_include_directories(binary_order_gateway_tests PRIVATE

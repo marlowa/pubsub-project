@@ -32,8 +32,7 @@ flowing at the time, the more are lost.
 **The gateway dies.** A gateway that dies cannot report the session ending, so the venue has only
 the figure from the last two-second update. Every report sent in the last two seconds before the
 death is sent again when the member logs on, marked as a possible repeat. Nothing is lost, but the
-member is sent reports it already has, and a binary member is not yet shown that mark
-([BUG-0392](../bug_list.md#bug_0392)).
+member is sent reports it already has.
 
 Both cases have one cause: only the member knows what it received. A figure the venue keeps can only
 say what the venue sent.
@@ -92,8 +91,8 @@ every report for its session since the start of the day.
    safe direction: the member can recognise a report it already has, but cannot recover one it is
    never sent.
 
-A binary member cannot see the mark until [BUG-0392](../bug_list.md#bug_0392) is done. Until then it
-recognises a repeat by the report's `ExecID`, which is the same each time the report is sent.
+A binary member sees the mark because the gateway sends it such a report inside a `PossibleRepeat` message. It
+recognises a report it already has by the report's `ExecID`, which is the same each time the report is sent.
 
 The rest is the same for both gateways. The member is sent nothing live until it has caught up; it is sent its
 reports only as fast as it reads them; and the WAL reading thread does the reading, away from the

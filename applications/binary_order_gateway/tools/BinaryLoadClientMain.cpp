@@ -60,10 +60,12 @@
 #include <fix_orders.hpp>
 
 #include "LastReportReceived.hpp"
+#include "PossibleRepeatReceived.hpp"
 
 namespace {
 
 using binary_order_gateway::LastReportReceived;
+using binary_order_gateway::take_out_of_possible_repeat;
 
 constexpr size_t decode_arena_size = 256 * 1024;
 constexpr int logon_timeout_seconds = 10;
@@ -284,6 +286,11 @@ class LoadSession {
         return cancel_rejects_.load(std::memory_order_relaxed);
     }
 
+    /// Reports the gateway said this session may have been sent before.
+    [[nodiscard]] int64_t possible_repeats() const {
+        return possible_repeats_.load(std::memory_order_relaxed);
+    }
+
     [[nodiscard]] size_t resting_order_count() {
         const std::lock_guard<std::mutex> guard(resting_mutex_);
         return resting_cl_ord_ids_.size();
@@ -382,6 +389,7 @@ class LoadSession {
     LastReportReceived last_report_;
     // Written by the receiver thread, read by the main thread for the summary.
     std::atomic<int64_t> cancel_rejects_{0};
+    std::atomic<int64_t> possible_repeats_{0};
     std::vector<int64_t> latencies_;
 
     std::vector<uint8_t> send_buffer_;
@@ -648,7 +656,10 @@ void LoadSession::receive_loop() {
             return;
         }
 
-        const auto pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
+        auto pdu_id = static_cast<int16_t>(ntohs(static_cast<uint16_t>(header.pdu_id)));
+        if (take_out_of_possible_repeat(pdu_id, payload)) {
+            possible_repeats_.fetch_add(1, std::memory_order_relaxed);
+        }
         last_report_.note(pdu_id, static_cast<int64_t>(be64toh(static_cast<uint64_t>(header.seq_no))), payload);
         // A refused cancel is answered with an OrderCancelReject rather than an ExecutionReport.
         // It is still the one reply that cancel earns, so it is counted as received, or a run
@@ -884,6 +895,13 @@ int main(int argc, char** argv) {
     }
     fmt::print("  messages sent  {}  (orders + cancels; each earns one reply)\n", total_sent);
     fmt::print("  reports recvd  {}\n", total_received);
+    int64_t total_possible_repeats = 0;
+    for (const auto& session : sessions) {
+        total_possible_repeats += session->possible_repeats();
+    }
+    if (total_possible_repeats > 0) {
+        fmt::print("  of them, sent as possible repeats {}\n", total_possible_repeats);
+    }
     if (total_seconds > 0.0) {
         fmt::print("  throughput     {:.0f} orders/s round trip over {:.3f}s\n", static_cast<double>(total_received) / total_seconds, total_seconds);
     }

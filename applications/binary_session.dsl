@@ -18,7 +18,9 @@
 #  TradingSessionStatus and TradingSessionStatusRequest, the counterparts of
 #  FIX 35=h and 35=g, which tell a member what the venue is doing. And it adds
 #  Logout, the counterpart of a FIX Logout (35=5) sent by the venue, which
-#  tells a member why its session is ending.
+#  tells a member why its session is ending. And it adds PossibleRepeat, the
+#  counterpart of FIX PossResend (97), which carries a report the member may
+#  have been sent before.
 #
 #  Sequence:
 #
@@ -46,7 +48,8 @@
 #
 #  ID range:
 #    700-709 reserved for the binary session protocol (700 Logon, 701 LogonAck,
-#    702 RequestRefused, 703 TradingSessionStatus, 704 TradingSessionStatusRequest). 100-401 the messages between
+#    702 RequestRefused, 703 TradingSessionStatus, 704 TradingSessionStatusRequest,
+#    705 Logout, 706 PossibleRepeat). 100-401 the messages between
 #    components (venue_messages.dsl, lease_messages.dsl), 500-519 authentication
 #    service and its admin channel, 600-619 matching engine replication, 1000+
 #    the DD-derived order messages.
@@ -227,4 +230,28 @@ end
 
 message Logout (id=705, version=1)
     string text                      # why the session ends, in words, such as "The trading day 20261119 has ended"
+end
+
+# ---------------------------------------------------------------------------
+# PossibleRepeat (id=706)
+#
+# A report the member may have been sent before: the counterpart of FIX
+# PossResend (97) = Y. The venue sends some reports again when it cannot tell
+# whether the member received them, such as after the leading sequencer or a
+# matching engine has died. The gateway sends such a report inside this
+# message, and every other report as itself, so a member that receives an
+# ExecutionReport or an OrderCancelReject on its own has not been sent it
+# before.
+#
+# The report inside is complete, and is the same as it would be on its own.
+# The sequence number in this message's PDU header is the report's, and counts
+# towards the last_report_received a member gives in its Logon. A member that
+# has already dealt with the report ignores it. It can tell by the report's
+# ExecID, which is the same each time the report is sent, or, for an
+# OrderCancelReject, which has none, by its ClOrdID.
+# ---------------------------------------------------------------------------
+
+message PossibleRepeat (id=706, version=1)
+    i32   report_pdu_id              # the message type of the report inside: ExecutionReport (1002) or OrderCancelReject (1003)
+    bytes report                     # the report, encoded as it is when it is sent on its own
 end

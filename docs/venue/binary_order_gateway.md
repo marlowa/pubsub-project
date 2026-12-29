@@ -30,7 +30,7 @@ Every message is a 24-byte `PduHeader` followed by a DSL-encoded payload -- the 
 the components use between themselves, so the listener is a `FrameworkPdu` one and the
 framework does the framing. There is no byte-stream parsing anywhere in this application.
 
-Five message types are specific to this gateway, defined in `applications/binary_session.dsl`
+Seven message types are specific to this gateway, defined in `applications/binary_session.dsl`
 (ids 700-709):
 
 | PDU | Direction | Purpose |
@@ -41,12 +41,19 @@ Five message types are specific to this gateway, defined in `applications/binary
 | `TradingSessionStatus` | gateway → client | What the venue is doing: the state as FIX gives it in TradSesStatus (340), whether the trading day has started, the trading day, the phase, whether trading is halted, whether it was sent unasked, the same in words, and the request it answers if any. The counterpart of FIX 35=h |
 | `TradingSessionStatusRequest` | client → gateway | A member asks what the venue is doing, naming its request with `request_id`. The counterpart of FIX 35=g |
 | `Logout` | gateway → client | The gateway ends the member's session, saying why in `text`. It is sent to every logged-on member at the end of the trading day, before the gateway shuts down. The counterpart of a FIX Logout (35=5) sent by the venue |
+| `PossibleRepeat` | gateway → client | A report the member may have been sent before. `report` holds the `ExecutionReport` or `OrderCancelReject`, encoded as it is when it is sent on its own, and `report_pdu_id` says which of the two it is. The `seq_no` in the PDU header is the report's, and counts towards `last_report_received`. The counterpart of FIX PossResend (97) |
 
 Everything else is the DD-derived order messages from `fix_orders.dsl` (ids 1000+):
 `NewOrderSingle` (1000) and `OrderCancelRequest` (1001) inbound, `ExecutionReport` (1002) and
 `OrderCancelReject` (1003) outbound. `OrderCancelReject` answers a request to cancel the matching
 engine refuses, with the same fields as FIX's 35=9, and gives the order's status as the engine
 reports it rather than reporting the order rejected (R-0151).
+
+The gateway sends a report inside a `PossibleRepeat` when the venue has marked it as one the member may have been sent
+before, for example after a change of sequencer leader (R-0122). It sends every other report on its own, with its bytes
+unchanged, so the ordinary path does no extra work. A member that has already dealt with the report recognises it by its
+`ExecID`, which is the same each time the report is sent. An `OrderCancelReject` has no `ExecID`, and is recognised by its
+`ClOrdID`.
 
 A session is: connect, `Logon`, SCRAM exchange with the authentication service, `LogonAck`,
 then orders. Any other PDU before the session is authenticated is refused and the connection
@@ -339,6 +346,5 @@ cannot read a message has no business withholding it.
   cannot ask for reports again while it is logged on. It says in its `Logon` which report it received
   last, and is sent every report for its session after that one, whether it was produced while the
   member had no connection or was lost on the way to it
-  ([A binary member names the last report it received](../availability/a_binary_member_names_the_last_report_it_received.md)). One
-  thing is still missing: a report sent again that may be a repeat is not marked as one, because the binary execution report has no field for
-  the mark ([BUG-0392](../bug_list.md#bug_0392)).
+  ([A binary member names the last report it received](../availability/a_binary_member_names_the_last_report_it_received.md)). A
+  report that may be a repeat is sent inside a `PossibleRepeat` message.

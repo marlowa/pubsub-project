@@ -459,8 +459,12 @@ _BYTES_BEFORE_GATEWAY_DIES = 1_000_000
 _ORDERS_WHOSE_REPORTS_ARE_LOST = 3_000
 # How long the member stays logged on to be sent its reports.
 _BINARY_MEMBER_LISTENS_SECONDS = 5
+# Scenario 181: how long the two binary members wait between logging on and sending their requests, while the leader's sends are blocked.
+_SECONDS_BEFORE_REQUESTS = 5
 # The PDU ids of ExecutionReport and OrderCancelReject (fix_orders.dsl).
 _BINARY_REPORT_PDU_IDS = (1002, 1003)
+# The message a binary gateway sends a report in when the member may have been sent it before (PossibleRepeat in binary_session.dsl).
+_BINARY_POSSIBLE_REPEAT_PDU_ID = 706
 # Scenario 174: the reports the member asks to be sent again, more than Linux's buffers hold, so that the resend cannot finish
 # while the member reads nothing.
 _REPORTS_TO_RESEND = 40_000
@@ -1955,6 +1959,10 @@ class Scenario(NamedTuple):
     # "every number": the member gives a number from this day, one from another day, and one the venue cannot have sent. Each time the
     # member logs on again it must be sent exactly the reports it does not have. Decided from what passes on the member's connections.
     binary_member_names_last_report: str = ""
+    # When True, the leader's sends to the gateways are blocked after two binary members have logged on; one places an order and the
+    # other asks to cancel an order the venue does not hold; and the leader is killed. Each member must be sent its report by the new
+    # leader inside a PossibleRepeat message, which tells it that it may have had the report before (BUG-0392).
+    binary_members_sent_repeats: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -6990,6 +6998,28 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 181 -- a binary member is told that a report may be one it has had before.
+    #
+    # docs/bug_list.md, BUG-0392; R-0122. Two binary members log on, and then nothing the leading sequencer sends to a gateway
+    # arrives. One member places an order, and the other asks to cancel an order the venue does not hold. The matching engine
+    # answers both, and the leader is killed. The new leader cannot tell whether the old one sent the two answers on, so it sends
+    # both marked as possible repeats, and the gateway must pass the mark on, by sending each inside a PossibleRepeat message.
+    Scenario(
+        number=181,
+        short_name="binary_members_told_of_possible_repeats",
+        description="A binary member is told that a report sent by a new sequencer leader may be one it has had before",
+        expected_outcome=(
+            "a report sent once reaches its member on its own; after the leader is killed, an execution report and a cancel's rejection "
+            "each reach their members inside a PossibleRepeat message"
+        ),
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        binary_members_sent_repeats=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 180 -- a disk slow to take the last-state files holds up nothing.
     #
     # docs/bug_list.md, BUG-0399. Every component that follows the trading phases writes its last-state file at each change
@@ -10201,10 +10231,10 @@ def installed_toml_int(config: Path, key: str) -> int:
 
 # One reply as binary_client prints it. Text comes last because it may contain spaces.
 _BINARY_REPORT_LINE = re.compile(
-    r"^ExecutionReport seq=(?P<seq>\S+) ClOrdID=(?P<cl_ord_id>\S*) OrderID=(?P<order_id>\S*) OrdStatus=(?P<ord_status>\S+) "
+    r"^ExecutionReport seq=(?P<seq>\S+) PossibleRepeat=(?P<possible_repeat>\S+) ClOrdID=(?P<cl_ord_id>\S*) OrderID=(?P<order_id>\S*) OrdStatus=(?P<ord_status>\S+) "
     r"ExecType=(?P<exec_type>\S+) Symbol=(?P<symbol>\S*) OrdRejReason=(?P<ord_rej_reason>\S+) Text=(?P<text>.*)$")
 _BINARY_CANCEL_REJECT_LINE = re.compile(
-    r"^OrderCancelReject seq=(?P<seq>\S+) ClOrdID=(?P<cl_ord_id>\S*) OrigClOrdID=(?P<orig_cl_ord_id>\S*) OrdStatus=(?P<ord_status>\S+) "
+    r"^OrderCancelReject seq=(?P<seq>\S+) PossibleRepeat=(?P<possible_repeat>\S+) ClOrdID=(?P<cl_ord_id>\S*) OrigClOrdID=(?P<orig_cl_ord_id>\S*) OrdStatus=(?P<ord_status>\S+) "
     r"CxlRejReason=(?P<cxl_rej_reason>\S+) Text=(?P<text>.*)$")
 # The gateway's answer to a request it refused itself (RequestRefused in binary_session.dsl). Reason is the number the FIX
 # gateway gives in SessionRejectReason (373) for the same refusal.
@@ -10237,8 +10267,13 @@ def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = 
                "--reply-timeout", str(_BINARY_REPLY_TIMEOUT), *arguments]
     # errors="replace", because a scenario may send text that is not UTF-8, and binary_client prints what comes back.
     result = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False, timeout=_BINARY_REPLY_TIMEOUT * 4)
+    return result.returncode, binary_replies(result.stdout, session_status=session_status), result.stdout + result.stderr
+
+
+def binary_replies(output: str, *, session_status: bool = False) -> list[dict[str, str]]:
+    """The replies in what binary_client printed, as run_binary_client() describes them."""
     replies: list[dict[str, str]] = []
-    for line in result.stdout.splitlines():
+    for line in output.splitlines():
         report = _BINARY_REPORT_LINE.match(line)
         if report:
             replies.append({"kind": "ExecutionReport", **report.groupdict()})
@@ -10254,7 +10289,7 @@ def run_binary_client(bin_dir: Path, port: int, *arguments: str, comp_id: str = 
         status = _BINARY_SESSION_STATUS_LINE.match(line)
         if status and session_status:
             replies.append({"kind": "TradingSessionStatus", **status.groupdict()})
-    return result.returncode, replies, result.stdout + result.stderr
+    return replies
 
 
 # The text both gateways give a member whose command reuses a ClOrdID (fix_common/GatewayRefusal.hpp).
@@ -12100,9 +12135,17 @@ class HeldBackReplies:
         self.thread = threading.Thread(target=self._run, name="held-back-replies", daemon=True)
         self.thread.start()
 
+    def possible_repeats(self) -> list[int]:
+        """The sequence number of each report passed on to the client in a PossibleRepeat message, in order."""
+        return self._numbers_of((_BINARY_POSSIBLE_REPEAT_PDU_ID,))
+
     def report_numbers(self) -> list[int]:
-        """The sequence number of each ExecutionReport and OrderCancelReject passed on to the client, in order. A report the
-        gateway made itself, whose number is zero, is left out, and so is one only part of which was passed on."""
+        """The sequence number of each ExecutionReport and OrderCancelReject passed on to the client, in order, whether on its
+        own or in a PossibleRepeat message. A report the gateway made itself, whose number is zero, is left out, and so is one
+        only part of which was passed on."""
+        return self._numbers_of((*_BINARY_REPORT_PDU_IDS, _BINARY_POSSIBLE_REPEAT_PDU_ID))
+
+    def _numbers_of(self, pdu_ids: tuple[int, ...]) -> list[int]:
         numbers: list[int] = []
         header = struct.Struct(">IhbBqII")  # PduHeader.hpp: size, PDU id, version, filler, sequence number, canary, filler
         position = 0
@@ -12111,7 +12154,7 @@ class HeldBackReplies:
             if canary != 0xC0FFEE00:
                 die(f"the bytes a binary gateway sent a member are not a PDU header at byte {position}")
             position += header.size + size
-            if position <= len(self.passed_on) and pdu_id in _BINARY_REPORT_PDU_IDS and number != 0:
+            if position <= len(self.passed_on) and pdu_id in pdu_ids and number != 0:
                 numbers.append(number)
         return numbers
 
@@ -12170,6 +12213,8 @@ class BinaryMemberWithARecord:
         self.bin_dir = bin_dir
         self.what = what
         self.record = Path(last_report_directory(bin_dir)) / f"{_LOAD_COMP_ID_PREFIX}.last_report"
+        # Of the reports sent at the latest logon, those sent as possible repeats.
+        self.possible_repeats: list[int] = []
 
     def start_placing(self, connection: HeldBackReplies, orders: int, first_cl_ord_id: int) -> subprocess.Popen:
         """Starts the member placing orders as fast as its connection takes them. It leaves once each is answered."""
@@ -12201,6 +12246,7 @@ class BinaryMemberWithARecord:
         connection.thread.join(timeout=10.0)
         if listened.returncode != 0:
             die(f"{self.what}: the member could not log on and stay (exit {listened.returncode}):\n{listened.stdout[-1500:]}")
+        self.possible_repeats = connection.possible_repeats()
         return connection.report_numbers()
 
     def set_record(self, trading_day: int, number: int) -> None:
@@ -12285,7 +12331,70 @@ def check_binary_member_names_each_kind_of_number(prefix: Path, bin_dir: Path) -
         sent = [report for report in member.log_on_and_listen(port) if report <= every[-1]]
         if sent != expected:
             die(f"{member.what}: the member said it had received {said}, number {number:,}, and was sent {len(sent):,} reports, not {len(expected):,}")
-        log(f"  the member says it has received {said}, and is sent {len(sent):,} reports -- OK")
+        # Only what the venue sends because it cannot believe the member is marked: the member may well have those reports.
+        repeats = [report for report in member.possible_repeats if report <= every[-1]]
+        if repeats != (sent if number > every[-1] else []):
+            die(f"{member.what}: the member said it had received {said}, and {len(repeats):,} of the {len(sent):,} reports it was sent came as "
+                "possible repeats")
+        log(f"  the member says it has received {said}, and is sent {len(sent):,} reports, {len(repeats):,} of them as possible repeats -- OK")
+
+
+def check_binary_members_sent_repeats(prefix: Path, bin_dir: Path, engine: str, leader: subprocess.Popen, block_flag: Path,
+                                      failover_timeout: float) -> None:
+    """Scenario 181."""
+    what = "binary members sent repeats"
+    port = binary_gateway_listen_port(prefix)
+    tag = datetime.now().strftime("%H%M%S")
+    # 1. A report sent once is not marked, so the mark seen later means something.
+    status, replies, output = run_binary_client(bin_dir, port, "--cl-ord-id", f"once-{tag}")
+    if status != 0 or [reply["possible_repeat"] for reply in replies] != ["no"]:
+        die(f"{what}: an order placed before anything was blocked was not answered once, by a report not marked:\n{output}")
+    log("  an order placed before the block is answered by a report that is not marked -- OK")
+
+    order, unknown = f"kept-{tag}", f"no-such-order-{tag}"
+
+    def member_command(comp_id: str, password: str, *request: str) -> list[str]:
+        return [str(bin_dir / "binary_client"), "--last-report-directory", last_report_directory(bin_dir), "--host", "127.0.0.1", "--port", str(port),
+                "--comp-id", comp_id, "--password", password, "--reply-timeout", "30", "--seconds-before-requests", str(_SECONDS_BEFORE_REQUESTS), *request]
+
+    requested_from = _TEST_EVENTS.mark()
+    with subprocess.Popen(member_command(_BINARY_COMP_ID, MEMBER_PASSWORD, "--cl-ord-id", order), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True) as placing, \
+            subprocess.Popen(member_command(_LOAD_COMP_ID_PREFIX, _LOAD_PASSWORD, "--cancel", unknown), stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True) as cancelling:
+        try:
+            # 2. Once both members are logged on, nothing the leader sends to a gateway arrives.
+            for member in (placing, cancelling):
+                printed: list[str] = []
+                while not printed or not printed[-1].startswith("logged on"):
+                    line = member.stdout.readline() if member.stdout is not None else ""
+                    if not line:
+                        die(f"{what}: a member could not log on:\n{''.join(printed)}")
+                    printed.append(line)
+            block_flag.touch()
+            if not await_blocking(block_flag, _SECONDS_BEFORE_REQUESTS - 1.0):
+                die(f"{what}: libblock_sends_to_ports.so did not begin blocking before the members' requests were sent")
+            log("  two members are logged on, and what the leader sends to the gateways is now discarded -- OK")
+            # 3. The engine answers both requests, and the leader dies without either answer having reached a member.
+            if not await_order_outcome(engine, order, "Accepted", _SECONDS_BEFORE_REQUESTS + 10.0, requested_from):
+                die(f"{what}: the matching engine never accepted {order}, so it sent no report to keep")
+            time.sleep(1.0)
+            takeover_from = _TEST_EVENTS.mark()
+            log(f"  SIGKILL -> sequencer_primary (PID {leader.pid})")
+            leader.kill()
+            leader.wait()
+            if not await_expectation(expect_leads("sequencer_secondary"), failover_timeout, takeover_from)[0]:
+                die(f"{what}: sequencer_secondary did not take the lead within {failover_timeout:.0f}s")
+            # 4. Each member is told that its report may be one it has had before.
+            outputs = [member.communicate(timeout=60)[0] for member in (placing, cancelling)]
+        finally:
+            for member in (placing, cancelling):
+                member.kill()
+    for kind, output in zip(("ExecutionReport", "OrderCancelReject"), outputs):
+        replies = binary_replies(output)
+        if [(reply["kind"], reply.get("possible_repeat")) for reply in replies] != [(kind, "yes")]:
+            die(f"{what}: a member was to be sent one {kind}, as a possible repeat, by the new leader. It printed:\n{output}")
+        log(f"  the new leader's {kind} reached its member as a possible repeat -- OK")
 
 
 def check_binary_member_falls_behind(prefix: Path, bin_dir: Path) -> None:
@@ -12719,7 +12828,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # comp ids that send it.
         if (scenario.assert_identifier_reuse_refused or scenario.assert_held_identifier_refused_by_gateway
                 or scenario.assert_resubmission_after_gateway_restart_refused or scenario.assert_answered_from_wal
-                or scenario.assert_binary_unbound_reports_delivered):
+                or scenario.assert_binary_unbound_reports_delivered or scenario.binary_members_sent_repeats):
             _REPORT_ORDERS_NOW = _REPORT_ORDERS_OF + (MEMBER_COMP_ID, RECOVERY_COMP_ID, _BINARY_COMP_ID)
         # The previous scenario's listener; its components have all been stopped by now.
         if _TEST_EVENTS is not None:
@@ -12740,7 +12849,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 extra_environment = recorder_environment(prefix, recorder_kafka, name)
             if scenario.block_leader_peer_sends and name == "sequencer_primary":
                 extra_environment = blocked_peer_environment(prefix, block_flag)
-            if (scenario.assert_kept_reports_forwarded or scenario.assert_answered_from_wal) and name == "sequencer_primary":
+            if (scenario.assert_kept_reports_forwarded or scenario.assert_answered_from_wal or scenario.binary_members_sent_repeats) and name == "sequencer_primary":
                 extra_environment = blocked_gateway_environment(prefix, block_flag)
             if scenario.assert_logged_commands_reach_engine and name == "sequencer_secondary":
                 extra_environment = blocked_peer_environment(prefix, block_flag)
@@ -15457,6 +15566,15 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_binary_reports_lost_on_the_way(prefix, bin_dir)
             else:
                 check_binary_member_names_each_kind_of_number(prefix, bin_dir)
+
+        # ── Binary members are told that a report may be a repeat (BUG-0392) ──
+        if scenario.binary_members_sent_repeats:
+            log("=== Binary members are told that a report may be a repeat ===")
+            if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
+                die("binary members sent repeats: sequencer_primary is not leading, so blocking its sends would not stop any report")
+            if not has_happened(expect_connection_made("binary_order_gateway_a", "sequencer_primary"), _BINARY_READY_TIMEOUT):
+                die("binary members sent repeats: binary_order_gateway_a never connected to the primary sequencer")
+            check_binary_members_sent_repeats(prefix, bin_dir, me_log.stem, proc_by_name["sequencer_primary"], block_flag, args.failover_timeout)
 
         # ── A FIX member's resend holds up no other member's orders (BUG-0006) ──
         if scenario.assert_resend_holds_up_no_orders:

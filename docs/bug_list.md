@@ -3,19 +3,18 @@
 | | |
 |---|---|
 | Bugs recorded | 403 |
-| Open | 69 (35 defects, 34 tasks) |
-| Closed | 334 |
+| Open | 68 (34 defects, 34 tasks) |
+| Closed | 335 |
 | Next id | BUG-0404 |
 
 ## Open bugs by severity
 
-3 high, 26 medium, 40 low.
+2 high, 26 medium, 40 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
-| [BUG-0392](#bug_0392) | high | defect | A binary member is never told that a report may be a repeat |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -749,7 +748,6 @@ of a run: one candidate is the matching engines writing to a region newly create
 
 **Principles.** None directly.
 
-
 ### BUG-0242: The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol {#bug_0242}
 
 | | |
@@ -1012,7 +1010,6 @@ hour or so of a real trading day. The decision is to keep the table of epochs in
 when the epoch changes, and to check for gaps only after the last snapshot of the log, so that startup
 no longer reads every record. The design, for review before any code changes, is
 [a_sequencer_starts_without_reading_its_whole_wal.md](availability/a_sequencer_starts_without_reading_its_whole_wal.md).
-
 
 #### The matching engine has the same problem
 
@@ -2536,6 +2533,8 @@ There are two ways to settle it, and the choice is Andrew's. One is to pass the 
 settings, a segment size that cannot hold its largest record and the WAL entry's own header. The shipped segments are
 far larger than the largest message, so no shipped file is affected.
 
+## Closed
+
 ### BUG-0392: A binary member is never told that a report may be a repeat {#bug_0392}
 
 | | |
@@ -2543,29 +2542,28 @@ far larger than the largest message, so no shipped file is affected.
 | Severity | high |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
+| Fixed | 2026-12-29 -- a report that may be a repeat is sent to a binary member inside a `PossibleRepeat` message, which says so |
 | How | Fixing [BUG-0391](#bug_0391): checking how a report the sequencer sends again as a possible repeat reaches a binary member |
 | Impact | A binary member sent a report twice cannot tell the second from a new event: after a change of sequencer leader, a restarted matching engine catching up, or a gateway dying without saying how far it had served a member, a binary member can see an acceptance or a fill twice and take it for a second order or a second trade |
 | Description | The venue marks every report it sends that may be a repeat (the WAL record's `poss_resend`), and the FIX gateway passes the mark on as PossResend (97). The binary gateway relays the execution report's bytes as they arrived, and the binary execution report, generated from the FIX dictionary's message body, has no field for the mark, so a binary member is never shown it |
 
-**What happens now.** `BinaryOrderGatewayThread::handle_execution_report` decodes the WAL record around a report and
-sends the report inside it with `send_pdu_payload`, unchanged. The record's `poss_resend` is read nowhere in the binary
-gateway. In the FIX protocol PossResend belongs to the message header, which the FIX gateway writes itself; the binary
-protocol has no header of its own beyond the framework's PDU header, whose one free byte, `filler_a`, is reserved.
+**The cause.** `BinaryOrderGatewayThread::handle_execution_report` decoded the WAL record around a report and sent the report inside it
+unchanged, without reading the record's `poss_resend`.
 
-**What is wanted.** A binary member can tell a report that may be a repeat from a new one. **Decided by Andrew on 28
-December 2026: a binary session message of its own**, for example `PossibleRepeat`, that carries the execution report's
-bytes inside it. The gateway sends it only for a report the venue marked as a possible repeat, and sends every other
-report exactly as now, so the ordinary path costs nothing more; neither the FIX dictionary nor the framework's PDU
-header changes. The other two ways considered were a field in the binary execution report, which the gateway would have
-to decode and encode again to set, and which would put a header field into the FIX dictionary's message body; and the
-PDU header's free byte, which would give a header every program reads a meaning only one application uses. A scenario
-sends a binary member a repeat, as scenario 53 does for a FIX member after a change of leader, and checks that it
-arrives in the new message. Andrew confirmed the severity as high on the same day.
+**The correction.** Decided by Andrew on 28 December 2026: a binary session message of its own, `PossibleRepeat` (id 706), carries the
+report's bytes inside it. The gateway sends it only for a report the venue marked as a possible repeat, whether an execution report or a
+cancel's rejection, and sends every other report as it did, so the ordinary path does no extra work. Neither the FIX dictionary nor the
+framework's PDU header changes. `binary_client`, `binary_load_client` and the Java test client take the report out and say that it came as
+a possible repeat.
 
-**Principle.** Breaks V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
+**Tests.** `PossibleRepeatTest` and the Java client's `FrameTest` check that the report is taken out unchanged. In `ha_test.py` scenario 181
+the leading sequencer dies after the engine has answered an order and a cancel and before either answer has reached its member, and the new
+leader's copy of each must arrive in a `PossibleRepeat`, while a report sent once must not. Scenario 179 checks that only a member whose
+number the venue does not believe is sent its reports as possible repeats. Scenario 181 failed with the gateway made, on purpose, to send a
+marked execution report on its own, and again with it made, on purpose, to send a marked cancel's rejection on its own.
+
+**Principle.** It broke V8 and R-0122: a member may be sent a report more than once, provided every repeat is marked as a
 possible repeat.
-
-## Closed
 
 ### BUG-0399: Each change of trading phase makes the threads that handle orders wait for the disk, to write the last-state file; an engine waited 4.9 seconds and lost the lead {#bug_0399}
 
@@ -4840,7 +4838,6 @@ installed client. A client given a pseudo-terminal (Python's `pty.openpty()`) fo
 written to the other end, would not take that path. That is the change to try, and it needs several full suites to show
 anything, since the fault happens about twice in 250 scenario runs.
 
-
 ### BUG-0308: The FIX gateway ignored a member's SequenceReset, so a member that answered a resend request with a gap fill was logged out {#bug_0308}
 
 | | |
@@ -5253,7 +5250,6 @@ of which had drifted into defects ([BUG-0302](#bug_0302)); every copy now comes 
   failing. It now starts them in `etc/sequencer`, and checks that every component started is still running before it
   waits.
 
-
 ### BUG-0298: When the sequencer does not report a new FIX session's numbering in time, the gateway opens the session without counting the Logon, and takes the member's first message for a gap {#bug_0298}
 
 | | |
@@ -5505,7 +5501,6 @@ The waiting reports' storage and its limits are to be written up and agreed befo
 
 **Designed 2026-11-09:** [sequencer_order_path_without_the_heap.md](venue/sequencer_order_path_without_the_heap.md). Both decisions agreed with Andrew on 9 November 2026: reading the engines' report connections pauses while the ring of waiting reports is full, and the session map is sized from each environment's figure for open orders, `order_book_region_capacity`.
 
-
 **Part built 2026-11-10: the session map** (section 4 of the design). `MemberSessions::origins_` is an
 `IncrementalRehashMap`, reserved at start-up for `[commands] open_orders_expected`, each environment's matching engine
 region capacity, so that it no longer allocates a node for each order or rehashes all at once. Reserving writes only the
@@ -5744,7 +5739,6 @@ no cancel. A member whose connection simply dropped was not affected.
 **Shown, 23 November 2026.** Scenario 130 waits for the cancel of the member's orders after its Logout. Without the fix
 no cancel was written within 120 seconds; with it the cancel was written and the engine cancelled all 20,000 orders one
 second after the Logout.
-
 
 ### BUG-0279: A gateway's limit on unanswered commands does not bound the commands it has waiting to be sent {#bug_0279}
 
@@ -6232,7 +6226,6 @@ and the component's `main` returns what it returns. Only an exception that escap
 `run` returns `stopped_for_a_failure_status`, 1, as a refusal to start does. Whether anything relies on today's 0, such
 as a scenario of `ha_test.py` that expects a clean exit from a component that has failed, is to be checked first.
 
-
 **Built, 21 November 2026.** A thread that dies of an exception now stops the reactor with
 `shutdown_for_a_failure`, and `Reactor::run` returns `stopped_for_a_failure_status`, 1, where it returned 0 for that
 case and -1 for threads that did not start and for an exception that escaped the event loop. The three `ReactorTest`
@@ -6416,7 +6409,6 @@ The points it was written to settle:
   incident-handling guidance distinguishes a loss of service from a matching engine's failure, and notes that a
   connected but stalled gateway can go on sending heartbeats, so that participants notice only that responses stop.
   That is background on the failure, not a description of how any venue detects it.
-
 
 ### BUG-0282: A test of the limit on messages waiting required a fixed 20 ms that the coverage build does not reach, and failed three runs in ten there {#bug_0282}
 
@@ -7812,7 +7804,6 @@ description in terms of sequencers and replication), the `send_pdu` description 
 `Reactor.cpp` ("whether a member was waiting"). Member is waiting, on the order path and `order_path` were
 three names for one idea.
 
-
 ### BUG-0179: The Java generated from the DSL decodes an enum value the enum does not list as null, and then cannot encode the message again {#bug_0179}
 
 | | |
@@ -8428,7 +8419,6 @@ doubling rather than by a stated expectation.
 
 **2026-11-09:** the figure this entry needs, how many orders may be open at once in the venue, is decided, with Andrew, in decision 2 of [sequencer_order_path_without_the_heap.md](venue/sequencer_order_path_without_the_heap.md): each environment's `order_book_region_capacity`, the figure its matching engine's region is sized by (2,000,000 in development, 100,000,000 in production). The gateways' pools and the sequencer's map are to be sized from it.
 
-
 **Designed 2026-11-10, and agreed with Andrew the same day:** [gateway_refusals.md](venue/gateway_refusals.md). With
 the venue cancelling on disconnect since [BUG-0090](#bug_0090), the gateways' list of open orders is used only for the
 OrderID and status of an OrderCancelReject the gateway sends when it refuses a cancel itself. The design removes the
@@ -8468,7 +8458,6 @@ written into the WAL's own records of leadership.
 **Principles.** V11: a loss of resilience is not a loss of service.
 
 **Designed 2026-11-09:** [engine_absence_after_a_restart.md](availability/engine_absence_after_a_restart.md). Option A agreed with Andrew on 9 November 2026: an `EngineRouted` record in the WAL in quiet spells, with the scenario that shows the fault written first.
-
 
 **Checked 2026-11-10, writing the scenario this entry asks for first: it no longer arises as described; recommended for
 closing; Andrew agreed on 10 November 2026.** Scenario 105 kills the following sequencer, sends nothing for twelve seconds against
@@ -8534,7 +8523,6 @@ Related: R-0103 and R-0113 in `docs/book`, [BUG-0090](#bug_0090),
 [session_binding.md](availability/session_binding.md).
 
 **Designed 2026-11-09:** [cancel_on_disconnect_where_the_orders_are.md](availability/cancel_on_disconnect_where_the_orders_are.md). All three decisions agreed with Andrew on 9 November 2026: the leading sequencer holds the grace period and writes `CancelSessionOrders`; a gateway's death ends every session it held without a clean Logout; one command for each session.
-
 
 **Step 2 of the design built 2026-11-10.** `SessionBound` and `SessionBoundAck` carry the member's instruction as two
 optional fields, so that "said nothing" and "said no" stay apart. Every sequencer keeps it with the session
@@ -8614,7 +8602,6 @@ Related: R-0103 and R-0113 in `docs/book` and the gap beneath the gateway's dura
 subsection, which now cites this entry.
 
 **Designed 2026-11-09:** [cancel_on_disconnect_where_the_orders_are.md](availability/cancel_on_disconnect_where_the_orders_are.md). All three decisions agreed with Andrew on 9 November 2026: the leading sequencer holds the grace period and writes `CancelSessionOrders`; a gateway's death ends every session it held without a clean Logout; one command for each session.
-
 
 **Found 2026-11-10, writing the scenarios this entry's design asks for: the same loss without any restart.** A member
 that drops and reconnects within its grace period keeps its orders, but the gateway does not attach them to the new
@@ -11568,7 +11555,6 @@ absence by its own decision, and scenario 52, in which it halted by its own deci
 engine leading first, 23 of 26 passed (23:46:06), and 25, 54 and 55 failed as they did before this change
 ([BUG-0195](#bug_0195)); the replay check ran on the 23 that passed and passed on each.
 
-
 ### BUG-0205: The order book's map loses an order while it migrates, so a cancel of that order is refused as unknown and its ClOrdID can be used again {#bug_0205}
 
 | | |
@@ -11666,7 +11652,6 @@ primary had not settled as follower within 15 seconds, the slow start BUG-0195 d
 BUG-0195's message. Scenarios 82 and 83 passed with either engine leading first. Of the 105 scenario runs that
 passed their own checks, the replay check ran on 76. It was not run on 29: on 24 because an engine cancelled its book
 or halted by its own decision, and on 5 because no engine led.
-
 
 ### BUG-0204: An order applied during a catch-up was applied by a different path from one applied live, so the two gave different books and reports {#bug_0204}
 
@@ -13536,7 +13521,6 @@ Every high availability scenario was then run on fresh WALs: 71 of 72 pass, and 
 of order, including scenarios 1 and 49, which showed the second pattern before. Scenario 40 failed on
 [BUG-0148](#bug_0148).
 
-
 ### BUG-0126: The thread that handles orders takes the promise recorder's mutex every lease tick, and can wait for a disk sync {#bug_0126}
 
 | | |
@@ -14612,7 +14596,6 @@ fresh region at every start. The rule is written up in
 **How it would show if it came back.** Any promise record write of 50 ms or more is logged with how
 long it took.
 
-
 **What it costs at startup (measured 2026-10-03).** A sequencer reads its whole write-ahead log when it
 opens it. With 5.5 million records in 1.4 GB, opening took 2.6 seconds with the files already in memory
 and noticeably longer straight after a build, when they were not; a sequencer then waits one lease
@@ -15079,7 +15062,6 @@ Verified on the running venue. Both the sequencer and the matching engine publis
 
 and `pinning_report.py`, which found this, reports no threads of one process sharing a
 processor anywhere in the venue.
-
 
 ### BUG-0084: Every absent-assertion in the HA suite passed without reading anything {#bug_0084}
 
@@ -16497,7 +16479,6 @@ the book a promotion inherits. Two answers rather than one, and both true. What 
 silence.
 
 ---
-
 
 ### BUG-0070: The sequencer blocks for half a second committing to the log {#bug_0070}
 

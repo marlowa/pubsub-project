@@ -31,6 +31,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <fmt/format.h> // IWYU pragma: keep
@@ -42,10 +43,12 @@
 #include <fix_orders.hpp>
 
 #include "LastReportReceived.hpp"
+#include "PossibleRepeatReceived.hpp"
 
 namespace {
 
 using binary_order_gateway::LastReportReceived;
+using binary_order_gateway::take_out_of_possible_repeat;
 
 constexpr size_t decode_arena_size = 64 * 1024;
 
@@ -78,6 +81,9 @@ struct Options {
     // When above 0, stay logged on this many seconds and then leave, sending nothing, rather than placing orders. A test
     // holds a gateway's places for members this way while another member tries to log on.
     int stay_seconds{0};
+    // How many seconds to wait after logging on before sending the orders or cancels. A test changes something in the venue
+    // meanwhile, such as cutting off the member's reports, which must happen after the logon and before the request.
+    int seconds_before_requests{0};
     // Where the last report received is kept between runs (LastReportReceived.hpp); empty keeps nothing.
     std::string last_report_directory;
 };
@@ -134,13 +140,15 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             options.last_report_directory = argv[++index];
         } else if (argument == "--stay-seconds" && has_value) {
             options.stay_seconds = std::stoi(argv[++index]);
+        } else if (argument == "--seconds-before-requests" && has_value) {
+            options.seconds_before_requests = std::stoi(argv[++index]);
         } else {
             fmt::print("usage: {} [--host H] [--port P] [--comp-id ID] [--password P]\n", argv[0]);
             fmt::print("          [--target-comp-id ID] [--symbol SYM] [--orders N]\n");
             fmt::print("          [--cl-ord-id ID] [--cancel ORIG-CL-ORD-ID]\n");
             fmt::print("          [--side C] [--order-qty Q] [--price P] [--reply-timeout S]\n");
             fmt::print("          [--session-status REQUEST-ID] [--stay-seconds S]\n");
-            fmt::print("          [--last-report-directory DIRECTORY]\n");
+            fmt::print("          [--seconds-before-requests S] [--last-report-directory DIRECTORY]\n");
             fmt::print("\n");
             fmt::print("  --cl-ord-id  use this ClOrdID instead of a generated one, so a later\n");
             fmt::print("               run on a new connection can refer to the same order\n");
@@ -161,6 +169,9 @@ CommandLine parse_options(int argc, char** argv, Options& options) {
             fmt::print("               stay logged on this many seconds, sending nothing and printing\n");
             fmt::print("               every report the gateway sends meanwhile, and then\n");
             fmt::print("               leave, rather than placing orders\n");
+            fmt::print("  --seconds-before-requests\n");
+            fmt::print("               wait this many seconds after logging on before sending the\n");
+            fmt::print("               orders or cancels\n");
             fmt::print("  --last-report-directory\n");
             fmt::print("               keep the last report received, for each comp id, in a file in this\n");
             fmt::print("               directory, and give it at the next logon; without it, every\n");
@@ -255,8 +266,12 @@ template <typename MessageType> bool send_pdu(int socket_fd, int16_t pdu_id, con
     return write_fully(socket_fd, frame.data(), frame.size());
 }
 
-/** @brief Reads one framed PDU, returning its id and leaving the payload in @p payload, and notes it in @p last_report. */
-bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, std::vector<uint8_t>& payload, LastReportReceived& last_report) {
+/**
+ * @brief Reads one framed PDU, returning its id and leaving the payload in @p payload, and notes it in @p last_report.
+ *
+ * A report that comes inside a PossibleRepeat message is taken out of it, and @p possible_repeat says that it did.
+ */
+bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, bool& possible_repeat, std::vector<uint8_t>& payload, LastReportReceived& last_report) {
     pubsub_itc_fw::PduHeader header{};
     if (!read_fully(socket_fd, reinterpret_cast<uint8_t*>(&header), sizeof(header))) {
         return false;
@@ -271,6 +286,7 @@ bool receive_pdu(int socket_fd, int16_t& pdu_id, int64_t& seq_no, std::vector<ui
     if (!payload.empty() && !read_fully(socket_fd, payload.data(), payload.size())) {
         return false;
     }
+    possible_repeat = take_out_of_possible_repeat(pdu_id, payload);
     last_report.note(pdu_id, seq_no, payload);
     return true;
 }
@@ -285,7 +301,8 @@ enum class CancelOutcome : uint8_t { Cancelled, Refused, Failed };
  * Only an ExecutionReport whose status is not Rejected counts as the order being cancelled. A RequestRefused and an
  * OrderCancelReject both mean the venue did not cancel it.
  */
-CancelOutcome print_cancel_reply(int16_t pdu_id, int64_t seq_no, const std::vector<uint8_t>& payload, std::vector<uint8_t>& arena_buffer) {
+CancelOutcome print_cancel_reply(int16_t pdu_id, int64_t seq_no, bool possible_repeat, const std::vector<uint8_t>& payload,
+                                 std::vector<uint8_t>& arena_buffer) {
     pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
     size_t bytes_consumed = 0;
     size_t arena_bytes_needed = 0;
@@ -305,9 +322,9 @@ CancelOutcome print_cancel_reply(int16_t pdu_id, int64_t seq_no, const std::vect
             fmt::print("failed to decode OrderCancelReject\n");
             return CancelOutcome::Failed;
         }
-        fmt::print("OrderCancelReject seq={} ClOrdID={} OrigClOrdID={} OrdStatus={} CxlRejReason={} Text={}\n", seq_no, reject.cl_ord_id, reject.orig_cl_ord_id,
-                   pubsub_itc_fw_app::to_string(reject.ord_status), reject.has_cxl_rej_reason ? static_cast<int>(reject.cxl_rej_reason) : -1,
-                   reject.has_text ? reject.text : std::string_view());
+        fmt::print("OrderCancelReject seq={} PossibleRepeat={} ClOrdID={} OrigClOrdID={} OrdStatus={} CxlRejReason={} Text={}\n", seq_no,
+                   possible_repeat ? "yes" : "no", reject.cl_ord_id, reject.orig_cl_ord_id, pubsub_itc_fw_app::to_string(reject.ord_status),
+                   reject.has_cxl_rej_reason ? static_cast<int>(reject.cxl_rej_reason) : -1, reject.has_text ? reject.text : std::string_view());
         return CancelOutcome::Refused;
     }
     pubsub_itc_fw_app::ExecutionReportView report{};
@@ -317,9 +334,10 @@ CancelOutcome print_cancel_reply(int16_t pdu_id, int64_t seq_no, const std::vect
         return CancelOutcome::Failed;
     }
     // The same layout as an order's report, so one parser reads both.
-    fmt::print("ExecutionReport seq={} ClOrdID={} OrderID={} OrdStatus={} ExecType={} Symbol={} OrdRejReason={} Text={}\n", seq_no, report.cl_ord_id,
-               report.order_id, pubsub_itc_fw_app::to_string(report.ord_status), pubsub_itc_fw_app::to_string(report.exec_type), report.symbol,
-               report.has_ord_rej_reason ? static_cast<int>(report.ord_rej_reason) : -1, report.has_text ? report.text : std::string_view());
+    fmt::print("ExecutionReport seq={} PossibleRepeat={} ClOrdID={} OrderID={} OrdStatus={} ExecType={} Symbol={} OrdRejReason={} Text={}\n", seq_no,
+               possible_repeat ? "yes" : "no", report.cl_ord_id, report.order_id, pubsub_itc_fw_app::to_string(report.ord_status),
+               pubsub_itc_fw_app::to_string(report.exec_type), report.symbol, report.has_ord_rej_reason ? static_cast<int>(report.ord_rej_reason) : -1,
+               report.has_text ? report.text : std::string_view());
     return report.ord_status == pubsub_itc_fw_app::OrdStatus::Rejected ? CancelOutcome::Refused : CancelOutcome::Cancelled;
 }
 
@@ -383,6 +401,7 @@ int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffe
     std::vector<uint8_t> payload;
     int16_t pdu_id = 0;
     int64_t seq_no = 0;
+    bool possible_repeat = false;
     std::string request_id;
     while (true) {
         const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
@@ -401,7 +420,7 @@ int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffe
             std::perror("poll");
             return 1;
         }
-        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
+        if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
             fmt::print("connection closed while staying logged on\n");
             return 1;
         }
@@ -410,7 +429,7 @@ int stay_and_print(int socket_fd, int seconds, std::vector<uint8_t>& arena_buffe
         }
         if (pdu_id == pubsub_itc_fw_app::ExecutionReport::message_pdu_id || pdu_id == pubsub_itc_fw_app::OrderCancelReject::message_pdu_id ||
             pdu_id == pubsub_itc_fw_app::RequestRefused::message_pdu_id) {
-            static_cast<void>(print_cancel_reply(pdu_id, seq_no, payload, arena_buffer));
+            static_cast<void>(print_cancel_reply(pdu_id, seq_no, possible_repeat, payload, arena_buffer));
             continue;
         }
         fmt::print("unexpected PDU id {}\n", pdu_id);
@@ -436,6 +455,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
     std::vector<uint8_t> payload;
     int16_t pdu_id = 0;
     int64_t seq_no = 0;
+    bool possible_repeat = false;
 
     pubsub_itc_fw_app::Logon logon{};
     logon.comp_id = options.comp_id;
@@ -448,7 +468,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
         return 1;
     }
 
-    if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report) || pdu_id != pubsub_itc_fw_app::LogonAck::message_pdu_id) {
+    if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report) || pdu_id != pubsub_itc_fw_app::LogonAck::message_pdu_id) {
         fmt::print("did not get a LogonAck (pdu_id={})\n", pdu_id);
         ::close(socket_fd);
         return 1;
@@ -494,7 +514,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
         }
         fmt::print("sent TradingSessionStatusRequest RequestId={}\n", options.session_status_request_id);
         while (true) {
-            if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
+            if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
                 const bool timed_out = errno == EAGAIN || errno == EWOULDBLOCK;
                 fmt::print(timed_out ? "no answer to the TradingSessionStatusRequest within the reply timeout\n" : "connection closed with no answer\n");
                 ::close(socket_fd);
@@ -513,6 +533,12 @@ int trade(const Options& options, LastReportReceived& last_report) {
                 return 0;
             }
         }
+    }
+
+    if (options.seconds_before_requests > 0) {
+        // Flushed so that a program reading this one's output through a pipe learns at once that it has logged on.
+        std::fflush(stdout); // NOLINT(cert-err33-c) -- a tool printing progress has nothing better to do if its standard output cannot be flushed
+        std::this_thread::sleep_for(std::chrono::seconds{options.seconds_before_requests});
     }
 
     // Cancel mode: refer to an order by ClOrdID and say nothing about where it was placed.
@@ -545,7 +571,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
         // which is exactly the defect this mode exists to detect.
         bool every_order_cancelled = true;
         for (size_t received = 0; received < options.cancel_cl_ord_ids.size(); ++received) {
-            if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
+            if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) {
                     fmt::print("no reply to the cancel within {}s, after {} repl{}\n", options.reply_timeout_seconds, received, received == 1 ? "y" : "ies");
                     ::close(socket_fd);
@@ -561,7 +587,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
                 --received;
                 continue;
             }
-            const CancelOutcome outcome = print_cancel_reply(pdu_id, seq_no, payload, arena_buffer);
+            const CancelOutcome outcome = print_cancel_reply(pdu_id, seq_no, possible_repeat, payload, arena_buffer);
             if (outcome == CancelOutcome::Failed) {
                 ::close(socket_fd);
                 return 1;
@@ -596,7 +622,7 @@ int trade(const Options& options, LastReportReceived& last_report) {
     }
 
     for (int received = 0; received < options.order_count; ++received) {
-        if (!receive_pdu(socket_fd, pdu_id, seq_no, payload, last_report)) {
+        if (!receive_pdu(socket_fd, pdu_id, seq_no, possible_repeat, payload, last_report)) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) {
                 fmt::print("no further reply within {}s, after {} execution report(s)\n", options.reply_timeout_seconds, received);
                 ::close(socket_fd);
@@ -625,10 +651,11 @@ int trade(const Options& options, LastReportReceived& last_report) {
             fmt::print("failed to decode ExecutionReport\n");
             continue;
         }
-        fmt::print("ExecutionReport seq={} ClOrdID={} OrderID={} OrdStatus={} ExecType={} Symbol={} OrdRejReason={} Text={}\n", seq_no,
-                   std::string_view(report.cl_ord_id.data(), report.cl_ord_id.size()), report.order_id, pubsub_itc_fw_app::to_string(report.ord_status),
-                   pubsub_itc_fw_app::to_string(report.exec_type), std::string_view(report.symbol.data(), report.symbol.size()),
-                   report.has_ord_rej_reason ? static_cast<int>(report.ord_rej_reason) : -1, report.has_text ? report.text : std::string_view());
+        fmt::print("ExecutionReport seq={} PossibleRepeat={} ClOrdID={} OrderID={} OrdStatus={} ExecType={} Symbol={} OrdRejReason={} Text={}\n", seq_no,
+                   possible_repeat ? "yes" : "no", std::string_view(report.cl_ord_id.data(), report.cl_ord_id.size()), report.order_id,
+                   pubsub_itc_fw_app::to_string(report.ord_status), pubsub_itc_fw_app::to_string(report.exec_type),
+                   std::string_view(report.symbol.data(), report.symbol.size()), report.has_ord_rej_reason ? static_cast<int>(report.ord_rej_reason) : -1,
+                   report.has_text ? report.text : std::string_view());
     }
 
     ::close(socket_fd);

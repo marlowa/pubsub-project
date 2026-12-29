@@ -36,6 +36,7 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -1602,7 +1603,9 @@ void BinaryOrderGatewayThread::handle_execution_report(const pubsub_itc_fw::Even
     // ExecutionReport with ExecType Rejected it would tell the member an order had been rejected,
     // when the order named is either still open or was never there (R-0151).
     if (report_decoded && fix_common::is_cancel_rejection(report)) {
-        send_engine_cancel_rejection(it->second, report, envelope.seq_no);
+        send_engine_cancel_rejection(it->second, report, envelope.seq_no, envelope.poss_resend);
+    } else if (envelope.poss_resend) {
+        send_possible_repeat(it->second, envelope.pdu_id, envelope.seq_no, envelope.payload);
     } else {
         send_pdu_payload(it->second.connection_id, envelope.pdu_id, envelope.seq_no, envelope.payload.data, envelope.payload.size);
     }
@@ -1680,8 +1683,15 @@ void BinaryOrderGatewayThread::refuse_cancel(const BinarySession& session, const
     send_pdu(session.connection_id, pubsub_itc_fw_app::RequestRefused::message_pdu_id, 0, refused);
 }
 
-void BinaryOrderGatewayThread::send_engine_cancel_rejection(const BinarySession& session, const pubsub_itc_fw_app::ExecutionReportView& report,
-                                                            int64_t seq_no) {
+void BinaryOrderGatewayThread::send_possible_repeat(const BinarySession& session, int16_t pdu_id, int64_t seq_no, const pubsub_itc_fw_app::BytesView& report) {
+    pubsub_itc_fw_app::PossibleRepeat repeat{};
+    repeat.report_pdu_id = pdu_id;
+    repeat.report = report;
+    send_pdu(session.connection_id, pubsub_itc_fw_app::PossibleRepeat::message_pdu_id, seq_no, repeat);
+}
+
+void BinaryOrderGatewayThread::send_engine_cancel_rejection(const BinarySession& session, const pubsub_itc_fw_app::ExecutionReportView& report, int64_t seq_no,
+                                                            bool possible_repeat) {
     pubsub_itc_fw_app::OrderCancelReject reject{};
     reject.order_id = report.order_id;
     reject.cl_ord_id = report.cl_ord_id;
@@ -1698,7 +1708,22 @@ void BinaryOrderGatewayThread::send_engine_cancel_rejection(const BinarySession&
         reject.has_text = true;
         reject.text = report.text;
     }
-    send_pdu(session.connection_id, pubsub_itc_fw_app::OrderCancelReject::message_pdu_id, seq_no, reject);
+    if (!possible_repeat) {
+        send_pdu(session.connection_id, pubsub_itc_fw_app::OrderCancelReject::message_pdu_id, seq_no, reject);
+        return;
+    }
+    size_t bytes_written = 0;
+    size_t bytes_needed = 0;
+    // Asks how much room it needs. The buffer keeps its size from one call to the next.
+    static_cast<void>(encode(reject, nullptr, 0, bytes_written, bytes_needed));
+    if (cancel_rejection_encode_buffer_.size() < bytes_needed) {
+        cancel_rejection_encode_buffer_.resize(bytes_needed);
+    }
+    if (!encode(reject, cancel_rejection_encode_buffer_.data(), cancel_rejection_encode_buffer_.size(), bytes_written, bytes_needed)) {
+        throw pubsub_itc_fw::PubSubItcException("BinaryOrderGatewayThread: an OrderCancelReject did not fit the room it asked for");
+    }
+    send_possible_repeat(session, pubsub_itc_fw_app::OrderCancelReject::message_pdu_id, seq_no,
+                         pubsub_itc_fw_app::BytesView{cancel_rejection_encode_buffer_.data(), bytes_written});
 }
 
 void BinaryOrderGatewayThread::report_order_progress() {
