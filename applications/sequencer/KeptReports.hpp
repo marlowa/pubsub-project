@@ -61,9 +61,10 @@ class KeptReportsLinksInterface {
  * On taking the lead, those the leader had forwarded are discarded, and the rest forwarded to their members, marked as
  * possible repeats.
  *
- * The store is sized for what a follower must hold when its leader dies: up to a renewal interval plus a lease period
- * plus the drift allowance of reports, 4.25 seconds with the usual timings. At about 34,000 orders a second, the highest
- * rate measured on this venue, and one and a half reports an order, that is about 212,000 reports. The store holds up to
+ * What the store must hold when a leader dies is the reports the leader had not yet forwarded. The gateways bound them,
+ * whatever the rate: each stops reading its members at 16,384 commands with no answer forwarded to it
+ * (docs/availability/a_gateway_limits_its_unanswered_commands.md), so the four gateways of a venue have at most about
+ * 65,536 between them, and at one and a half reports a command that is about 98,000 reports. The store holds up to
  * 262,144, and 128 MiB of their bytes, allocated once.
  *
  * The timer discards the reports the leader forwarded once a discard_interval, and in a flood more reports than the store

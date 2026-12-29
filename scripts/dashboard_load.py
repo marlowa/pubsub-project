@@ -43,6 +43,7 @@ from pathlib import Path
 
 import devenv
 import measurement_machine
+from fix_load_client import first_cl_ord_id_from_the_clock
 
 # Each protocol gets its own shape, and the shapes are OFFSET on purpose.
 #
@@ -224,7 +225,7 @@ def run(args):
         with lock:
             print(line, flush=True)
 
-    base = args.first_cl_ord_id if args.first_cl_ord_id is not None else int(time.time()) * 1000
+    base = args.first_cl_ord_id if args.first_cl_ord_id is not None else first_cl_ord_id_from_the_clock()
     peaks = {name: max(rate for _, _, rate, _ in schedule) for name, schedule in schedules.items()}
 
     threads = [

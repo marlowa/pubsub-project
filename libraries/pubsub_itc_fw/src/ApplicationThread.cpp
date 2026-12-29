@@ -674,9 +674,24 @@ void ApplicationThread::run_internal() {
     ::epoll_ctl(ep, EPOLL_CTL_ADD, notify_fd_, &watch);
 
     const bool prioritise = prioritise_data_over_timers();
+    // Given its room here and never more, so that setting a timer event aside does not use the heap (principle F5).
+    constexpr size_t most_deferred_timers = 64;
     std::vector<EventMessage> deferred_timers;
+    deferred_timers.reserve(most_deferred_timers);
 
     bool keep_running = true;
+    const auto process_deferred_timers = [this, &deferred_timers, &keep_running] {
+        for (auto& timer_message : deferred_timers) {
+            if (!keep_running) {
+                break;
+            }
+            process_message(timer_message);
+            if (get_lifecycle_state().as_tag() == ThreadLifecycleState::Terminated) {
+                keep_running = false;
+            }
+        }
+        deferred_timers.clear();
+    };
     while (keep_running) {
         if (is_paused_.load(std::memory_order_relaxed)) {
             std::this_thread::yield();
@@ -722,6 +737,10 @@ void ApplicationThread::run_internal() {
                 itc_queue_depth_histogram_.observe(static_cast<double>(message_queue_->size()));
             }
             if (prioritise && message.type().as_tag() == EventType::Timer) {
+                if (deferred_timers.size() == most_deferred_timers) {
+                    // No room for another: those set aside are handled now, so that timer events keep their order.
+                    process_deferred_timers();
+                }
                 deferred_timers.push_back(std::move(message));
             } else {
                 process_message(message);
@@ -732,16 +751,7 @@ void ApplicationThread::run_internal() {
         }
 
         // Process deferred Timer events now that the data queue is exhausted.
-        for (auto& timer_message : deferred_timers) {
-            if (!keep_running) {
-                break;
-            }
-            process_message(timer_message);
-            if (get_lifecycle_state().as_tag() == ThreadLifecycleState::Terminated) {
-                keep_running = false;
-            }
-        }
-        deferred_timers.clear();
+        process_deferred_timers();
 
         // Poll the queue briefly before blocking, when configured to. Work arriving inside
         // the window is taken with no system call, no scheduler involvement and no core to

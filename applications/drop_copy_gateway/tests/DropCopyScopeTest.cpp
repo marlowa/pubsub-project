@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 
+#include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+
 #include "DropCopyConfiguration.hpp"
 #include "DropCopyScope.hpp"
 
@@ -61,7 +63,8 @@ TEST(DropCopyScopeTest, EachSessionHasItsOwnScope) {
 
 // The firm file is read from its [[comp_id]] entries; the [[firm]] entries the sequencer reads are passed over.
 TEST(DropCopyScopeTest, TheFirmFileIsReadFromItsCompIdEntries) {
-    const std::string path = std::string(::testing::TempDir()) + "drop_copy_scope_test_firms.toml";
+    const std::string directory = pubsub_itc_fw::tests_common::make_scratch_directory("drop_copy_scope");
+    const std::string path = directory + "/firms.toml";
     {
         std::ofstream file(path);
         file << "[[firm]]\nfirm_id = \"FIRM_A\"\nmost_new_orders_in_a_day = 100\n\n"
@@ -70,7 +73,7 @@ TEST(DropCopyScopeTest, TheFirmFileIsReadFromItsCompIdEntries) {
     }
     std::unordered_map<std::string, std::string> firm_of_comp_id;
     const auto [read, error] = DropCopyScope::read_firm_file(path, firm_of_comp_id);
-    EXPECT_EQ(std::remove(path.c_str()), 0);
+    pubsub_itc_fw::tests_common::remove_scratch_directory(directory);
     ASSERT_TRUE(read) << error;
     EXPECT_EQ(firm_of_comp_id.size(), 2U);
     EXPECT_EQ(firm_of_comp_id.at("MEMBER1"), "FIRM_A");
@@ -79,14 +82,15 @@ TEST(DropCopyScopeTest, TheFirmFileIsReadFromItsCompIdEntries) {
 
 // A comp id entry with no firm is refused, rather than taken to belong to no firm.
 TEST(DropCopyScopeTest, ACompIdEntryWithNoFirmIsRefused) {
-    const std::string path = std::string(::testing::TempDir()) + "drop_copy_scope_test_no_firm.toml";
+    const std::string directory = pubsub_itc_fw::tests_common::make_scratch_directory("drop_copy_scope");
+    const std::string path = directory + "/firms.toml";
     {
         std::ofstream file(path);
         file << "[[comp_id]]\ncomp_id = \"MEMBER1\"\n";
     }
     std::unordered_map<std::string, std::string> firm_of_comp_id;
     const auto [read, error] = DropCopyScope::read_firm_file(path, firm_of_comp_id);
-    EXPECT_EQ(std::remove(path.c_str()), 0);
+    pubsub_itc_fw::tests_common::remove_scratch_directory(directory);
     EXPECT_FALSE(read);
 }
 

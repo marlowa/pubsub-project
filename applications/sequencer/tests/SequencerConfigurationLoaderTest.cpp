@@ -1,13 +1,16 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <set>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
+#include <pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp>
 
 #include "SequencerConfiguration.hpp"
 #include "SequencerConfigurationLoader.hpp"
@@ -630,4 +633,51 @@ TEST(SequencerConfigurationLoaderTest, ReadsHowManyCommandIdentifiersToReserveWi
     const auto config = sequencer::SequencerConfigurationLoader::load(toml);
     EXPECT_FALSE(config.ha_enabled);
     EXPECT_EQ(config.most_new_orders_in_a_day, 1000);
+}
+
+namespace {
+
+// Every switch on, so that each test below can switch one off.
+std::string sequencer_text_with_everything_on() {
+    std::string text = pubsub_itc_fw::tests_common::with_pinning(std::string(required_sections) + one_gateway);
+    text = pubsub_itc_fw::tests_common::with_setting(text, {"metrics", "enabled", "true"});
+    text = pubsub_itc_fw::tests_common::with_setting(text, {"metrics", "wal_append_buckets", "[1000, 2000]"});
+    return pubsub_itc_fw::tests_common::with_setting(text, {"metrics", "order_path_elapsed_buckets", "[1000, 2000]"});
+}
+
+} // namespaces
+
+// Every setting is either read or declared as having no effect while its switch is off, whichever way each switch is.
+TEST(SequencerConfigurationLoaderTest, ASettingWithNoEffectIsReportedAsNotUsed) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [](const std::string& written) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return sequencer::SequencerConfigurationLoader::load(toml).settings_not_used;
+    };
+    const std::string text = sequencer_text_with_everything_on();
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"reactor", "cpu_pinning_enabled", "false"},
+                                                     pubsub_itc_fw::tests_common::settings_only_for_pinning);
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"ha", "enabled", "false"},
+                                                     {"matching_engine_secondary", "peer", "lease", "commands.orders_held_at_most", "ha.arbiter_primary_host",
+                                                      "ha.arbiter_primary_port", "ha.arbiter_secondary_host", "ha.arbiter_secondary_port"});
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"metrics", "enabled", "false"},
+                                                     {"metrics.wal_append_buckets", "metrics.order_path_elapsed_buckets"});
+}
+
+TEST(SequencerConfigurationLoaderTest, AMisspeltSettingIsRefused) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [](const std::string& written) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return sequencer::SequencerConfigurationLoader::load(toml).settings_not_used;
+    };
+    pubsub_itc_fw::tests_common::check_misspelt_setting_is_refused(load_text, sequencer_text_with_everything_on());
+}
+
+TEST(SequencerConfigurationLoaderTest, AGatewaySwitchedOffIsReportedAsNotUsed) {
+    const auto config =
+        load_with_gateways(std::string(one_gateway) + "[[gateway]]\nprotocol = 2\ninstance = 1\nenabled = false\nhost = \"10.0.0.2\"\nport = 7110\n");
+    EXPECT_EQ(config.gateway_endpoints.size(), 1U);
+    EXPECT_NE(std::find(config.settings_not_used.begin(), config.settings_not_used.end(), "gateway[1]: its enabled is false"), config.settings_not_used.end());
 }

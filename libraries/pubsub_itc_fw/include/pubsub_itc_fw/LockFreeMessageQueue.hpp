@@ -359,7 +359,7 @@ template <typename T> class LockFreeMessageQueue {
     /// zero means the queue held more messages at once than it was sized for (docs/framework/pools_that_grow_without_a_lock.md,
     /// section 4). Callable from any thread.
     [[nodiscard]] uint64_t pools_added() const {
-        return node_allocator_.get_behaviour_statistics().expansion_events;
+        return node_allocator_.pools_added();
     }
 
   private:

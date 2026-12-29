@@ -65,6 +65,10 @@ void load_high_availability(const pubsub_itc_fw::TomlConfiguration& toml, OrderA
         refuse(fmt::format("ha.role must be 'primary' or 'secondary', got '{}'", config.ha_role));
     }
     if (!config.ha_enabled) {
+        toml.declare_each_present_on_purpose({"ha.arbiter_primary_host", "ha.arbiter_primary_port", "ha.arbiter_secondary_host", "ha.arbiter_secondary_port",
+                                              "ha.peer_listen_host", "ha.peer_listen_port", "ha.peer_host", "ha.peer_port", "lease",
+                                              "publishers.secondary_host", "publishers.secondary_port"},
+                                             "ha.enabled is false");
         return;
     }
     toml.get_required_except("ha.arbiter_primary_host", config.arbiter_primary_host);
@@ -119,6 +123,8 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
     // filling in a value that is never read.
     if (config.metrics_configuration.enabled) {
         config.event_confirmation_buckets = gateway_metrics::detail::load_bucket_bounds(toml, "metrics.event_confirmation_buckets");
+    } else {
+        toml.declare_present_on_purpose("metrics.event_confirmation_buckets", "metrics.enabled is false");
     }
 
     toml.get_required_except("reactor.cpu_pinning_enabled", config.cpu_pinning_enabled);
@@ -128,6 +134,10 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
         toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
         toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
         toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+            "reactor.cpu_pinning_enabled is false");
     }
     toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
     toml.get_required_except("end_of_day.wait", config.end_of_day_wait);
@@ -142,6 +152,8 @@ OrderActivityRecorderConfiguration OrderActivityRecorderConfigurationLoader::loa
     toml.get_required_except("command_queue_pool.objects_per_slab", config.command_queue_pool_objects_per_slab);
     toml.get_required_except("command_queue_pool.initial_slabs", config.command_queue_pool_initial_slabs);
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("OrderActivityRecorderConfigurationLoader");
     return config;
 }
 

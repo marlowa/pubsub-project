@@ -294,6 +294,9 @@ struct MatchingEngineConfiguration {
      *  read as the difference between checkpoints recorded by different processes. See
      *  OrderPathMetrics.hpp. */
     std::vector<double> order_path_elapsed_buckets;
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces

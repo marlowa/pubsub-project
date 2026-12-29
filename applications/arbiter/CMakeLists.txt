@@ -39,6 +39,7 @@ target_include_directories(arbiter_tests PRIVATE
 
 target_link_libraries(arbiter_tests PRIVATE
         pubsub_itc_fw
+        pubsub_itc_fw_test_helpers
         GTest::gtest_main
 )
 

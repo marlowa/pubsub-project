@@ -26,3 +26,27 @@ program    = "matching_engine"
 thread     = "MatchingEngineT"
 most_calls = 0
 why        = "the matching engine's thread applies every command (F5)"
+
+[[thread]]
+program    = "binary_order_gateway"
+thread     = "binGwReactor"
+most_calls = 0
+why        = "the reactor thread reads every member's bytes from the socket and writes every report to it (F5)"
+
+[[thread]]
+program    = "fix_order_gateway"
+thread     = "fixGwReactor"
+most_calls = 0
+why        = "the reactor thread reads every member's bytes from the socket and writes every report to it (F5)"
+
+[[thread]]
+program    = "sequencer"
+thread     = "seqReactor"
+most_calls = 0
+why        = "the reactor thread carries every command and every report between the gateways, the matching engines and the other sequencer (F5)"
+
+[[thread]]
+program    = "matching_engine"
+thread     = "meReactor"
+most_calls = 0
+why        = "the reactor thread carries every command in and every report out (F5)"

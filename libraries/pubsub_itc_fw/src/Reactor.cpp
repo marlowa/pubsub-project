@@ -1541,7 +1541,8 @@ size_t Reactor::process_control_commands(size_t max_commands) {
                 const ConnectionID cid = command.connection_id_;
                 if (!outbound_manager_.process_commit_raw_bytes(cid, command.bytes_consumed_)) {
                     if (!inbound_manager_.process_commit_raw_bytes(cid, command.bytes_consumed_)) {
-                        PUBSUB_LOG(logger_, FwLogLevel::Warning, "Reactor::process_control_commands: unknown connection id {} for CommitRawBytes",
+                        // Expected whenever a connection closes while its thread is still handling what it read, so not a Warning.
+                        PUBSUB_LOG(logger_, FwLogLevel::Debug, "Reactor::process_control_commands: connection {} had closed before its bytes were committed",
                                    cid.get_value());
                     }
                 }

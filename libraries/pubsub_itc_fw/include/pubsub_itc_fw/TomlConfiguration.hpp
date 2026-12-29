@@ -235,6 +235,20 @@ class TomlConfiguration {
      */
     [[nodiscard]] std::vector<std::string> unread_keys(std::string_view section) const;
 
+    /// As declare_present_on_purpose(), for each of several keys or sections that are not read for the same reason.
+    void declare_each_present_on_purpose(const std::vector<std::string>& keys, std::string_view reason) const;
+
+    /**
+     * @brief Refuses a configuration that holds a key nothing has read and no declaration explains. Each component's loader
+     *        calls it last, once every other loader it uses has read what it needs.
+     *
+     * @param[in] loader_name The loader, for the start of the message, as in its other messages.
+     * @return present_on_purpose(), for the component to log when it starts.
+     *
+     * Throws ConfigurationException naming the file, if there is one, and every such key.
+     */
+    [[nodiscard]] std::vector<std::string> refuse_unread_keys(std::string_view loader_name) const;
+
     // Error-returning accessors
 
     [[nodiscard]] std::tuple<bool, std::string> get_required(std::string_view key, std::string& value) const;

@@ -766,6 +766,24 @@ TEST_F(TomlConfigurationTest, ASectionPresentOnPurposeIsNotListedAndItsReasonIsK
     EXPECT_EQ(config.unread_keys("").size(), 3U);
 }
 
+TEST_F(TomlConfigurationTest, RefusesAKeyNothingReadAndReturnsTheDeclarations) {
+    auto [ok, error] = config.load_string("[ha]\nenabled = false\npeer = 1\narbiter = 2\n[wal]\nsegment_sise = 3\n");
+    ASSERT_TRUE(ok) << error;
+    bool enabled{true};
+    config.get_required_except("ha.enabled", enabled);
+    config.declare_each_present_on_purpose({"ha.peer", "ha.arbiter", "ha.absent"}, "ha.enabled is false");
+    std::string refusal;
+    try {
+        static_cast<void>(config.refuse_unread_keys("ALoader"));
+    } catch (const ConfigurationException& exception) {
+        refusal = exception.what();
+    }
+    EXPECT_EQ(refusal, "ALoader: settings that nothing reads, which may be misspelt: wal.segment_sise");
+    int32_t segment_size{0};
+    config.get_required_except("wal.segment_sise", segment_size);
+    EXPECT_EQ(config.refuse_unread_keys("ALoader"), (std::vector<std::string>{"ha.arbiter: ha.enabled is false", "ha.peer: ha.enabled is false"}));
+}
+
 TEST_F(TomlConfigurationTest, ArrayOfStringsRejectsANumber) {
     auto [ok, error] = config.load_string(R"(
         [test_events]

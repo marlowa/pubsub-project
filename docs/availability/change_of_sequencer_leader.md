@@ -235,10 +235,13 @@ How it works:
   sends it, exactly as the engine sent it, in `KeptReports`, which holds the copies in a
   `KeptReportStore`. The copies are written into a block of
   128 MiB, and a list of where each copy lies holds up to 262,144 of them. Both are allocated when the
-  sequencer starts, so keeping a report allocates nothing. When a leader dies, its follower holds the
-  reports of up to one renewal interval plus one lease period plus the drift allowance, 4.25 seconds
-  with the usual timings. At the highest rate measured on this venue, about 34,000 orders a second, and
-  taking one and a half reports an order, that is about 212,000 reports, which the store holds. The
+  sequencer starts, so keeping a report allocates nothing. What the store must hold when a leader
+  dies is the reports the leader had not yet forwarded. The gateways bound them, whatever the rate: each
+  stops reading its members at 16,384 commands with no answer forwarded to it
+  ([a_gateway_limits_its_unanswered_commands.md](a_gateway_limits_its_unanswered_commands.md)), so the
+  four gateways of a venue have at most about 65,536 between them, and at one and a half reports a
+  command that is about 98,000 reports. Reports the leader had already forwarded are discarded first
+  when the store is full, so they do not take the room of those it had not. The
   block allows an average of 512 bytes a report; the acceptances scenario 65 forwards are 182 bytes
   each, envelope included.
 - **How long a report is kept.** A report the engine has numbered (see the next point; the engine

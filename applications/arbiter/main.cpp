@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/SettingsNotUsed.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 #include <pubsub_itc_fw/TradingDayOfFile.hpp>
 
@@ -53,6 +54,7 @@ int main(int argc, char* argv[]) {
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Error, "Arbiter: configuration error: {}", ex.what());
         return 1;
     }
+    pubsub_itc_fw::log_settings_not_used(*logger, config.settings_not_used);
 
     config.trading_day = arguments->trading_day;
     PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Info, "Arbiter: started for trading day {}", arguments->trading_day);

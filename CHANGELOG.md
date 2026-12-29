@@ -17,6 +17,15 @@ change in any release.
 - **More wrong configurations are refused at start-up.** The administration service refuses a properties file that leaves out any
   setting, naming it, where it used to use a value written in its code (BUG-0384). The sequencer and the matching engine
   publisher refuse a WAL segment too small for the largest record (BUG-0389).
+- **Every C++ component refuses to start when its file holds a setting that nothing reads**, such as a misspelt one, and names
+  the file and each such setting. A setting that has no effect because a feature is switched off is accepted, and the component
+  logs that it is not used, with the reason. The drop copy gateway's files lose `mode`, `max_file_size` and `max_backup_files`
+  from `[logging]`, which it never read: take them out of any file of your own (BUG-0385).
+- **The FIX gateway answers a message of a type it does not support**, such as an amend, with a BusinessMessageReject saying so,
+  where it used to send nothing (BUG-0344).
+- **A Debug build has directories of its own**, `build-debug/` and `installed-debug/`, and no longer replaces the release programs in
+  `installed/` (BUG-0321).
+- **`fix_load_client.py` never reuses a ClOrdID by default, and its result is REFUSED when the venue refused any order** (BUG-0330).
 - **The arbiters, the witness, the authentication services and the matching engine publishers serve their measurements whether or
   not they are pinned to processors** (BUG-0387).
 - **`leader_follower.dsl` is now `venue_messages.dsl`.** It holds the messages the venue's components send one another, most
@@ -82,6 +91,14 @@ change in any release.
 
 ### Fixed
 
+- The reactor threads, which carry every order, no longer use the heap: not in their housekeeping, nor for each message that arrives on a
+  connection to a service whose name is longer than 15 characters. The sequencer's thread does not use it to set timer events aside.
+  `heap_allocation_count.py` checks the reactor threads too (BUG-0363).
+- The Java decoders refuse a message whose list count or length it could not hold, where they threw an exception or tried to make an
+  array of that size (BUG-0328).
+- The sequencer no longer reads the empty rest of a WAL segment when it looks for the answer to a command sent again, which took about
+  4 ms (BUG-0354).
+- No Warning is written when a member's connection closes while its last bytes are being handled (BUG-0364).
 - **A slow disk no longer holds up the threads that handle orders when the trading phase changes.** The matching engine, the
   sequencer, the order gateways and the matching engine publisher have a thread of their own write their last-state files, and wait
   for it only before stopping for the end of the day. A write that fails during the day is logged as an Error and no longer stops

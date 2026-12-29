@@ -53,6 +53,7 @@
 #include "KeptReports.hpp"
 #include "MemberSessions.hpp"
 #include "OrderRelease.hpp"
+#include "ReportAnsweringCommand.hpp"
 #include "ReportForwarding.hpp"
 #include "ReportsHeldForUnknownSessions.hpp"
 #include "SeqNumRanges.hpp"
@@ -777,11 +778,6 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // docs/venue/dividing_the_sequencer_and_matching_engine.md).
     CommandChecks command_checks_{command_links_, get_logger()};
 
-    // A report in the WAL: the record that holds it, and the encoded report.
-    struct ReportInWal {
-        int64_t report_seq_no{0};
-        std::vector<uint8_t> payload;
-    };
     // How far past a command the WAL is read for the report answering it. An order is normally answered within
     // about 100 microseconds, a few records later; a command not answered within this many records is waiting for
     // its engine, which answers it by the ordinary path.

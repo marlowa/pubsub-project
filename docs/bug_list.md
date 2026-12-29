@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 403 |
-| Open | 62 (28 defects, 34 tasks) |
-| Closed | 341 |
+| Open | 51 (20 defects, 31 tasks) |
+| Closed | 352 |
 | Next id | BUG-0404 |
 
 ## Open bugs by severity
 
-2 high, 26 medium, 34 low.
+2 high, 26 medium, 23 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
@@ -54,27 +54,16 @@
 | [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
-| [BUG-0321](#bug_0321) | low | defect | A Debug build stages into `installed/`, replacing the release programs the venue is run from |
 | [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
-| [BUG-0328](#bug_0328) | low | defect | The Java decoders make an array as long as whatever count a message says, before reading any entry |
 | [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
-| [BUG-0330](#bug_0330) | low | defect | `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates |
 | [BUG-0331](#bug_0331) | low | task | Try taking writes to the WAL file off the sequencer's thread altogether |
-| [BUG-0344](#bug_0344) | low | defect | The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support |
-| [BUG-0345](#bug_0345) | low | defect | Five unit test files write their files to /tmp, through GoogleTest's temporary directory |
 | [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
 | [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
 | [BUG-0353](#bug_0353) | low | defect | Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path |
-| [BUG-0354](#bug_0354) | low | defect | Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread |
 | [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 | [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
-| [BUG-0363](#bug_0363) | low | defect | Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads |
-| [BUG-0364](#bug_0364) | low | defect | The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects |
-| [BUG-0366](#bug_0366) | low | task | Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied |
 | [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
-| [BUG-0377](#bug_0377) | low | task | Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does |
 | [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
-| [BUG-0385](#bug_0385) | low | task | The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be |
 
 ---
 
@@ -223,25 +212,6 @@ event; the whole viewer from 2.35 to 2.71 seconds to 1.95 to 2.30.
 **What is wanted.** A profile of the main thread in steady running, to confirm that the copying takes most of what is left. Then
 change the order book to add to an order in place and to copy only for the page, every half second.
 
-### BUG-0354: Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread {#bug_0354}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-21 |
-| Recorded | 2026-12-21 |
-| How | Reading `SequencerThread::first_report_answering` in `applications/sequencer/SequencerThread.cpp`; not seen in a run |
-| Impact | Each command that meets the case below holds the sequencer's thread for about 4 ms, the cost of one look at the end of a segment that BUG-0350 measured, delaying every order behind it. Soon after a change of leader many members may send commands again, so the delays could add up |
-| Description | When a command is sent again and the table of recent answers cannot say where its answer is, the sequencer reads the WAL forward from the command, through at most `read_through`: the last committed record, or the command's number plus 4,096, whichever is less. The loop stops only when it reads a record numbered beyond `read_through`. When `read_through` is the last record written, there is none, so `WalCursor::read_next` is called once more at the end of what is written and checks the rest of the 4 MB segment for zeros before it returns false |
-
-The table of recent answers (`RecentAnswers`, 2^20 places) can say for every command among the last 4,096 records, except a
-command written before it started noting: before a restart of the sequencer, before it began to lead, or before the WAL was
-cut back. It also cannot say for any command when no `command_identity` is configured. So the case is a command sent again
-soon after one of those, whose report has not been written.
-
-**What is wanted.** Stop the loop once the record numbered `read_through` has been read, so that the cursor is never asked
-for a record beyond it; and a test that counts the reads, failing with the loop as it is.
-
 ### BUG-0353: Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path {#bug_0353}
 
 | | |
@@ -322,37 +292,6 @@ busy; they had also passed 200 times without it, so this does not show the chang
 **What is wanted.** No recurrence over the developer loop's runs in the coming weeks, after which this entry is closed. If it fails
 again, the explanation above is wrong, and the test's times are to be logged to find the real one.
 
-### BUG-0345: Five unit test files write their files to /tmp, through GoogleTest's temporary directory {#bug_0345}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-17 |
-| Recorded | 2026-12-17 |
-| How | Reading the output of `scripts/devsetup.sh`, in which `FixCaptureTest` logs that it writes `/tmp/fix_capture_test.bin` |
-| Impact | Two builds or test runs on one machine at the same time can write over each other's files, and a file left behind by one run can be read by the next |
-| Description | Nothing the project runs may write to a directory the whole machine shares, tests included. `testing::TempDir()` returns `/tmp/` unless the environment variable `TEST_TMPDIR` is set, and nothing sets it. These tests use it: `FixCaptureTest.cpp` (FIX gateway), `DropCopyConfigurationLoaderTest.cpp`, `SessionNumbersTest.cpp` and `DropCopyScopeTest.cpp` (drop copy gateway), and `ReportIdentifiersTest.cpp` (matching engine) |
-
-**What is wanted.** Each test makes its own directory under the directory it is run from, with `mkdtemp`, as the other unit tests do, and
-removes it at the end. Making one fail on purpose, by leaving a file in `/tmp`, shows the check finds it, if a check is added.
-
-### BUG-0344: The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support {#bug_0344}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-17 |
-| Recorded | 2026-12-17 |
-| How | Sending `examples/place_amend_cancel.fix` with `python/tools/fix_file_client` to a venue started by `devenv.py`, to check the order activity recorder |
-| Impact | A member who sends an amend waits for an answer that never comes, and cannot tell whether the venue lost the request or refused it |
-| Description | The venue cannot amend an order yet ([gateway_throttles.md](venue/gateway_throttles.md)). When a member sends an `OrderCancelReplaceRequest` (35=G), the FIX gateway writes "ignoring MsgType='G'" to its application log and sends the member nothing. It does the same with every other application message type it does not handle |
-
-**What is wanted.** The gateway answers every application message it does not support with a `BusinessMessageReject` (35=j) whose
-`BusinessRejectReason` (380) is 3, "unsupported message type", and whose `RefMsgType` (372) and `RefSeqNum` (45) name the member's message, as
-the FIX specification says. `FixOrderGatewayThread::send_business_reject` already builds this message, with reason 0, and the branch that
-ignores the message is in `FixOrderGatewayThread.cpp`, where the gateway chooses what to do from the message type. The binary gateway has no amend message, so a
-binary member cannot send one. A unit test and the FIX file client's example check the answer.
-
 ### BUG-0332: With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages {#bug_0332}
 
 | | |
@@ -402,24 +341,6 @@ path's latency, measured with the four-session load runs, improves on the change
 
 **Principles.** F4, no order-handling thread waits for the disk.
 
-### BUG-0330: `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates {#bug_0330}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-11 |
-| Recorded | 2026-12-11 |
-| How | A run by hand on 11 December 2026: four sessions each sent 250,000 orders at about 4,500 a second, and the same four comp ids then sent a million more each two minutes later, on the same running venue. The gateway answered 3,480,000 of the 4,000,000 later orders with New, and each client still printed `RESULT PASS` |
-| Impact | A latency measurement made with a second run of the client on the same venue includes about an eighth of its orders refused as duplicates, which take a shorter path than an accepted order, and nothing in the client's output says so |
-| Description | Without `--first-cl-ord-id`, the client numbers its orders from the time in seconds multiplied by 1,000, one number for each order. A session sending more than 1,000 orders a second uses numbers faster than the clock moves them on, so a session of the same comp id started before the clock has caught up reuses ClOrdIDs the venue has already seen, and the matching engine refuses each as a duplicate. The client counts the refusal as the order's answer and sends no cancel for it, so the number of reports it expects falls with the number of refusals, and its verdict is PASS |
-
-**Where.** `scripts/fix_load_client.py`: `main` sets `options.first_cl_ord_id = int(time.time()) * 1000`, and `run`
-counts every report against the orders and cancels it sent.
-
-**What is wanted.** ClOrdIDs that cannot repeat between runs of the same comp id on one trading day, for example
-from the time in nanoseconds or with a random part; and a verdict that is not PASS when any order was refused,
-with the number refused and the reason printed.
-
 ### BUG-0329: A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself {#bug_0329}
 
 | | |
@@ -442,24 +363,6 @@ it and every program agrees on the largest encoding of each message. If it is wa
 declared limits sit beside the gateways' configured limits, which differ from field to field and are set by each
 venue ([BUG-0324](#bug_0324)), and whether a limit declared in a definition can be changed without changing the wire
 format.
-
-### BUG-0328: The Java decoders make an array as long as whatever count a message says, before reading any entry {#bug_0328}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-10 |
-| Recorded | 2026-12-10 |
-| How | Found while writing the C++ decoders' tests with random input for BUG-0327, by reading the Java generator. Not shown by a run |
-| Impact | A Java program decoding a damaged message throws, or tries to allocate gigabytes, instead of refusing the message. Only the operator tools decode in Java, and only replies the venue itself sends, so no member's bytes reach these decoders |
-| Description | For each list, the generated Java decoder reads the count from the message and makes an array of that length at once. A negative count throws NegativeArraySizeException, and a count of two thousand million asks for an array of that many entries, which can exhaust the memory of the Java program before a single entry is read |
-
-**Where.** `python/dsl/generator_java.py`, `_emit_decode_list`, which writes `new Type[count]` straight after
-`buf.getInt()`.
-
-**What is wanted.** The Java decoder refuses a list whose count is negative, or larger than the bytes left in the
-message could hold, before it makes the array, as the C++ decoders do with the bytes remaining; and a test like
-`applications/binary_order_gateway/tests/DecodersRandomInputTest.cpp` for the Java decoders.
 
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 
@@ -508,23 +411,6 @@ book's security chapter (`docs/book/security/security.tex`):
 4. When a changed or reset password takes effect for a member already logged on.
 5. What each administrator role may do, beyond the two the COMPID editor has (`ADMIN` and `VIEWER`), and whether
    administrators' changes are recorded.
-
-### BUG-0321: A Debug build stages into `installed/`, replacing the release programs the venue is run from {#bug_0321}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-10-11 |
-| Recorded | 2026-12-09 |
-| How | Found auditing `docs/orientation/building.md` on 11 October 2026, after it happened in practice, and written in the audit's notes but not here; an outside review of the project pointed to it on 9 December 2026 |
-| Impact | After `build.py --debug`, `devenv.py`, `perf_run.py` and `ha_test.py` run Debug programs without saying so, so a latency measurement or a test run is of a different build from the one intended |
-| Description | Each instrumented kind of build (coverage, AddressSanitizer, ThreadSanitizer, Valgrind) stages into a directory of its own, such as `installed-coverage/`, so that it cannot replace the release programs. A Debug build is not one of them, so it stages into `installed/`, even when given a build directory of its own |
-
-**Where.** `flavour_suffix()` in `scripts/build.py`, which names the staging directory from the build's flavours and
-has no Debug flavour.
-
-**What is wanted.** Debug added to the flavours, so that a Debug build stages into `installed-debug/`; and the
-scripts that run the venue from `installed/` left as they are.
 
 ### BUG-0314: Nothing checks that a leading matching engine whose follower has died goes on acting on commands {#bug_0314}
 
@@ -2119,85 +2005,6 @@ in the record's list of stages, and `--quick` leaves it out.
 
 **Principle.** None is broken; a release can be made without checks the project already has.
 
-### BUG-0363: Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads {#bug_0363}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-23 |
-| Recorded | 2026-12-23 |
-| How | `scripts/heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml`, run on 23 December 2026 to check BUG-0128's change, and its run of 22 December compared |
-| Impact | The reactor thread carries every order, so a heap call on it can delay an order behind it. The calls come from the housekeeping tick, not from handling an order, so they happen about once a second whatever the load, and the order round trip measured does not show them. The heap check passes regardless, because its expectations name only the four application threads on the order path (`FixOrderGateway`, `BinaryOrderGate`, `SequencerThread`, `MatchingEngineT`) and no reactor thread |
-| Description | Each program's reactor thread allocates and frees a little memory every time its housekeeping timer runs, which goes against the rule that the threads orders pass through do not use the heap during the day (principle F5). Nothing noticed, because the check for that rule does not look at reactor threads |
-
-**What happens now.** In the 60 seconds the window was open, each reactor thread made between 240 and 481 heap calls,
-each one freed again: `fixGwReactor` 244 (2,048 bytes), `binGwReactor` 244, `meReactor` 240 and 296, `seqReactor` 360
-and 481. The call stacks run through `TimerHandler::handle_event` (`TimerHandler.cpp`, where the housekeeping timer's
-ring calls `Reactor::on_housekeeping_tick`). The most frequent, 120 in a minute in the FIX gateway, is
-`std::vector<unsigned long>::resize`; inlining hides which of the tick's steps calls it. The run of 22 December 2026, before
-BUG-0128's change, gave the same counts (244, 244, 296, 240, 477 and 360), so that change did not cause them.
-
-**What is wanted.** Find which step of the housekeeping tick allocates, from a build without inlining or with `perf`
-on the reactor thread, and make it reuse storage made at start-up. Then add the reactor threads to
-`scripts/heap_allocation_expectations.toml` with a most of 0, and make the check fail on purpose with a deliberate
-allocation in the tick before trusting it.
-
-**Principle.** F5: no heap use on the order path during the day.
-
-### BUG-0364: The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects {#bug_0364}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-23 |
-| Recorded | 2026-12-23 |
-| How | Reading FIX gateway a's Quill log after the four-hour soak of BUG-0128's change, and the gateway logs of 10 to 21 December 2026 kept by `ha_test.py` |
-| Impact | A Warning that means nothing is wrong teaches an operator to ignore Warnings. In the soak of 23 December 2026 it was 435 of the gateway's 446 Warnings, one for about every second connection that closed |
-| Description | When a member's connection closes, the reactor removes it, and the gateway's thread may still afterwards tell the reactor how many of the bytes it was given it has used. The reactor finds no such connection and writes a Warning each time, though nothing has gone wrong |
-
-**What happens now.** An application thread that has read a connection's bytes reports how many it used with a
-`CommitRawBytes` command. If the connection has closed in between, the reactor finds it in neither
-`outbound_manager_` nor `inbound_manager_`, and logs "Reactor::process_control_commands: unknown connection id N for
-CommitRawBytes" at Warning (`Reactor.cpp`, the `CommitRawBytes` case of `process_control_commands`). The race is
-expected: the reactor closes the connection on its own thread while the application thread is still handling what it
-read. The gateway logs of 10 and 13 December 2026 have one each, for their one teardown each, so it predates BUG-0128's
-change.
-
-**What is wanted.** Treat it as sends to a connection that has gone are treated (`sends_to_gone_connections_`, reported
-once each housekeeping tick): counted, and logged at Debug when it happens, or reported in one line for each connection
-once a tick, so that a Warning still means something to act on.
-
-**Principle.** None is broken; a Warning should mean that someone needs to look.
-
-### BUG-0366: Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied {#bug_0366}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-12-24 |
-| Recorded | 2026-12-24 |
-| How | Correcting the same figure in the comment on `orders_held_at_most`, while closing [BUG-0264](#bug_0264) |
-| Impact | A reader checking whether a store is large enough is given a rate that is out of date and a calculation that no longer describes what fills the store, so cannot tell from the text whether the size is still right |
-| Description | The comment on the follower's store of kept reports, and two design documents, work out how much a store must hold from "the highest rate measured on this venue, about 34,000 orders a second". The venue now reaches about 115,000. The calculations also predate two changes that bound what the stores hold: a full store of kept reports first discards those the leader has forwarded, and each gateway stops reading at 16,384 unanswered commands |
-
-**What happens now.** Three places reason from 34,000 orders a second:
-
-1. `applications/sequencer/KeptReports.hpp`: the follower's store of kept reports is sized for 4.25 seconds of reports,
-   about 212,000 at that rate, and holds 262,144. At 115,000 orders a second, 4.25 seconds of reports is about 733,000.
-   But since [BUG-0256](#bug_0256) a full store first discards the reports the leader's records say it has forwarded,
-   and an in-step follower overwrote none in a flood of 1.8 million cancels; what the store must hold when a leader
-   dies is the reports the leader had not yet forwarded, which the gateways' limit on unanswered commands bounds.
-2. `docs/availability/change_of_sequencer_leader.md`, the same calculation for the same store.
-3. `docs/availability/commands_during_a_change_of_leader.md`, decision 4: each gateway's store of unanswered commands,
-   262,144, is said to last about eight seconds at that rate. Since [BUG-0251](#bug_0251) a gateway stops reading at
-   16,384 unanswered commands, so the store cannot fill.
-
-No store is shown to be too small; the texts no longer say why each size is enough.
-
-**What is wanted.** For each of the three, the size worked out again from what now bounds the store, and the text
-corrected to say so, with the current rate where a rate still matters.
-
 ### BUG-0367: A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds {#bug_0367}
 
 | | |
@@ -2342,22 +2149,6 @@ R-0101 in the book's chapter on the shape of recovery.
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
-### BUG-0377: Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does {#bug_0377}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-12-25 |
-| Recorded | 2026-12-25 |
-| How | Splitting BUG-0068 on 25 December 2026, whose table asked for scenario 21 to be rewritten |
-| Impact | A reader of the scenario list may take scenario 21 to describe what a promotion does to open orders today, when R-0073 requires open orders to survive a change of leader |
-| Description | Scenario 21's expected outcome says the promoted matching engine cancels the resting book. R-0073 requires an open order to survive a change of leader, and scenarios 16, 79 and 87 check that it does. Whether scenario 21 still asserts the cancel, and what causes it, has not been checked |
-
-**What is wanted.** Read scenario 21 against the venue as it is: what it sets up, what it asserts, and what causes
-the cancel it expects. Then either correct its description and what it asserts, or record why a cancel is right in its
-case.
-
 ### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
 
 | | |
@@ -2428,6 +2219,183 @@ builds, so that the real build is unchanged. The test pauses there, gives back t
 thread, lets `allocate` continue, and checks that the slab is reclaimed. It should be shown to fail with the step
 removed, and to give a ThreadSanitizer report with the exchange relaxed.
 
+## Closed
+
+### BUG-0363: Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads {#bug_0363}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| Fixed | 2026-12-29 -- no reactor thread, and no order-path application thread, uses the heap, and the heap check covers both |
+| How | `scripts/heap_allocation_count.py --expectations scripts/heap_allocation_expectations.toml`, run on 23 December 2026 to check BUG-0128's change, and its run of 22 December compared |
+| Impact | The reactor thread carries every order, so a heap call on it can delay an order behind it. The calls come from the housekeeping tick, not from handling an order, so they happen about once a second whatever the load, and the order round trip measured does not show them. The heap check passes regardless, because its expectations name only the four application threads on the order path (`FixOrderGateway`, `BinaryOrderGate`, `SequencerThread`, `MatchingEngineT`) and no reactor thread |
+| Description | Each program's reactor thread allocates and frees a little memory every time its housekeeping timer runs, which goes against the rule that the threads orders pass through do not use the heap during the day (principle F5). Nothing noticed, because the check for that rule does not look at reactor threads |
+
+There were three causes, two of them on the path of every message:
+
+- Twice a second the housekeeping asked each queue how many pools it had added, and got a whole statistics object, with a vector in it, to
+  read one number. `ExpandablePoolAllocator::pools_added` reads the one counter.
+- `OutboundConnectionManager::on_data_ready` copied the name of the connection's service each time data arrived, and `start_send` copied it
+  for every send over TLS. A name of more than 15 characters made that a heap call for each. The name is now copied only when the connection
+  fails.
+- A thread that handles data before timers, as the sequencer's does, set timer events aside in a vector that grew on the heap. It has room
+  for 64 from the start, and handles those it holds before it would need more.
+
+`TimerHeapUseIntegrationTest` sends 20,000 messages over a connection to a service with a long name, with the housekeeping running every 2
+milliseconds, and requires no heap call on the reactor thread; with the copy of the name put back on purpose it counts 20,000. It requires
+none for 100 timer events set aside together.
+
+`scripts/heap_allocation_expectations.toml` allows the reactor threads of the sequencer, the matching engine and both gateways no heap call,
+and the check fails if a thread the file names is in no report. Each program's report lists every thread it has, and is written whether or
+not the program uses the heap.
+
+### BUG-0377: Scenario 21's description says a promoted matching engine cancels the resting book, which may no longer be what the venue does {#bug_0377}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| Fixed | 2026-12-29 -- the scenario's description says what it checks |
+| How | Splitting BUG-0068 on 25 December 2026, whose table asked for scenario 21 to be rewritten |
+| Impact | A reader of the scenario list may take scenario 21 to describe what a promotion does to open orders today, when R-0073 requires open orders to survive a change of leader |
+| Description | Scenario 21's expected outcome says the promoted matching engine cancels the resting book. R-0073 requires an open order to survive a change of leader, and scenarios 16, 79 and 87 check that it does. Whether scenario 21 still asserts the cancel, and what causes it, has not been checked |
+
+Scenario 21 fails if the promoted engine cancels any order, as R-0073 requires; only its description said otherwise. It is now
+`reconnect_then_engine_death`, and its description says what it checks: the gateway announces the member's new session, and the promoted
+engine resumes holding every resting order.
+
+### BUG-0366: Three texts justify the size of a store with a rate of 34,000 orders a second, a third of what is now measured, and with reasoning that no longer matches how the stores are emptied {#bug_0366}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-24 |
+| Recorded | 2026-12-24 |
+| Fixed | 2026-12-29 -- each size is worked out from what bounds the store |
+| How | Correcting the same figure in the comment on `orders_held_at_most`, while closing [BUG-0264](#bug_0264) |
+| Impact | A reader checking whether a store is large enough is given a rate that is out of date and a calculation that no longer describes what fills the store, so cannot tell from the text whether the size is still right |
+| Description | The comment on the follower's store of kept reports, and two design documents, work out how much a store must hold from "the highest rate measured on this venue, about 34,000 orders a second". The venue now reaches about 115,000. The calculations also predate two changes that bound what the stores hold: a full store of kept reports first discards those the leader has forwarded, and each gateway stops reading at 16,384 unanswered commands |
+
+Each gateway stops reading its members at 16,384 unanswered commands, which bounds both stores whatever the rate. The comment in
+`KeptReports.hpp`, `change_of_sequencer_leader.md` and `commands_during_a_change_of_leader.md` work each size out from that: about
+98,000 reports for the follower's store, which holds 262,144, and 16,384 commands for the gateway's, which holds 262,144.
+
+### BUG-0330: `fix_load_client.py` reuses ClOrdIDs when a session runs again within a few minutes, and reports PASS when the venue refuses them as duplicates {#bug_0330}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-11 |
+| Recorded | 2026-12-11 |
+| Fixed | 2026-12-29 -- ClOrdIDs start from the time in microseconds, and a refused order fails the run |
+| How | A run by hand on 11 December 2026: four sessions each sent 250,000 orders at about 4,500 a second, and the same four comp ids then sent a million more each two minutes later, on the same running venue. The gateway answered 3,480,000 of the 4,000,000 later orders with New, and each client still printed `RESULT PASS` |
+| Impact | A latency measurement made with a second run of the client on the same venue includes about an eighth of its orders refused as duplicates, which take a shorter path than an accepted order, and nothing in the client's output says so |
+| Description | Without `--first-cl-ord-id`, the client numbers its orders from the time in seconds multiplied by 1,000, one number for each order. A session sending more than 1,000 orders a second uses numbers faster than the clock moves them on, so a session of the same comp id started before the clock has caught up reuses ClOrdIDs the venue has already seen, and the matching engine refuses each as a duplicate. The client counts the refusal as the order's answer and sends no cancel for it, so the number of reports it expects falls with the number of refusals, and its verdict is PASS |
+
+Without `--first-cl-ord-id` the client numbers its orders from the time in microseconds, so a later session starts above every number an
+earlier one used. Its result is REFUSED, not PASS, when the venue refused any order, and it prints each reason with how many orders were
+refused for it. `scripts/dashboard_load.py` takes its first number in the same way.
+
+### BUG-0321: A Debug build stages into `installed/`, replacing the release programs the venue is run from {#bug_0321}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-10-11 |
+| Recorded | 2026-12-09 |
+| Fixed | 2026-12-29 -- a Debug build has directories of its own |
+| How | Found auditing `docs/orientation/building.md` on 11 October 2026, after it happened in practice, and written in the audit's notes but not here; an outside review of the project pointed to it on 9 December 2026 |
+| Impact | After `build.py --debug`, `devenv.py`, `perf_run.py` and `ha_test.py` run Debug programs without saying so, so a latency measurement or a test run is of a different build from the one intended |
+| Description | Each instrumented kind of build (coverage, AddressSanitizer, ThreadSanitizer, Valgrind) stages into a directory of its own, such as `installed-coverage/`, so that it cannot replace the release programs. A Debug build is not one of them, so it stages into `installed/`, even when given a build directory of its own |
+
+A Debug build uses `build-debug/` and stages into `installed-debug/`. `scripts/build_release_deploy.py` now cleans, packs and deploys to
+the directory the build staged into. Before, with `--asan`, `--tsan` or `--valgrind`, it packed `installed/`, which it had just deleted.
+
+### BUG-0345: Five unit test files write their files to /tmp, through GoogleTest's temporary directory {#bug_0345}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| Fixed | 2026-12-29 -- the tests use the project's own scratch directory |
+| How | Reading the output of `scripts/devsetup.sh`, in which `FixCaptureTest` logs that it writes `/tmp/fix_capture_test.bin` |
+| Impact | Two builds or test runs on one machine at the same time can write over each other's files, and a file left behind by one run can be read by the next |
+| Description | Nothing the project runs may write to a directory the whole machine shares, tests included. `testing::TempDir()` returns `/tmp/` unless the environment variable `TEST_TMPDIR` is set, and nothing sets it. These tests use it: `FixCaptureTest.cpp` (FIX gateway), `DropCopyConfigurationLoaderTest.cpp`, `SessionNumbersTest.cpp` and `DropCopyScopeTest.cpp` (drop copy gateway), and `ReportIdentifiersTest.cpp` (matching engine) |
+
+Each of the five files makes its directory with `make_scratch_directory` and removes it at the end. `scripts/check_standards.py` refuses
+`TempDir()` in any C++ source (check 36). `ServingWalFollowersTest` left a segment file behind now and then, because it removed its
+directory while the WAL's thread was still making files in it; it now removes it once the WAL has gone.
+
+### BUG-0328: The Java decoders make an array as long as whatever count a message says, before reading any entry {#bug_0328}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-10 |
+| Recorded | 2026-12-10 |
+| Fixed | 2026-12-29 -- every count is checked before an array is made |
+| How | Found while writing the C++ decoders' tests with random input for BUG-0327, by reading the Java generator. Not shown by a run |
+| Impact | A Java program decoding a damaged message throws, or tries to allocate gigabytes, instead of refusing the message. Only the operator tools decode in Java, and only replies the venue itself sends, so no member's bytes reach these decoders |
+| Description | For each list, the generated Java decoder reads the count from the message and makes an array of that length at once. A negative count throws NegativeArraySizeException, and a count of two thousand million asks for an array of that many entries, which can exhaust the memory of the Java program before a single entry is read |
+
+Every count and length the generated Java decoders read goes through `checkedCount`, which refuses one that is negative or that the bytes
+left in the message could not hold, as a message that ends too soon is refused: `decode` returns null. `DamagedMessageTest` gives the
+decoders impossible counts and 200,000 messages damaged at random.
+
+### BUG-0344: The FIX gateway sends no answer to a request to amend an order, or to any other message type it does not support {#bug_0344}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| Fixed | 2026-12-29 -- the gateway answers with a BusinessMessageReject |
+| How | Sending `examples/place_amend_cancel.fix` with `python/tools/fix_file_client` to a venue started by `devenv.py`, to check the order activity recorder |
+| Impact | A member who sends an amend waits for an answer that never comes, and cannot tell whether the venue lost the request or refused it |
+| Description | The venue cannot amend an order yet ([gateway_throttles.md](venue/gateway_throttles.md)). When a member sends an `OrderCancelReplaceRequest` (35=G), the FIX gateway writes "ignoring MsgType='G'" to its application log and sends the member nothing. It does the same with every other application message type it does not handle |
+
+The gateway answers a message of a type it does not support with a `BusinessMessageReject` (35=j) whose `BusinessRejectReason` (380) is 3,
+with the message's type in `RefMsgType` (372) and its number in `RefSeqNum` (45), and the session goes on. A `Reject` or
+`BusinessMessageReject` from a member is only logged, because answering a rejection with a rejection could go on for ever. Scenario 41
+sends an amend and checks the answer, and that the next order is processed.
+
+### BUG-0364: The reactor writes a Warning each time a thread reports bytes used on a connection that has just closed, which is expected whenever a member disconnects {#bug_0364}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-23 |
+| Recorded | 2026-12-23 |
+| Fixed | 2026-12-29 -- logged at Debug |
+| How | Reading FIX gateway a's Quill log after the four-hour soak of BUG-0128's change, and the gateway logs of 10 to 21 December 2026 kept by `ha_test.py` |
+| Impact | A Warning that means nothing is wrong teaches an operator to ignore Warnings. In the soak of 23 December 2026 it was 435 of the gateway's 446 Warnings, one for about every second connection that closed |
+| Description | When a member's connection closes, the reactor removes it, and the gateway's thread may still afterwards tell the reactor how many of the bytes it was given it has used. The reactor finds no such connection and writes a Warning each time, though nothing has gone wrong |
+
+The reactor logs at Debug that a connection had closed before its bytes were committed, which is expected whenever a member
+disconnects while its thread is still handling what it read.
+
+### BUG-0354: Looking in the WAL for the report answering a command sent again can read past the last committed record, into the empty rest of the segment, on the sequencer's thread {#bug_0354}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| Fixed | 2026-12-29 -- the search stops at the last record it may read |
+| How | Reading `SequencerThread::first_report_answering` in `applications/sequencer/SequencerThread.cpp`; not seen in a run |
+| Impact | Each command that meets the case below holds the sequencer's thread for about 4 ms, the cost of one look at the end of a segment that BUG-0350 measured, delaying every order behind it. Soon after a change of leader many members may send commands again, so the delays could add up |
+| Description | When a command is sent again and the table of recent answers cannot say where its answer is, the sequencer reads the WAL forward from the command, through at most `read_through`: the last committed record, or the command's number plus 4,096, whichever is less. The loop stops only when it reads a record numbered beyond `read_through`. When `read_through` is the last record written, there is none, so `WalCursor::read_next` is called once more at the end of what is written and checks the rest of the 4 MB segment for zeros before it returns false |
+
+The search is `find_report_answering` in `applications/sequencer/ReportAnsweringCommand.hpp`. It asks the WAL for no record after the
+last one it may read, so it never reaches the empty rest of the segment. `ReportAnsweringCommandTest` counts the reads, and fails if
+one more is made.
+
 ### BUG-0385: The C++ components do not refuse a setting that nothing reads, so a misspelt setting goes unnoticed and the component uses the value of the setting it was meant to be {#bug_0385}
 
 | | |
@@ -2435,12 +2403,22 @@ removed, and to give a ThreadSanitizer report with the exchange relaxed.
 | Severity | low |
 | Found | 2026-12-26 |
 | Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 -- every C++ component refuses to start when a file it reads holds a setting that nothing reads |
 | Kind | task: the design exists and is not built |
 | How | Writing the book's configuration chapter, which has to say what happens to a setting that no loader reads |
 | Impact | A setting typed with a wrong name, or left in a file after the component stopped reading it, is ignored without a word. Because every setting is required ([BUG-0370](#bug_0370)), a misspelt name usually also leaves the real setting missing, which stops the component; but a setting kept after it stopped being read, or one misspelt in a file that also has the right name, goes unnoticed |
 | Description | `TomlConfiguration` records every key a loader looks up and can list the keys in a section that nobody looked up (`unread_keys`), and a section can declare keys present on purpose. Only the `[external_messaging]` section uses this. The design for every component, and how to introduce it without breaking the existing files, is in [Configuration files, and refusing unknown keys](framework/configuration_files.md), sections 3 and 7, and is not built |
 
-## Closed
+Each component's loader ends by calling `TomlConfiguration::refuse_unread_keys`, which throws an exception naming the file and
+every setting in it that no loader looked up and that was not declared as present on purpose. The loaders declare the settings
+that have no effect while a feature is switched off, and the component logs each at Info with the reason. The authentication
+service's file of credentials and the drop copy gateway's file of sessions are checked in the same way.
+
+The drop copy gateway's shipped files had three settings in `[logging]` that it never read, and they are removed.
+`scripts/perf_run.py` and `scripts/callgrind_run.py` added a `[test_events]` section to the files of the authentication service and
+the drop copy gateway, which send no test events; they no longer do. Each component's loader tests check every declaration with its
+switch on and off, and that a misspelt setting is refused by name. The design is in
+[Configuration files, and refusing unknown keys](framework/configuration_files.md).
 
 ### BUG-0386: The switch that turns high availability on is called by three different names in the components' files {#bug_0386}
 

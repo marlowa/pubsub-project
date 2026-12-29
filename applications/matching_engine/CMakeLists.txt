@@ -142,6 +142,8 @@ add_executable(matching_engine_tests
         OrderBook.cpp
         PeerSettingsCheck.cpp
         ReportIdentifiers.cpp
+        tests/MatchingEngineConfigurationLoaderTest.cpp
+        MatchingEngineConfigurationLoader.cpp
 )
 
 # EngineReportSendingHeapUseTest.cpp replaces the global operator new and delete to count heap use, as

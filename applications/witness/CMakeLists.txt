@@ -38,6 +38,7 @@ target_include_directories(witness_tests PRIVATE
 
 target_link_libraries(witness_tests PRIVATE
         pubsub_itc_fw
+        pubsub_itc_fw_test_helpers
         GTest::gtest_main
 )
 

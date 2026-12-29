@@ -125,6 +125,8 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
                                                             std::to_string(config.catch_up_retry_seconds));
             }
             config.lease = pubsub_itc_fw::LeaseTiming::load(toml, "MatchingEngineConfigurationLoader");
+        } else {
+            toml.declare_each_present_on_purpose({"peer", "ha_instance", "arbiter_primary", "arbiter_secondary", "ha_timing", "lease"}, "ha.enabled is false");
         }
 
         std::string applog_level_str;
@@ -151,6 +153,10 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+                "reactor.cpu_pinning_enabled is false");
         }
 
         // Outside the cpu_pinning_enabled block above: metrics and CPU pinning are unrelated
@@ -165,6 +171,8 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
         // filling in a value nothing reads.
         if (config.metrics_configuration.enabled) {
             config.order_path_elapsed_buckets = order_path_metrics::load_order_path_elapsed_buckets(toml);
+        } else {
+            toml.declare_present_on_purpose("metrics.order_path_elapsed_buckets", "metrics.enabled is false");
         }
         toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
@@ -269,6 +277,8 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
         throw;
     }
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("MatchingEngineConfigurationLoader");
     return config;
 }
 

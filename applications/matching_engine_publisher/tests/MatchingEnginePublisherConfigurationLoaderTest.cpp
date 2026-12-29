@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,7 @@
 #include "MatchingEnginePublisherConfigurationLoader.hpp"
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
+#include <pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp>
 
 namespace {
 
@@ -95,4 +97,65 @@ TEST(MatchingEnginePublisherConfigurationLoaderTest, ReadsTheMetricsSettingsWith
 TEST(MatchingEnginePublisherConfigurationLoaderTest, RejectsASegmentTooSmallForTheLargestRecord) {
     // The largest message is 1 MiB, and a segment of exactly that has no room for what the WAL stores around a record.
     EXPECT_THROW(load_with_segment_size("1048576"), pubsub_itc_fw::ConfigurationException);
+}
+
+namespace {
+
+// Every switch on, so that each test below can switch one off.
+std::string publisher_text_with_everything_on() {
+    std::string text = pubsub_itc_fw::tests_common::with_pinning(std::string("[wal]\ndirectory = \"wal\"\nsegment_size = 4194304") + sections_after_the_wal);
+    const std::vector<pubsub_itc_fw::tests_common::WrittenSetting> settings = {
+        {"ha", "enabled", "true"},
+        {"ha", "arbiter_primary_host", "\"127.0.0.1\""},
+        {"ha", "arbiter_primary_port", "11200"},
+        {"ha", "arbiter_secondary_host", "\"127.0.0.1\""},
+        {"ha", "arbiter_secondary_port", "11201"},
+        {"ha", "peer_listen_host", "\"127.0.0.1\""},
+        {"ha", "peer_listen_port", "11202"},
+        {"ha", "peer_host", "\"127.0.0.1\""},
+        {"ha", "peer_port", "11203"},
+        {"lease", "period_milliseconds", "3000"},
+        {"lease", "drift_allowance_milliseconds", "250"},
+        {"lease", "renewal_interval_milliseconds", "1000"},
+        {"recorder_backlog", "enabled", "true"},
+        {"recorder_backlog", "alarm_after", "\"30s\""},
+        {"recorder_backlog", "end_of_day_wait", "\"60s\""},
+        {"recorder_backlog", "replay_execution_reports_per_second", "0"},
+    };
+    for (const auto& setting : settings) {
+        text = pubsub_itc_fw::tests_common::with_setting(text, setting);
+    }
+    return text;
+}
+
+} // namespaces
+
+// Every setting is either read or declared as having no effect while its switch is off, whichever way each switch is.
+TEST(MatchingEnginePublisherConfigurationLoaderTest, ASettingWithNoEffectIsReportedAsNotUsed) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [](const std::string& written) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return matching_engine_publisher::MatchingEnginePublisherConfigurationLoader::load(toml).settings_not_used;
+    };
+    const std::string text = publisher_text_with_everything_on();
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"reactor", "cpu_pinning_enabled", "false"},
+                                                     pubsub_itc_fw::tests_common::settings_only_for_pinning);
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"ha", "enabled", "false"},
+                                                     {"ha.arbiter_primary_host", "ha.arbiter_primary_port", "ha.arbiter_secondary_host",
+                                                      "ha.arbiter_secondary_port", "ha.peer_listen_host", "ha.peer_listen_port", "ha.peer_host", "ha.peer_port",
+                                                      "lease"});
+    pubsub_itc_fw::tests_common::check_not_used_when(
+        load_text, text, {"recorder_backlog", "enabled", "false"},
+        {"recorder_backlog.alarm_after", "recorder_backlog.end_of_day_wait", "recorder_backlog.replay_execution_reports_per_second"});
+}
+
+TEST(MatchingEnginePublisherConfigurationLoaderTest, AMisspeltSettingIsRefused) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [](const std::string& written) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return matching_engine_publisher::MatchingEnginePublisherConfigurationLoader::load(toml).settings_not_used;
+    };
+    pubsub_itc_fw::tests_common::check_misspelt_setting_is_refused(load_text, publisher_text_with_everything_on());
 }

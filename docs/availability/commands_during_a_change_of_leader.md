@@ -316,11 +316,12 @@ recovery service is to bound.
 its answer arrives, normally a tenth of a millisecond later, so the store normally holds only a
 handful. It fills only while answers stop arriving, chiefly during a change of sequencer leader,
 about three seconds, when every command members send through that gateway is added and none removed.
-It must hold all of them, or the gateway refuses the rest with a reply saying the venue is busy. Each
-copy is about 200 bytes. At the highest rate measured, about 34,000 orders a second for the whole
-venue, room for 65,536 commands (16 MiB) lasts about two seconds if one gateway carries all of it, less
-than a change of leader takes. So the store has room for 262,144 commands, 64 MiB, about eight seconds
-of the venue's whole peak through one gateway. Both are set in the gateway's configuration.
+It must hold all of them, or the gateway refuses the rest with a reply saying the venue is busy. A
+gateway stops reading its members once 16,384 of its commands are unanswered
+([a_gateway_limits_its_unanswered_commands.md](a_gateway_limits_its_unanswered_commands.md)), so what
+the store must hold is that many, and those already read from the members' sockets when it stopped. Each
+copy is about 200 bytes, so 16,384 of them take about 3 MiB. Room for 262,144 commands and 64 MiB is
+sixteen times the limit, and does not depend on the rate at which members send. Both are set in the gateway's configuration.
 
 **Decision 5, decided: a session that disconnects keeps its commands.** They are sent again at a change
 of leader like any other, and dropped when the session's grace period ends. The session's identity

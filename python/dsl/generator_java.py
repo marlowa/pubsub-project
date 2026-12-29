@@ -55,6 +55,7 @@ class JavaGenerator:
     # attributes threaded through the emit helpers as pass context.
     _enum_names: Set[str] = dataclass_field(default_factory=set, init=False, repr=False)
     _enum_decls: Dict[str, EnumDecl] = dataclass_field(default_factory=dict, init=False, repr=False)
+    _message_decls: Dict[str, MessageDecl] = dataclass_field(default_factory=dict, init=False, repr=False)
     # The lines of the Java source being generated. emit() clears them and joins them; every helper adds to them with _write.
     _lines: List[str] = dataclass_field(default_factory=list, init=False, repr=False)
 
@@ -80,10 +81,16 @@ class JavaGenerator:
         self._write("")
         self._write(f"public final class {self.class_name} {{")
         self._write("")
+        self._emit_checked_count()
+        self._write("")
 
         self._enum_names = {d.name for d in ast.declarations if isinstance(d, EnumDecl)}
         self._enum_decls = {
             d.name: d for d in ast.declarations if isinstance(d, EnumDecl)
+        }
+
+        self._message_decls = {
+            d.name: d for d in ast.declarations if isinstance(d, MessageDecl)
         }
 
         for decl in ast.declarations:
@@ -191,6 +198,37 @@ class JavaGenerator:
         self._write("        @Override")
         self._write(f'        public String toString() {{ return entryName != null ? entryName : "{name}(" + value + ")"; }}')
         self._write("    }")
+
+    # ------------------------------------------------------------------
+    # Counts read from a message
+    # ------------------------------------------------------------------
+
+    def _emit_checked_count(self) -> None:
+        """Emit the function every decoder reads a count or a length with, before it makes an array of that size.
+
+        A message holding an impossible count is refused as one that ends too soon is: decode() returns null.
+        """
+        self._write("    // Reads a count, and refuses one that is negative or that the bytes left in the message could not hold.")
+        self._write("    private static int checkedCount(ByteBuffer buf, int smallestElementSize) {")
+        self._write("        int count = buf.getInt();")
+        self._write("        if (count < 0 || (long) count * smallestElementSize > buf.remaining()) {")
+        self._write("            throw new java.nio.BufferUnderflowException();")
+        self._write("        }")
+        self._write("        return count;")
+        self._write("    }")
+
+    def _smallest_wire_size(self, type_node) -> int:
+        """The fewest bytes a value of the given type can take in a message, and at least 1, which bounds every count."""
+        if isinstance(type_node, PrimitiveType):
+            return self._primitive_wire_size(type_node.name)
+        if isinstance(type_node, (StringType, BytesType, ListType)):
+            return 4
+        if isinstance(type_node, ArrayType):
+            return max(1, type_node.length * self._primitive_wire_size(type_node.element_type.name))
+        if type_node.name in self._enum_names:
+            return self._primitive_wire_size(self._enum_decls[type_node.name].underlying_type)
+        fields = self._message_decls[type_node.name].fields
+        return max(1, sum(1 if field.optional else self._smallest_wire_size(field.type) for field in fields))
 
     # ------------------------------------------------------------------
     # Message class
@@ -515,7 +553,7 @@ class JavaGenerator:
         elif isinstance(type_node, StringType):
             self._write(f"{indent}{{")
             inner = indent + "    "
-            self._write(f"{inner}int _strLen = buf.getInt();")
+            self._write(f"{inner}int _strLen = checkedCount(buf, 1);")
             self._write(f"{inner}byte[] _strBytes = new byte[_strLen];")
             self._write(f"{inner}buf.get(_strBytes);")
             self._write(f"{inner}{target} = new String(_strBytes, StandardCharsets.UTF_8);")
@@ -523,7 +561,7 @@ class JavaGenerator:
         elif isinstance(type_node, BytesType):
             self._write(f"{indent}{{")
             inner = indent + "    "
-            self._write(f"{inner}int _bytesLen = buf.getInt();")
+            self._write(f"{inner}int _bytesLen = checkedCount(buf, 1);")
             self._write(f"{inner}{target} = new byte[_bytesLen];")
             self._write(f"{inner}buf.get({target});")
             self._write(f"{indent}}}")
@@ -554,7 +592,7 @@ class JavaGenerator:
         elem_type = list_type.element_type
         elem_java_type = self._java_type(elem_type)
         self._write(f"{indent}{{")
-        self._write(f"{inner}int {count_var} = buf.getInt();")
+        self._write(f"{inner}int {count_var} = checkedCount(buf, {self._smallest_wire_size(elem_type)});")
         self._write(f"{inner}{target} = {self._java_new_array(elem_java_type, count_var)};")
         if isinstance(elem_type, PrimitiveType):
             self._write(f"{inner}for (int {loop_var} = 0; {loop_var} < {count_var}; {loop_var}++) {{")
@@ -563,7 +601,7 @@ class JavaGenerator:
         elif isinstance(elem_type, StringType):
             lv = loop_var.upper()
             self._write(f"{inner}for (int {loop_var} = 0; {loop_var} < {count_var}; {loop_var}++) {{")
-            self._write(f"{inner}    int _strLen{lv} = buf.getInt();")
+            self._write(f"{inner}    int _strLen{lv} = checkedCount(buf, 1);")
             self._write(f"{inner}    byte[] _strBytes{lv} = new byte[_strLen{lv}];")
             self._write(f"{inner}    buf.get(_strBytes{lv});")
             self._write(f"{inner}    {target}[{loop_var}] = new String(_strBytes{lv}, StandardCharsets.UTF_8);")
@@ -571,7 +609,7 @@ class JavaGenerator:
         elif isinstance(elem_type, BytesType):
             lv = loop_var.upper()
             self._write(f"{inner}for (int {loop_var} = 0; {loop_var} < {count_var}; {loop_var}++) {{")
-            self._write(f"{inner}    int _bytesLen{lv} = buf.getInt();")
+            self._write(f"{inner}    int _bytesLen{lv} = checkedCount(buf, 1);")
             self._write(f"{inner}    {target}[{loop_var}] = new byte[_bytesLen{lv}];")
             self._write(f"{inner}    buf.get({target}[{loop_var}]);")
             self._write(f"{inner}}}")

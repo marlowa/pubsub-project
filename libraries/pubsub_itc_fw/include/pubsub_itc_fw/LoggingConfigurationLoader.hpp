@@ -31,6 +31,13 @@ class LoggingConfigurationLoader {
         } else {
             throw ConfigurationException("logging.mode must be 'size', 'daily', or 'none'");
         }
+        const std::string reason = "logging.mode is " + mode_str;
+        if (mode_str != "size") {
+            toml.declare_each_present_on_purpose({"logging.max_file_size", "logging.max_backup_files"}, reason);
+        }
+        if (mode_str != "daily") {
+            toml.declare_present_on_purpose("logging.rotation_time", reason);
+        }
 
         return config;
     }

@@ -15,6 +15,9 @@ set_target_properties(heap_allocation_count PROPERTIES
         C_STANDARD_REQUIRED ON
 )
 
+find_package(Threads REQUIRED)
+target_link_libraries(heap_allocation_count PRIVATE Threads::Threads)
+
 target_compile_options(heap_allocation_count PRIVATE -O2 -Wall -Wextra -Werror)
 
 install(TARGETS heap_allocation_count

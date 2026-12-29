@@ -12,6 +12,7 @@
 #include <external_messaging/ExternalMessagingSystem.hpp>
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+#include <pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp>
 
 #include "OrderActivityRecorderConfiguration.hpp"
 #include "OrderActivityRecorderConfigurationLoader.hpp"
@@ -220,6 +221,34 @@ TEST_F(OrderActivityRecorderConfigurationLoaderTest, NoTimeToFinishTheDayIsRefus
 TEST_F(OrderActivityRecorderConfigurationLoaderTest, LeavingOutTheTimeToFinishTheDayIsRefused) {
     replace("[end_of_day]\nwait = \"90s\"\n", "");
     expect_refusal_naming("end_of_day.wait");
+}
+
+// Every setting is either read or declared as having no effect while its switch is off, whichever way each switch is.
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, ASettingWithNoEffectIsReportedAsNotUsed) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [this](const std::string& written) {
+        text_ = written;
+        return load().settings_not_used;
+    };
+    const std::string text = pubsub_itc_fw::tests_common::with_pinning(pubsub_itc_fw::tests_common::with_setting(
+        pubsub_itc_fw::tests_common::with_setting(text_, {"metrics", "enabled", "true"}), {"metrics", "event_confirmation_buckets", "[1000, 2000]"}));
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"reactor", "cpu_pinning_enabled", "false"},
+                                                     pubsub_itc_fw::tests_common::settings_only_for_pinning);
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"ha", "enabled", "false"},
+                                                     {"ha.arbiter_primary_host", "ha.arbiter_primary_port", "ha.arbiter_secondary_host",
+                                                      "ha.arbiter_secondary_port", "ha.peer_listen_host", "ha.peer_listen_port", "ha.peer_host", "ha.peer_port",
+                                                      "lease", "publishers.secondary_host", "publishers.secondary_port"});
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"metrics", "enabled", "false"}, {"metrics.event_confirmation_buckets"});
+}
+
+TEST_F(OrderActivityRecorderConfigurationLoaderTest, AMisspeltSettingIsRefused) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [this](const std::string& written) {
+        text_ = written;
+        return load().settings_not_used;
+    };
+    pubsub_itc_fw::tests_common::check_misspelt_setting_is_refused(
+        load_text,
+        pubsub_itc_fw::tests_common::with_pinning(pubsub_itc_fw::tests_common::with_setting(
+            pubsub_itc_fw::tests_common::with_setting(text_, {"metrics", "enabled", "true"}), {"metrics", "event_confirmation_buckets", "[1000, 2000]"})));
 }
 
 } // namespaces

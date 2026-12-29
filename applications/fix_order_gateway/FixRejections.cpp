@@ -48,4 +48,18 @@ FixMessage make_request_reject(std::string_view ref_seq_num, std::string_view re
     return reject;
 }
 
+FixMessage make_business_reject(std::string_view ref_seq_num, std::string_view ref_msg_type, int reason, std::string_view text) {
+    FixMessage reject;
+    reject.set(Tag::MsgType, MsgType::BusinessMessageReject);
+    reject.set(Tag::RefSeqNum, ref_seq_num.empty() ? std::string_view("0") : ref_seq_num);
+    reject.set(Tag::RefMsgType, ref_msg_type);
+    reject.set(Tag::BusinessRejectReason, reason);
+    reject.set(Tag::Text, text);
+    return reject;
+}
+
+bool is_answered_when_unsupported(std::string_view msg_type) {
+    return msg_type != MsgType::Reject && msg_type != MsgType::BusinessMessageReject;
+}
+
 } // namespaces

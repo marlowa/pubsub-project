@@ -616,15 +616,8 @@ reason = "To be split under BUG-0301: the 192-line function run_test into a func
 file = "scripts/fix_load_client.py"
 name = "FixSession"
 check = "too-many-instance-attributes"
-count = 13
+count = 14
 reason = "The attributes are the state of one FixSession, which its methods read and change together; split across objects they would be held apart for no gain."
-
-[[exception]]
-file = "scripts/fix_load_client.py"
-name = "FixSession.read_available"
-check = "too-many-branches"
-count = 15
-reason = "A 49-line function doing one job in order; split, its parts would have to pass most of its variables between them."
 
 [[exception]]
 file = "scripts/fix_raw_client.py"

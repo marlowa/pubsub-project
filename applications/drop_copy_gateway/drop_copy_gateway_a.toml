@@ -57,9 +57,6 @@ limit_records = ${drop_copy_gateway_a_falling_behind_limit_records}
 [logging]
 applog_level     = "info"
 syslog_level     = "critical"
-mode             = "none"
-max_file_size    = 10240000
-max_backup_files = 10
 
 [metrics]
 enabled     = ${shared_metrics_enabled}

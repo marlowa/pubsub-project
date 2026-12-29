@@ -267,7 +267,9 @@ void OutboundConnectionManager::on_connect_ready(OutboundConnection& connection)
 
 void OutboundConnectionManager::on_data_ready(OutboundConnection& connection) {
     const ConnectionID id = connection.id();
-    const std::string service_name = connection.service_name();
+    // Not copied here: this runs each time data arrives, and copying a name of more than 15 characters uses the heap. Each
+    // failure below copies it before the teardown, which destroys the connection that holds it.
+    const std::string& service_name = connection.service_name();
     const ThreadID requesting_thread_id = connection.requesting_thread_id();
 
     if (connection.is_tls()) {
@@ -278,10 +280,11 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& connection) {
             const std::string reason = error.empty() ? fmt::format("peer closed TLS connection on service '{}'", service_name)
                                                      : fmt::format("TLS error on service '{}': {}", service_name, error);
             PUBSUB_LOG(logger_, FwLogLevel::Warning, "OutboundConnectionManager::on_data_ready: {}", reason);
+            const std::string retry_service_name = service_name;
             teardown_connection(id, reason,
                                 was_established ? DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent}
                                                 : DeliverLostEventFlag{DeliverLostEventFlag::SuppressLostEvent});
-            schedule_retry(service_name, requesting_thread_id);
+            schedule_retry(retry_service_name, requesting_thread_id);
             return;
         }
 
@@ -346,8 +349,9 @@ void OutboundConnectionManager::on_data_ready(OutboundConnection& connection) {
 
         PUBSUB_LOG(logger_, error.empty() ? departure_level() : FwLogLevel::Warning, "OutboundConnectionManager::on_data_ready: {}", reason);
 
+        const std::string retry_service_name = service_name;
         teardown_connection(id, reason, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
-        schedule_retry(service_name, requesting_thread_id);
+        schedule_retry(retry_service_name, requesting_thread_id);
     }
 }
 
@@ -598,7 +602,8 @@ SendDisposition OutboundConnectionManager::send_or_wait(OutboundConnection& conn
 }
 
 bool OutboundConnectionManager::start_send(OutboundConnection& connection, const WaitingSend& send) {
-    const std::string service_name = connection.service_name();
+    // Not copied here, for the reason on_data_ready gives.
+    const std::string& service_name = connection.service_name();
     const ThreadID requesting_thread_id = connection.requesting_thread_id();
     const ConnectionID connection_id = connection.id();
 
@@ -607,8 +612,9 @@ bool OutboundConnectionManager::start_send(OutboundConnection& connection, const
         auto [ok, send_error] = connection.protocol_handler()->send_prebuilt(send.allocator, send.slab_id, send.chunk, send.byte_count);
         if (!ok) {
             PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::start_send: TLS send error on service '{}': {}", service_name, send_error);
+            const std::string retry_service_name = service_name;
             teardown_connection(connection_id, send_error, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
-            schedule_retry(service_name, requesting_thread_id);
+            schedule_retry(retry_service_name, requesting_thread_id);
             return false;
         }
         if (connection.protocol_handler()->has_pending_send()) {
@@ -621,8 +627,9 @@ bool OutboundConnectionManager::start_send(OutboundConnection& connection, const
     if (!ok) {
         PUBSUB_LOG(logger_, FwLogLevel::Error, "OutboundConnectionManager::start_send: send error to '{}': {}", service_name, send_error);
         send.allocator->deallocate(send.slab_id, send.chunk);
+        const std::string retry_service_name = service_name;
         teardown_connection(connection_id, send_error, DeliverLostEventFlag{DeliverLostEventFlag::DeliverLostEvent});
-        schedule_retry(service_name, requesting_thread_id);
+        schedule_retry(retry_service_name, requesting_thread_id);
         return false;
     }
     if (connection.framer()->has_pending_data()) {

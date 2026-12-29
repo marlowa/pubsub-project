@@ -164,7 +164,6 @@ class ServingWalFollowersTest : public ::testing::Test {
     }
     void TearDown() override {
         serving_.reset();
-        pubsub_itc_fw::tests_common::remove_scratch_directory(directory_);
     }
 
     static ServingWalFollowers::EngineServing serving(Kind kind, int64_t request_number = 0) {
@@ -188,7 +187,17 @@ class ServingWalFollowersTest : public ::testing::Test {
 
     std::vector<std::string> log_;
     pubsub_itc_fw::QuillLogger logger_{pubsub_itc_fw::FwLogLevel::Info, [this](const std::string& line) { log_.push_back(line); }};
+    // Removes the test's directory when it is destroyed. Declared before the WAL, and so destroyed after it: the WAL's own
+    // thread makes segment files in the directory for as long as the WAL exists.
+    struct DirectoryRemover {
+        const std::string& directory;
+        ~DirectoryRemover() {
+            pubsub_itc_fw::tests_common::remove_scratch_directory(directory);
+        }
+    };
+
     std::string directory_;
+    DirectoryRemover directory_remover_{directory_};
     pubsub_itc_fw::Wal wal_;
     pubsub_itc_fw::WalFollowingPositions positions_;
     RecordingLinks links_;

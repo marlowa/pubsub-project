@@ -15,15 +15,16 @@
  *   HEAP_COUNT_PROGRAMS     the names of the programs to count, separated by commas, such as "sequencer,matching_engine".
  *                           In any other program, a shell or a script that happens to inherit LD_PRELOAD, every call is
  *                           passed on and nothing else is done.
- *   HEAP_COUNT_WINDOW_FILE  the window is open while this file exists. Every program checks it at most every 100
- *                           milliseconds, on a call to the allocator, so a program starts counting within 100
- *                           milliseconds of its first call after the file is made, and stops likewise.
+ *   HEAP_COUNT_WINDOW_FILE  the window is open while this file exists. A thread of this library's own looks every 100
+ *                           milliseconds, so a program that makes no call to the allocator opens and closes its window,
+ *                           and writes its report, like any other.
  *   HEAP_COUNT_REPORT_DIR   where each program writes its report, <program>.<pid>.txt, when the window closes, or when
  *                           it exits with the window still open.
  *
  * What is counted, for each thread that calls the allocator while the window is open: the calls of each kind, the
  * bytes asked for, and, for up to 64 different call stacks, how many calls came from each, with the six return
- * addresses nearest the call. The report ends with the program's executable mappings, so that the script can turn each
+ * addresses nearest the call. Every other thread of the program is listed with no calls, so that a thread that made none
+ * can be told from one that does not exist. The report ends with the program's executable mappings, so that the script can turn each
  * address into a function and line with addr2line.
  *
  * Nothing here may itself call the allocator while counting, or it would count itself and could recurse. Each thread
@@ -33,14 +34,18 @@
  */
 
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -78,7 +83,6 @@ static char window_file[path_length];
 static char report_dir[path_length];
 
 static _Atomic int window_open;
-static _Atomic int64_t last_window_check_ns;
 static _Atomic int report_written;
 static int64_t window_opened_ns;
 
@@ -151,6 +155,29 @@ static void read_thread_name(int thread_id, char* name, size_t size) {
     }
 }
 
+/* A line with no counts for each thread of the program that is in none of the first @used slots. */
+static void write_threads_that_made_no_call(int fd, int used) {
+    DIR* tasks = opendir("/proc/self/task");
+    if (tasks == NULL) {
+        return;
+    }
+    for (struct dirent* entry = readdir(tasks); entry != NULL; entry = readdir(tasks)) {
+        int thread_id = atoi(entry->d_name);
+        int counted = thread_id == 0;
+        for (int slot = 0; slot < used && !counted; ++slot) {
+            counted = atomic_load(&threads[slot].thread_id) == thread_id;
+        }
+        if (!counted) {
+            char name[32];
+            char line[96];
+            read_thread_name(thread_id, name, sizeof name);
+            snprintf(line, sizeof line, "thread %d %s\n", thread_id, name);
+            write_text(fd, line);
+        }
+    }
+    closedir(tasks);
+}
+
 static void write_report(void) {
     if (atomic_exchange(&report_written, 1) != 0) {
         return;
@@ -191,25 +218,29 @@ static void write_report(void) {
             write_text(fd, line);
         }
     }
+    write_threads_that_made_no_call(fd, used);
     write_executable_mappings(fd);
     close(fd);
 }
 
-/* Opens or closes the window by whether the file exists, looking at most every 100 milliseconds. */
-static void check_window(void) {
-    int64_t now = now_ns(CLOCK_MONOTONIC_COARSE);
-    int64_t last = atomic_load_explicit(&last_window_check_ns, memory_order_relaxed);
-    if (now - last < 100000000 || !atomic_compare_exchange_strong(&last_window_check_ns, &last, now)) {
-        return;
-    }
-    int exists = access(window_file, F_OK) == 0;
-    int was_open = atomic_load(&window_open);
-    if (exists && !was_open) {
-        window_opened_ns = now_ns(CLOCK_MONOTONIC);
-        atomic_store(&window_open, 1);
-    } else if (!exists && was_open) {
-        atomic_store(&window_open, 0);
-        write_report();
+/* The library's own thread: opens the window when the file appears, and closes it and writes the report when it goes. */
+static void* watch_window(void* unused) {
+    (void)unused;
+    at_work_here = 1;
+    prctl(PR_SET_NAME, "HeapCountWindow");
+    const struct timespec between_looks = {0, 100000000};
+    for (;;) {
+        int exists = access(window_file, F_OK) == 0;
+        int was_open = atomic_load(&window_open);
+        if (exists && !was_open) {
+            window_opened_ns = now_ns(CLOCK_MONOTONIC);
+            atomic_store(&window_open, 1);
+        } else if (!exists && was_open) {
+            atomic_store(&window_open, 0);
+            write_report();
+            return NULL;
+        }
+        nanosleep(&between_looks, NULL);
     }
 }
 
@@ -230,7 +261,6 @@ static void count(enum call_kind kind, size_t bytes) {
         return;
     }
     at_work_here = 1;
-    check_window();
     if (atomic_load_explicit(&window_open, memory_order_relaxed)) {
         struct thread_counts* counts = counts_for_this_thread();
         if (counts != NULL) {
@@ -302,6 +332,10 @@ __attribute__((constructor)) static void start(void) {
     if (counting_this_program) {
         void* frames[2];
         backtrace(frames, 2);
+        pthread_t watcher;
+        if (pthread_create(&watcher, NULL, watch_window, NULL) == 0) {
+            pthread_detach(watcher);
+        }
     }
     at_work_here = 0;
 }

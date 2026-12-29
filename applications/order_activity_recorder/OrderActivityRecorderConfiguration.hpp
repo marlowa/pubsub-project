@@ -89,6 +89,9 @@ struct OrderActivityRecorderConfiguration {
     int32_t event_queue_pool_initial_slabs{1};
     int32_t command_queue_pool_objects_per_slab{1024};
     int32_t command_queue_pool_initial_slabs{1};
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces

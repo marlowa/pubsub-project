@@ -11,6 +11,9 @@
 #include <FixMessage.hpp>
 #include <GatewayRefusal.hpp>
 
+using fix_order_gateway::BusinessRejectReason;
+using fix_order_gateway::is_answered_when_unsupported;
+using fix_order_gateway::make_business_reject;
 using fix_order_gateway::make_reject_execution_report;
 using fix_order_gateway::make_request_reject;
 using fix_session::FixMessage;
@@ -58,4 +61,19 @@ TEST(FixRejectionsTest, ARejectForAMissingFieldNamesTheField) {
     const FixMessage reject = make_request_reject("7", "F", 41, 1, "missing required field(s): OrigClOrdID");
     EXPECT_EQ(reject.get(Tag::RefTagID), "41");
     EXPECT_EQ(reject.get(Tag::SessionRejectReason), "1");
+}
+
+TEST(FixRejectionsTest, AMessageOfAnUnsupportedTypeIsRefusedNamingIt) {
+    const FixMessage reject = make_business_reject("17", "G", BusinessRejectReason::unsupported_message_type, "Unsupported message type");
+    EXPECT_EQ(reject.get(Tag::MsgType), "j");
+    EXPECT_EQ(reject.get(Tag::RefSeqNum), "17");
+    EXPECT_EQ(reject.get(Tag::RefMsgType), "G");
+    EXPECT_EQ(reject.get(Tag::BusinessRejectReason), "3") << "380 = 3 is unsupported message type";
+    EXPECT_EQ(reject.get(Tag::Text), "Unsupported message type");
+}
+
+TEST(FixRejectionsTest, ARejectionFromAMemberIsNeverAnsweredWithARejection) {
+    EXPECT_TRUE(is_answered_when_unsupported("G"));
+    EXPECT_FALSE(is_answered_when_unsupported("3"));
+    EXPECT_FALSE(is_answered_when_unsupported("j"));
 }

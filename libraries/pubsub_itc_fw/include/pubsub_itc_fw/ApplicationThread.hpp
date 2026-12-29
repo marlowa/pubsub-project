@@ -1036,7 +1036,8 @@ class ApplicationThread {
      *
      * When this returns true, Timer events encountered during a queue drain are
      * buffered and processed only after all non-timer events in the same drain
-     * cycle have been handled.  This prevents a heartbeat or snapshot timer from
+     * cycle have been handled, or once 64 of them are waiting, which is all
+     * there is room for without using the heap.  This prevents a heartbeat or snapshot timer from
      * adding latency before a WalAck (or any other data event) that arrived in
      * the same wakeup.  Subclasses that require this behaviour override to return
      * true; all other threads use the default FIFO ordering.

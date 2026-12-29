@@ -124,6 +124,10 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
                     "MatchingEnginePublisherConfigurationLoader: recorder_backlog.replay_execution_reports_per_second must not be negative; got " +
                     std::to_string(config.replay_execution_reports_per_second));
             }
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"recorder_backlog.alarm_after", "recorder_backlog.end_of_day_wait", "recorder_backlog.replay_execution_reports_per_second"},
+                "recorder_backlog.enabled is false");
         }
 
         toml.get_required_except("ha.enabled", config.ha_enabled);
@@ -159,6 +163,11 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
             config.peer_listen_port = static_cast<uint16_t>(peer_listen_port);
             config.peer_port = static_cast<uint16_t>(peer_port);
             config.lease = pubsub_itc_fw::LeaseTiming::load(toml, "MatchingEnginePublisherConfigurationLoader");
+        } else {
+            toml.declare_each_present_on_purpose({"ha.arbiter_primary_host", "ha.arbiter_primary_port", "ha.arbiter_secondary_host",
+                                                  "ha.arbiter_secondary_port", "ha.peer_listen_host", "ha.peer_listen_port", "ha.peer_host", "ha.peer_port",
+                                                  "lease"},
+                                                 "ha.enabled is false");
         }
 
         std::string applog_level_str;
@@ -183,6 +192,10 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+                "reactor.cpu_pinning_enabled is false");
         }
         // Read whether or not the component is pinned: serving measurements has nothing to do with pinning.
         config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
@@ -199,6 +212,8 @@ MatchingEnginePublisherConfiguration MatchingEnginePublisherConfigurationLoader:
         throw;
     }
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("MatchingEnginePublisherConfigurationLoader");
     return config;
 }
 

@@ -21,6 +21,7 @@
 #include <pubsub_itc_fw/LoggingConfigurationLoader.hpp>
 #include <pubsub_itc_fw/MetricsConfigurationLoader.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/SettingsNotUsed.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
 #include <scram_crypto/ScramCrypto.hpp>
@@ -133,8 +134,9 @@ void load_credentials(const std::string& credentials_file, std::unordered_map<st
         policy.cancel_on_disconnect_enabled = cancel_enabled;
 
         std::chrono::seconds grace_period{0};
-        const auto [has_grace, grace_error] = cred_toml.get_required(fmt::format("credential[{}].cancel_on_disconnect_grace_period", i), grace_period);
-        if (has_grace) {
+        // has_key is asked first so that a grace period written wrongly is refused, and not taken as left out.
+        if (cred_toml.has_key(fmt::format("credential[{}].cancel_on_disconnect_grace_period", i))) {
+            cred_toml.get_required_except(fmt::format("credential[{}].cancel_on_disconnect_grace_period", i), grace_period);
             if (grace_period.count() < 0) {
                 throw pubsub_itc_fw::ConfigurationException(
                     fmt::format("credentials: credential[{}].cancel_on_disconnect_grace_period must not be negative, got {}s", i, grace_period.count()));
@@ -157,6 +159,7 @@ void load_credentials(const std::string& credentials_file, std::unordered_map<st
 
         session_policies[comp_id] = policy;
     }
+    static_cast<void>(cred_toml.refuse_unread_keys("AuthenticationServiceConfigurationLoader"));
 }
 
 } // un-named namespace
@@ -205,6 +208,10 @@ AuthenticationServiceConfiguration AuthenticationServiceConfigurationLoader::loa
         toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
         toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
         toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+            "reactor.cpu_pinning_enabled is false");
     }
     // Read whether or not the component is pinned: serving measurements has nothing to do with pinning.
     config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
@@ -276,6 +283,8 @@ AuthenticationServiceConfiguration AuthenticationServiceConfigurationLoader::loa
 
     load_credentials(config.credentials_file, config.credentials, config.session_policies);
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("AuthenticationServiceConfigurationLoader");
     return config;
 }
 
@@ -293,6 +302,8 @@ AuthenticationServiceConfigurationLoader::load_and_init_logging(const std::strin
     auto logger =
         std::make_unique<pubsub_itc_fw::QuillLogger>(log_file_path, pubsub_itc_fw::FileOpenMode{pubsub_itc_fw::FileOpenMode::Truncate},
                                                      pubsub_itc_fw::FwLogLevel::Info, pubsub_itc_fw::FwLogLevel::Info, config.rolling_logfile_configuration);
+
+    pubsub_itc_fw::log_settings_not_used(*logger, config.settings_not_used);
 
     return std::make_tuple(std::move(config), std::move(logger));
 }

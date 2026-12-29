@@ -17,6 +17,29 @@ using fix_session::ParsedFixMessage;
 namespace MsgType = fix_codec::msg_type;
 namespace Tag = fix_codec::tag;
 
+/// Why a BusinessMessageReject refuses a message, with the values of tag 380.
+struct BusinessRejectReason {
+    static constexpr int other = 0;
+    static constexpr int unsupported_message_type = 3;
+};
+
+/**
+ * @brief A BusinessMessageReject (35=j) refusing an application message a member sent.
+ *
+ * @param[in] ref_seq_num The refused message's MsgSeqNum, for tag 45; 0 is sent if it is empty.
+ * @param[in] ref_msg_type The refused message's MsgType, for tag 372.
+ * @param[in] reason One of the values of BusinessRejectReason, for tag 380.
+ * @param[in] text The text for tag 58.
+ * @return The message, with every value copied into it.
+ */
+[[nodiscard]] FixMessage make_business_reject(std::string_view ref_seq_num, std::string_view ref_msg_type, int reason, std::string_view text);
+
+/**
+ * @brief Whether a message of a type the gateway does not support is to be answered with a BusinessMessageReject. Every type
+ *        is, except the two that are themselves rejections: answering one of those could start an exchange that never ends.
+ */
+[[nodiscard]] bool is_answered_when_unsupported(std::string_view msg_type);
+
 /**
  * @brief An ExecutionReport (35=8) rejecting a new order that the gateway, or the sequencer, refused without passing it
  *        to the matching engine.

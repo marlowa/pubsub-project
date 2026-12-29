@@ -345,6 +345,9 @@ struct BinaryOrderGatewayConfiguration {
     /// finding the end-of-day end of its own day exits at once for the end of day. See pubsub_itc_fw::LastStateFile and
     /// docs/venue/start_and_end_of_day.md, section 4.4. From `[end_of_day] last_state_file`.
     std::string last_state_file;
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces

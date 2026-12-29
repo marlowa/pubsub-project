@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
@@ -173,6 +174,9 @@ struct MatchingEnginePublisherConfiguration {
 
     /// Where to send test events, from the optional [test_events] section; see docs/availability/test_events.md.
     pubsub_itc_fw::TestEventsConfiguration test_events;
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces

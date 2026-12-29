@@ -511,6 +511,8 @@ void FixOrderGatewayThread::on_raw_socket_message(const pubsub_itc_fw::EventMess
                                       handle_order_cancel_request(session, parsed_message);
                                   } else if (type == MsgType::TradingSessionStatusRequest) {
                                       handle_trading_session_status_request(session, parsed_message);
+                                  } else if (is_answered_when_unsupported(type)) {
+                                      send_business_reject(session, parsed_message, BusinessRejectReason::unsupported_message_type, "Unsupported message type");
                                   } else {
                                       PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                                                  "FixOrderGatewayThread: connection {} ({}) ignoring MsgType='{}'", connection_id.get_value(),
@@ -2001,14 +2003,15 @@ void FixOrderGatewayThread::handle_new_order_single(FixSession& session, const P
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} NOS Symbol length {} exceeds limit {} -- sending BusinessReject", session.connection_id.get_value(),
                    symbol.size(), config_.max_symbol_length);
-        send_business_reject(session, message, "Symbol exceeds maximum length of " + std::to_string(config_.max_symbol_length));
+        send_business_reject(session, message, BusinessRejectReason::other, "Symbol exceeds maximum length of " + std::to_string(config_.max_symbol_length));
         return;
     }
     if (order_qty.size() > static_cast<size_t>(config_.max_order_qty_length)) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} NOS OrderQty length {} exceeds limit {} -- sending BusinessReject", session.connection_id.get_value(),
                    order_qty.size(), config_.max_order_qty_length);
-        send_business_reject(session, message, "OrderQty exceeds maximum length of " + std::to_string(config_.max_order_qty_length));
+        send_business_reject(session, message, BusinessRejectReason::other,
+                             "OrderQty exceeds maximum length of " + std::to_string(config_.max_order_qty_length));
         return;
     }
 
@@ -2582,16 +2585,10 @@ bool FixOrderGatewayThread::admit_throttled_command(FixSession& session, fix_com
     return false;
 }
 
-void FixOrderGatewayThread::send_business_reject(FixSession& session, const ParsedFixMessage& inbound, const std::string& reason) {
-    FixMessage bmr{};
-    bmr.set(Tag::MsgType, std::string("j"));
-    bmr.set(Tag::RefSeqNum, inbound.get(Tag::MsgSeqNum).empty() ? std::string("0") : std::string(inbound.get(Tag::MsgSeqNum)));
-    bmr.set(Tag::RefMsgType, std::string(inbound.get(Tag::MsgType)));
-    bmr.set(Tag::BusinessRejectReason, std::string("0")); // 0 = Other
-    bmr.set(Tag::Text, reason);
+void FixOrderGatewayThread::send_business_reject(FixSession& session, const ParsedFixMessage& inbound, int business_reject_reason, const std::string& reason) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "FixOrderGatewayThread: connection {} BusinessReject: {}", session.connection_id.get_value(),
                reason);
-    send_fix_to_session(session, bmr);
+    send_fix_to_session(session, make_business_reject(inbound.get(Tag::MsgSeqNum), inbound.get(Tag::MsgType), business_reject_reason, reason));
 }
 
 // PDU forwarding

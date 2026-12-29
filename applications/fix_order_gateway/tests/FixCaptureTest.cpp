@@ -6,15 +6,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
+#include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 using fix_order_gateway::FixCapture;
 
@@ -59,16 +58,15 @@ std::vector<ParsedRecord> read_all_records(const std::string& path) {
 class FixCaptureTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        capture_file_ = std::string(testing::TempDir()) + "fix_capture_test.bin";
-        std::error_code not_there; // the file need not exist
-        std::filesystem::remove(capture_file_, not_there);
+        directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("fix_capture");
+        capture_file_ = directory_ + "/fix_capture_test.bin";
     }
 
     void TearDown() override {
-        std::error_code not_there; // the file need not exist
-        std::filesystem::remove(capture_file_, not_there);
+        pubsub_itc_fw::tests_common::remove_scratch_directory(directory_);
     }
 
+    std::string directory_;
     std::string capture_file_;
     pubsub_itc_fw::tests_common::LoggerWithSink logger_;
 };

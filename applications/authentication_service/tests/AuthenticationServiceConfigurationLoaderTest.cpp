@@ -12,6 +12,7 @@
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
+#include <pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp>
 #include <scram_crypto/ScramCrypto.hpp>
 
 #include "AuthenticationServiceConfiguration.hpp"
@@ -275,6 +276,50 @@ TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAMissingCredentialsF
     const auto [ok, error] = toml.load_string("credentials_file = \"absent.toml\"\n" + network_section + inactivity_limit + remaining_sections);
     ASSERT_TRUE(ok) << error;
     EXPECT_THROW(AuthenticationServiceConfigurationLoader::load(toml, directory_ + "/authentication_service_a.toml"), pubsub_itc_fw::ConfigurationException);
+}
+
+// Every setting is either read or declared as having no effect while its switch is off, whichever way each switch is.
+TEST_F(AuthenticationServiceConfigurationLoaderTest, ASettingWithNoEffectIsReportedAsNotUsed) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [this](const std::string& written) {
+        std::ofstream(directory_ + "/credentials.toml") << credential("MEMBER1");
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return AuthenticationServiceConfigurationLoader::load(toml, directory_ + "/authentication_service_a.toml").settings_not_used;
+    };
+    const std::string text =
+        pubsub_itc_fw::tests_common::with_pinning("credentials_file = \"credentials.toml\"\n" + network_section + inactivity_limit + remaining_sections);
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"reactor", "cpu_pinning_enabled", "false"},
+                                                     pubsub_itc_fw::tests_common::settings_only_for_pinning);
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, AMisspeltSettingIsRefused) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [this](const std::string& written) {
+        std::ofstream(directory_ + "/credentials.toml") << credential("MEMBER1");
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return AuthenticationServiceConfigurationLoader::load(toml, directory_ + "/authentication_service_a.toml").settings_not_used;
+    };
+    pubsub_itc_fw::tests_common::check_misspelt_setting_is_refused(
+        load_text,
+        pubsub_itc_fw::tests_common::with_pinning("credentials_file = \"credentials.toml\"\n" + network_section + inactivity_limit + remaining_sections));
+}
+
+// A grace period the comp id does not have is left out, so a misspelt one would otherwise be taken for that.
+TEST_F(AuthenticationServiceConfigurationLoaderTest, AMisspeltSettingOfACredentialIsRefusedNamingItsFile) {
+    std::string refusal;
+    try {
+        static_cast<void>(load(credential("MEMBER1", "cancel_on_disconnect_grace_perod = \"5s\"\n")));
+    } catch (const pubsub_itc_fw::ConfigurationException& exception) {
+        refusal = exception.what();
+    }
+    EXPECT_NE(refusal.find("credentials.toml: settings that nothing reads"), std::string::npos) << refusal;
+    EXPECT_NE(refusal.find("credential[0].cancel_on_disconnect_grace_perod"), std::string::npos) << refusal;
+}
+
+TEST_F(AuthenticationServiceConfigurationLoaderTest, RefusesAGracePeriodThatIsNotATime) {
+    EXPECT_THROW(load(credential("MEMBER1", "cancel_on_disconnect_grace_period = 5\n")), pubsub_itc_fw::ConfigurationException);
 }
 
 } // namespaces

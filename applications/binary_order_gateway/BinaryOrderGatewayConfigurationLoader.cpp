@@ -29,6 +29,7 @@
 #include "OrderPathMetrics.hpp"
 #include "ReportsNotYetTaken.hpp"
 #include <pubsub_itc_fw/PacedResend.hpp>
+#include <pubsub_itc_fw/SettingsNotUsed.hpp>
 
 namespace binary_order_gateway {
 
@@ -97,6 +98,10 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
         toml.get_required_except("sequencer.secondary_port", secondary_port);
         validate_port(secondary_port, "sequencer.secondary_port");
         config.sequencer_secondary_port = static_cast<uint16_t>(secondary_port);
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"sequencer.secondary_host", "sequencer.secondary_port", "authentication_service.secondary_host", "authentication_service.secondary_port"},
+            "ha.enabled is false");
     }
 
     std::string applog_level_text;
@@ -121,6 +126,10 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
         toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
         toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
         toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+            "reactor.cpu_pinning_enabled is false");
     }
 
     // Outside the cpu_pinning_enabled block above: metrics and CPU pinning are unrelated
@@ -135,6 +144,9 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
         config.order_round_trip_buckets = gateway_metrics::load_order_round_trip_buckets(toml);
         config.order_ingress_to_forward_buckets = gateway_metrics::load_order_ingress_to_forward_buckets(toml);
         config.order_path_elapsed_buckets = order_path_metrics::load_order_path_elapsed_buckets(toml);
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"metrics.order_round_trip_buckets", "metrics.order_ingress_to_forward_buckets", "metrics.order_path_elapsed_buckets"}, "metrics.enabled is false");
     }
     toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
@@ -284,6 +296,9 @@ BinaryOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& 
     config.order_field_limits =
         fix_common::load_order_field_limits(toml, "BinaryOrderGatewayConfigurationLoader", "order_limits", static_cast<size_t>(config.max_symbol_length),
                                             static_cast<size_t>(config.max_order_qty_length));
+
+    config.settings_not_used = toml.refuse_unread_keys("BinaryOrderGatewayConfigurationLoader");
+    pubsub_itc_fw::log_settings_not_used(*logger, config.settings_not_used);
 
     return std::make_tuple(std::move(config), std::move(logger));
 }

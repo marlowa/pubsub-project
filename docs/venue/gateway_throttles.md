@@ -27,8 +27,8 @@ zero is the default.
 id has the same three limits, and each session counts its own commands. If a comp id has two
 sessions open at once, each may send up to the limit.
 
-The venue cannot yet amend an order: the FIX gateway ignores an `OrderCancelReplaceRequest`, and the
-binary protocol has no amend message. The amend limit is provisioned, carried to the gateway and held
+The venue cannot yet amend an order: the FIX gateway answers an `OrderCancelReplaceRequest` with a
+BusinessMessageReject saying the type is not supported, and the binary protocol has no amend message. The amend limit is provisioned, carried to the gateway and held
 by every session all the same, so that amending is throttled from the day it exists, with nothing
 else to add then but the check in the amend handler.
 

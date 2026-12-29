@@ -18,7 +18,7 @@ How it works:
   4. It turns each call stack's addresses into functions and source lines with addr2line, and prints, for each program
      and thread, the calls of each kind and the call stacks they came from, most frequent first.
   5. Given --expectations, it compares each thread's calls with the most that file allows for it, and fails if any
-     thread made more.
+     thread made more, or if a thread the file names is in no report.
 
 Everything a component does while it starts, allocating its pools among other things, happens before the window opens
 and is not counted.
@@ -215,7 +215,10 @@ def compare(calls_by_thread: dict[tuple[str, str], int], expectations_path: Path
     failures = []
     for expected in expectations:
         key = (expected["program"], expected["thread"])
-        made = calls_by_thread.get(key, 0)
+        if key not in calls_by_thread:
+            failures.append(f"{key[0]} has no thread {key[1]} in its report, so nothing was checked for it")
+            continue
+        made = calls_by_thread[key]
         if made > expected["most_calls"]:
             failures.append(f"{key[0]} thread {key[1]}: {made} calls, more than the {expected['most_calls']} allowed -- {expected.get('why', '')}")
     return failures
@@ -229,7 +232,7 @@ def finish(reports_dir: Path, args: argparse.Namespace, summary_path: Path) -> i
     lines, calls_by_thread = summarise(reports, args.stacks)
     missing = sorted(set(COUNTED_PROGRAMS) - {report.program for report in reports})
     if missing:
-        lines.append(f"no report from: {', '.join(missing)} (not started, or made no heap call after the window closed and before it exited)")
+        lines.append(f"no report from: {', '.join(missing)} (not started, or it ended before the window opened)")
     failures = compare(calls_by_thread, args.expectations) if args.expectations else []
     lines += [f"FAIL {failure}" for failure in failures]
     lines.append("RESULT: " + ("FAIL" if failures else "PASS" if args.expectations else "measured, nothing to compare with"))

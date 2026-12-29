@@ -1,13 +1,13 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
-#include <system_error>
 
 #include <gtest/gtest.h>
+
+#include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 #include "SessionNumbers.hpp"
 
@@ -18,18 +18,17 @@ namespace {
 class SessionNumbersTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        path_ = std::string(::testing::TempDir()) + "session_numbers_test." + ::testing::UnitTest::GetInstance()->current_test_info()->name();
-        std::error_code not_there; // the file need not exist
-        std::filesystem::remove(path_, not_there);
+        directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("session_numbers");
+        path_ = directory_ + "/session_numbers";
     }
     void TearDown() override {
-        std::error_code not_there; // the file need not exist
-        std::filesystem::remove(path_, not_there);
+        pubsub_itc_fw::tests_common::remove_scratch_directory(directory_);
     }
     void write_file(const std::string& text) const {
         std::ofstream file(path_);
         file << text;
     }
+    std::string directory_;
     std::string path_;
 };
 

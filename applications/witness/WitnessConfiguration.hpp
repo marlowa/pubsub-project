@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint> // IWYU pragma: keep
 #include <string>
+#include <vector>
 
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseTiming.hpp>
@@ -123,6 +124,9 @@ struct WitnessConfiguration {
     std::string last_state_file;
     /// The trading day the component was started for, as the number yyyymmdd, given on its command line, not in the file.
     int32_t trading_day{0};
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces

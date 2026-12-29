@@ -102,6 +102,10 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
     if (config.ha_enabled) {
         toml.get_required_except("authentication_service.secondary_host", config.authentication_service_secondary_host);
         config.authentication_service_secondary_port = port_from(toml, "authentication_service.secondary_port");
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"authentication_service.secondary_host", "authentication_service.secondary_port", "publishers.secondary_host", "publishers.secondary_port"},
+            "ha.enabled is false");
     }
 
     toml.get_required_except("publishers.primary_host", config.publisher_primary_host);
@@ -135,6 +139,7 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
         refuse(fmt::format("failed to load the file of drop copy sessions '{}': {}", config.sessions_file, sessions_error));
     }
     config.sessions = sessions_from(sessions_toml);
+    static_cast<void>(sessions_toml.refuse_unread_keys("DropCopyConfigurationLoader"));
 
     toml.get_required_except("falling_behind.limit_records", config.falling_behind_limit_records);
     if (config.falling_behind_limit_records <= 0) {
@@ -153,6 +158,10 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
         toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
         toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
         toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+    } else {
+        toml.declare_each_present_on_purpose(
+            {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+            "reactor.cpu_pinning_enabled is false");
     }
     toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
@@ -164,6 +173,8 @@ DropCopyConfiguration DropCopyConfigurationLoader::load(const std::string& file_
     config.technical_events = pubsub_itc_fw::TechnicalEventsSubscription::load(toml, "DropCopyConfigurationLoader");
     toml.get_required_except("end_of_day.last_state_file", config.last_state_file);
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("DropCopyConfigurationLoader");
     return config;
 }
 

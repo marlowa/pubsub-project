@@ -1,8 +1,8 @@
 # Configuration files, and refusing unknown keys {#configuration_files}
 
-**Status: the reading of configuration files described in section 1 exists. So do the record of what is read (section 3.1) and
-the declaration of keys present on purpose (section 3.4), in `TomlConfiguration`, and the reporting of every problem at once
-(section 4), but only the `[external_messaging]` section uses them. The rest is design, not yet implemented.**
+**Status: every C++ component refuses to start when a file it reads holds a setting that nothing reads (sections 1 to 3).
+Reporting every problem at once (section 4) is done by the `[external_messaging]` section only; every other loader stops at the
+first problem it finds. The same refusal for the files the Python scripts read (section 5) is design, not implemented.**
 
 This document applies to every TOML file the venue reads: the configuration of each C++ component,
 and the files the Python scripts in `scripts/` read, such as the environment files under
@@ -23,36 +23,33 @@ Sections that several components share are read by shared loaders, such as
 `TomlConfiguration` object to each of them, so every key in the file is read through that one
 object.
 
-A component that reads a second file uses a second object for it. The authentication service
-is the one that does: its credentials file is loaded into a `TomlConfiguration` of its own.
+A component that reads a second file uses a second object for it. The authentication service does so for its credentials file,
+and the drop copy gateway for its file of sessions. The check in section 3 is run on each object separately.
 
 All reading happens while the configuration is loaded. Each loader returns a filled structure, and
 nothing reads the file afterwards.
 
 ---
 
-## 2. The problem
+## 2. What the check prevents
 
-Nothing notices a key that no loader reads. A key whose name is mistyped, for example
-`heartbeat_timout_seconds`, is simply never looked up. If the loader treats the key as optional,
-the component starts with the default value, and the value the operator wrote is silently ignored.
-The same happens to a key that a loader used to read and no longer does, and to a key copied from
-another component's file where it had a meaning.
-
-The failure appears later, as behaviour nobody configured, and nothing points back to the file.
+Without a check, a key that no loader reads goes unnoticed. A mistyped name usually also leaves the real setting missing, and
+since every setting is required, that alone stops the component. But a key mistyped in a file that also has the right name, a key
+the component no longer reads, and a key copied from another component's file, where it had a meaning, would all be ignored
+without a word. An operator who changed one would see no effect, and nothing would point back to the file.
 
 ---
 
-## 3. The design: record what is read, and report what is not
+## 3. What is read is recorded, and what is not read is refused
 
 ### 3.1 The mechanism
 
-`TomlConfiguration` records the full name of every key that any loader reads. After all loading is
-complete, it lists every key present in the file that is not in that record. If the list is not
-empty, the component refuses to start, and the error names every such key with its file:
+`TomlConfiguration` records the full name of every key that any loader reads. When loading is complete, the component's loader
+calls `refuse_unread_keys`, which lists every key present in the file that is not in that record. If the list is not empty, the
+component refuses to start, and the error names the file and every such key:
 
 ```
-matching_engine_publisher_primary.toml: unknown keys: ha.heartbeat_timout_seconds, wal.segment_sise
+MatchingEngineConfigurationLoader: etc/matching_engine/matching_engine_primary.toml: settings that nothing reads, which may be misspelt: reactor.cpu_pining_enabled
 ```
 
 "Reads" here means any lookup of a key that is present, whether the loader then uses the value or
@@ -93,25 +90,25 @@ ha: ha.enabled is false
 external_messaging.pulsar: system is kafka
 ```
 
-Each such declaration is logged at Info when the component starts, so the log shows what was
-ignored and why. Nothing is ignored without a stated reason. A declaration covers the named key, or
+Each such declaration is logged at Info when the component starts, on a line beginning "Configuration: not used:", so the log
+shows what was ignored and why. Nothing is ignored without a stated reason. A declaration covers the named key, or
 every key under the named section.
 
 ### 3.5 The one rule this depends on
 
 All reading must happen while the configuration is loaded. A key read later, on some other code
 path, would be reported as unknown although the component does use it. Section 1 describes this as
-how the loaders already work, so the rule states current practice rather than imposing something
-new. It is recorded here because the check makes it load-bearing.
+how the loaders work. It is recorded here because the check depends on it.
 
 ---
 
 ## 4. Reporting every problem at once
 
-The existing loaders stop at the first problem, by throwing `ConfigurationException`. An operator
-with three mistakes in a file then fixes them one restart at a time.
+The loaders stop at the first problem, by throwing `ConfigurationException`, except that every unread setting is named together.
+An operator with three mistakes of other kinds in a file fixes them one restart at a time. Only the loader of the
+`[external_messaging]` section reports all of its problems together.
 
-The loaders will instead collect problems as they go: missing keys, values of the wrong type,
+In the design, every loader will collect problems as they go: missing keys, values of the wrong type,
 values out of range, files that do not exist. At the end, the unknown keys are added to the same
 collection, and every problem is reported together before the component refuses to start. A problem
 that makes further checking meaningless, such as a file that cannot be parsed at all, is still
@@ -139,24 +136,13 @@ affects anything.
 
 ## 6. Testing the check
 
-Each part is tested by making it fail on purpose:
+Each component's loader has these tests, built from the shared checks in
+`libraries/pubsub_itc_fw/tests_common/include/pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp`:
 
-- a file with a mistyped key must stop the component and name the key;
-- a file that uses every key must pass;
-- each declaration of a key present on purpose must be tested with its condition both true and
-  false: with high availability off, the high availability keys are accepted; with it on, they must
-  all be read, and a mistyped one must be reported;
-- a file with several problems must report all of them together.
+- a complete file with every switch on is accepted, so every setting in it is read;
+- for each switch, a complete file with that switch off is accepted, and every setting that then has no effect is reported as
+  not used;
+- a file with a misspelt setting beside the right one is refused, and the refusal names the misspelt one.
 
----
-
-## 7. Introducing the check
-
-Applied to every component, the check will very probably find keys in the existing templates that
-no loader reads any more. So it is introduced in two steps:
-
-1. The check is first run over every template, as `deploy.py` renders them for each environment,
-   and reports what it finds without refusing anything. Each key it finds is either corrected,
-   removed from the template, or given a declaration under section 3.4 with its reason.
-2. Once every template passes, the check refuses to start any component whose file contains an
-   unknown key.
+A component that gains a setting which has no effect while something is switched off must declare it, and add its name to its
+test. The files a deployment writes are checked by the components themselves, each time the venue starts.

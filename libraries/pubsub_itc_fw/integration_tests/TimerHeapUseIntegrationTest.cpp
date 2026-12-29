@@ -1,5 +1,6 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -7,16 +8,21 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ApplicationThreadConfiguration.hpp>
+#include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/DeadlineID.hpp>
 #include <pubsub_itc_fw/DeadlineTable.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
+#include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/ReactorConfiguration.hpp>
@@ -29,9 +35,12 @@
 #include <pubsub_itc_fw/tests_common/LoggerWithSink.hpp>
 #include <pubsub_itc_fw/tests_common/TestConfigurations.hpp>
 
+#include <variable_length_test_protocol.hpp>
+
 /*
  * Checks that starting and stopping timers, and adding and removing session deadlines, never use the heap during the
- * day, on the application thread or on the reactor thread (docs/framework/timers_created_once.md; principle F5).
+ * day, on the application thread or on the reactor thread (docs/framework/timers_created_once.md; principle F5); and
+ * that the reactor thread does not use it to carry messages or in its housekeeping.
  *
  * The global operator new is replaced, for this whole test program, by one that counts the allocations made on the
  * threads marked for counting while counting is switched on, and otherwise behaves as the standard one does. Two
@@ -365,6 +374,188 @@ TEST_F(TimerHeapUseIntegrationTest, AnAllocationOnTheReactorThreadIsCounted) {
     counting_switched_on.store(false);
     ASSERT_GE(thread->chunks_done.load(), 1) << "the thread never started its churn";
     EXPECT_GE(allocations_on_the_reactor_thread.load(), 1) << "the reactor thread's allocations as it created the timers were not counted";
+}
+
+namespace {
+
+constexpr int16_t pdu_id_data_query = 300;
+
+// Answers not counted, so that anything done once on the first use of a path is not taken for a cost of the day.
+constexpr int exchanges_before_counting = 500;
+constexpr int exchanges_counted = 20'000;
+
+/// Sends every message it receives back to where it came from.
+class EchoThread : public ApplicationThread {
+  public:
+    EchoThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "EchoThread", ThreadID{2}, make_queue_config(), make_allocator_config("EchoPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+  protected:
+    void on_framework_pdu_message(const EventMessage& message) override {
+        DataQuery answer{};
+        answer.query_name = std::string_view("answer");
+        send_pdu(message.connection_id(), pdu_id_data_query, 0, answer);
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+};
+
+/// Connects to the service it is given, sends a message, and sends another each time it is answered.
+class AskingThread : public ApplicationThread {
+  public:
+    AskingThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor, std::string service_name)
+        : ApplicationThread(token, logger, reactor, "AskingThread", ThreadID{1}, make_queue_config(), make_allocator_config("AskingPool"),
+                            ApplicationThreadConfiguration{})
+        , service_name_(std::move(service_name)) {}
+
+    std::atomic<int> answers{0};
+
+  protected:
+    void on_app_ready_event() override {
+        connect_to_service(service_name_);
+    }
+
+    void on_connection_established(ConnectionID id) override {
+        ask(id);
+    }
+
+    void on_framework_pdu_message(const EventMessage& message) override {
+        const int so_far = answers.fetch_add(1) + 1;
+        if (so_far == exchanges_before_counting) {
+            counting_switched_on.store(true, std::memory_order_release);
+        }
+        if (so_far == exchanges_before_counting + exchanges_counted) {
+            counting_switched_on.store(false, std::memory_order_release);
+            return;
+        }
+        ask(message.connection_id());
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+
+  private:
+    void ask(ConnectionID id) {
+        DataQuery question{};
+        question.query_name = std::string_view("question");
+        send_pdu(id, pdu_id_data_query, 0, question);
+    }
+
+    const std::string service_name_;
+};
+
+} // namespaces
+
+namespace {
+
+// More timers than an application thread sets aside at once, which is 64.
+constexpr int timers_ringing_together = 100;
+
+/// Handles data before timers, and has many timers ring while it is busy, so that they are all set aside together.
+class DeferringThread : public ApplicationThread {
+  public:
+    DeferringThread(ConstructorToken token, QuillLogger& logger, Reactor& reactor)
+        : ApplicationThread(token, logger, reactor, "DeferringThread", ThreadID{1}, make_queue_config(), make_allocator_config("DeferringPool"),
+                            ApplicationThreadConfiguration{}) {}
+
+    std::atomic<int> rung{0};
+    std::atomic<bool> in_order{true};
+
+  protected:
+    [[nodiscard]] bool prioritise_data_over_timers() const override {
+        return true;
+    }
+
+    void on_app_ready_event() override {
+        count_for_this_thread = &allocations_on_the_application_thread;
+        for (TimerID& timer : timers_) {
+            timer = create_timer(TimerType(TimerType::SingleShot));
+        }
+        start_timer(timers_[0], std::chrono::milliseconds(1));
+    }
+
+    void on_timer_event(TimerID id) override {
+        const int index = rung.load();
+        if (id != timers_[static_cast<size_t>(index)]) {
+            in_order.store(false);
+        }
+        if (index == 0) {
+            // Each rings a little after the one before it, and all of them ring while this thread sleeps.
+            for (size_t later = 1; later < timers_.size(); ++later) {
+                start_timer(timers_[later], std::chrono::microseconds(500 * later));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            counting_switched_on.store(true);
+        }
+        if (index + 1 == timers_ringing_together) {
+            counting_switched_on.store(false);
+        }
+        rung.store(index + 1);
+    }
+
+    void on_itc_message(const EventMessage& /*message*/) override {}
+
+  private:
+    std::array<TimerID, timers_ringing_together> timers_{};
+};
+
+} // namespaces
+
+// Setting timer events aside while there is data to handle does not use the heap, however many ring together, and every
+// one of them is handled, in the order they rang.
+TEST_F(TimerHeapUseIntegrationTest, SettingTimerEventsAsideUsesNoHeap) {
+    auto thread = ApplicationThread::create<DeferringThread>(logger_.logger, *reactor_);
+    reactor_->register_thread(thread);
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] { reactor_->run(); });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (thread->rung.load() < timers_ringing_together && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_EQ(thread->rung.load(), timers_ringing_together);
+    EXPECT_TRUE(thread->in_order.load()) << "the timer events were not handled in the order they rang";
+    EXPECT_EQ(allocations_on_the_application_thread.load(), 0) << "setting timer events aside allocated on the application thread";
+}
+
+// The reactor thread that carries messages does not use the heap, neither to read from and write to a connection it made,
+// however long the name of the service, nor in its housekeeping, which runs every 2 milliseconds here so that it runs
+// many times while the messages flow (docs/bug_list.md, BUG-0363). A name of more than 15 characters is what matters:
+// a copy of a shorter one is kept inside the string and would not show.
+TEST_F(TimerHeapUseIntegrationTest, CarryingMessagesAndHousekeepingUseNoHeapOnTheReactorThread) {
+    const std::string service_name = "a_service_whose_name_is_longer_than_fifteen_characters";
+    configuration_.inactivity_check_interval_ = std::chrono::milliseconds(2);
+
+    const ServiceRegistry no_services;
+    Reactor echoing_reactor(configuration_, no_services, logger_.logger);
+    echoing_reactor.register_inbound_listener(NetworkEndpointConfiguration{"127.0.0.1", 0}, ThreadID{2});
+    echoing_reactor.register_thread(ApplicationThread::create<EchoThread>(logger_.logger, echoing_reactor));
+    ThreadWithJoinTimeout echoing_reactor_thread([&echoing_reactor] { echoing_reactor.run(); });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (!echoing_reactor.is_initialized() && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    registry_.add(service_name, NetworkEndpointConfiguration{"127.0.0.1", echoing_reactor.get_inbound_listener_port(0)}, NetworkEndpointConfiguration{});
+    reactor_ = std::make_unique<Reactor>(configuration_, registry_, logger_.logger);
+    auto asking = ApplicationThread::create<AskingThread>(logger_.logger, *reactor_, service_name);
+    reactor_->register_thread(asking);
+    const auto started = std::chrono::steady_clock::now();
+    reactor_thread_ = std::make_unique<ThreadWithJoinTimeout>([this] {
+        count_for_this_thread = &allocations_on_the_reactor_thread;
+        reactor_->run();
+    });
+    while (asking->answers.load() < exchanges_before_counting + exchanges_counted && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    counting_switched_on.store(false);
+    const auto taken = std::chrono::steady_clock::now() - started;
+
+    EXPECT_EQ(asking->answers.load(), exchanges_before_counting + exchanges_counted);
+    EXPECT_GT(taken, 20 * configuration_.inactivity_check_interval_) << "the messages were over before the housekeeping had run many times";
+    EXPECT_EQ(allocations_on_the_reactor_thread.load(), 0) << "the reactor thread used the heap while it carried messages";
+
+    reactor_->shutdown("test complete");
+    echoing_reactor.shutdown("test complete");
+    EXPECT_TRUE(echoing_reactor_thread.join_with_timeout(std::chrono::seconds(10)));
 }
 
 } // namespaces

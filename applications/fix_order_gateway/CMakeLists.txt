@@ -57,6 +57,8 @@ add_executable(fix_order_gateway_tests
         tests/PoolMetricsReporterTest.cpp
         FixCapture.cpp
         FixRejections.cpp
+        tests/FixOrderGatewayConfigurationLoaderTest.cpp
+        FixOrderGatewayConfigurationLoader.cpp
 )
 
 target_include_directories(fix_order_gateway_tests PRIVATE

@@ -78,6 +78,7 @@ Usage:
 """
 
 import argparse
+import collections
 import random
 import socket
 import sys
@@ -163,6 +164,8 @@ class FixSession:
         self.orders_sent = 0
         self.cancels_sent = 0
         self.reports_received = 0
+        # How many new orders the venue refused for each reason it gave.
+        self.refusal_reasons = collections.Counter()
         self.resting = []
         self.inbound = b""
         self.last_sent = 0.0
@@ -270,16 +273,23 @@ class FixSession:
             if msg_type in (MSG_ORDER_CANCEL_REJECT, MSG_REJECT):
                 self.reports_received += 1
             if msg_type == MSG_EXECUTION_REPORT:
-                self.reports_received += 1
-                cl_ord_id = field(message, CL_ORD_ID)
-                if cl_ord_id and not cl_ord_id.endswith("-CANCEL"):
-                    # A refused order is not resting, so a cancel of it could only be refused in its turn.
-                    if field(message, EXEC_TYPE) != EXEC_TYPE_REJECTED:
-                        self.resting.append(cl_ord_id)
-                    sent = self.unanswered_since.pop(cl_ord_id, None)
-                    if sent is not None:
-                        self.answer_times.append((sent[0], time.monotonic() - sent[1], cl_ord_id))
+                self.take_execution_report(message)
             yield msg_type, message
+
+    def take_execution_report(self, message):
+        """Counts an execution report, and notes whether the order it answers rests or was refused, and how long it took."""
+        self.reports_received += 1
+        cl_ord_id = field(message, CL_ORD_ID)
+        if not cl_ord_id or cl_ord_id.endswith("-CANCEL"):
+            return
+        # A refused order is not resting, so a cancel of it could only be refused in its turn.
+        if field(message, EXEC_TYPE) != EXEC_TYPE_REJECTED:
+            self.resting.append(cl_ord_id)
+        else:
+            self.refusal_reasons[field(message, TEXT) or "no reason given"] += 1
+        sent = self.unanswered_since.pop(cl_ord_id, None)
+        if sent is not None:
+            self.answer_times.append((sent[0], time.monotonic() - sent[1], cl_ord_id))
 
     def heartbeat_if_due(self):
         """Sends a Heartbeat when half the heartbeat interval has passed since anything was sent."""
@@ -389,6 +399,24 @@ def field(message, tag):
     return message[start:end] if end != -1 else message[start:]
 
 
+def first_cl_ord_id_from_the_clock():
+    """The number a session's ClOrdIDs start from when none is given: the time in microseconds. No session sends an order a
+    microsecond, so a later session of the same comp id always starts above every number an earlier one used."""
+    return time.time_ns() // 1000
+
+
+def verdict_of(session):
+    """What the summary says of the run. It passes only if every message was answered and no order was refused: a refused
+    order takes a shorter path than an accepted one, so a measurement that includes any is not of what it claims to be."""
+    expected = session.orders_sent + session.cancels_sent
+    if session.reports_received < expected:
+        return f"INCOMPLETE -- {expected - session.reports_received} message(s) unreported"
+    orders_refused = sum(session.refusal_reasons.values())
+    if orders_refused > 0:
+        return f"REFUSED -- the venue refused {orders_refused} of {session.orders_sent} order(s)"
+    return "PASS -- every message earned a report"
+
+
 def warn_if_the_machine_cannot_be_measured():
     """Say so, loudly, when this machine's processor settings make the timings meaningless.
 
@@ -459,10 +487,9 @@ def run(options):
     print(f"  cancels sent   {session.cancels_sent}")
     print(f"  reports recvd  {session.reports_received}")
     print(f"  throughput     {session.orders_sent / elapsed:.0f} orders/s over {elapsed:.3f}s")
-    expected = session.orders_sent + session.cancels_sent
-    verdict = "PASS -- every message earned a report" if session.reports_received >= expected \
-        else f"INCOMPLETE -- {expected - session.reports_received} message(s) unreported"
-    print(f"  RESULT         {verdict}")
+    print(f"  RESULT         {verdict_of(session)}")
+    for reason, times in session.refusal_reasons.most_common():
+        print(f"  refused        {times} order(s): {reason}")
     if options.answer_times:
         session.write_answer_times(options.answer_times)
         delays = sorted(delay for _, delay, _ in session.answer_times)
@@ -470,7 +497,7 @@ def run(options):
             print(f"  first report   median {delays[len(delays) // 2] * 1000.0:.3f} ms, longest {delays[-1] * 1000.0:.3f} ms, "
                   f"{len(session.unanswered_since)} order(s) never answered -- every order in {options.answer_times}")
     session.logout()
-    return 0 if session.reports_received >= expected else 1
+    return 0 if verdict_of(session).startswith("PASS") else 1
 
 
 def main(argv=None):
@@ -495,7 +522,7 @@ def main(argv=None):
                              "drains, so the reported latencies are dominated by queueing. Set a "
                              "sustainable rate to measure service latency")
     parser.add_argument("--first-cl-ord-id", type=int, default=None,
-                        help="starting ClOrdID; defaults to something derived from the clock, because a "
+                        help="starting ClOrdID; defaults to the time in microseconds, because a "
                              "ClOrdID the matching engine has seen before is rejected as a duplicate")
     parser.add_argument("--answer-times", default=None, metavar="FILE",
                         help="write, for every new order, when it was sent and how long its first execution report "
@@ -524,7 +551,7 @@ def main(argv=None):
     options = parser.parse_args(argv)
 
     if options.first_cl_ord_id is None:
-        options.first_cl_ord_id = int(time.time()) * 1000
+        options.first_cl_ord_id = first_cl_ord_id_from_the_clock()
 
     if options.dry_run:
         session = FixSession(options, options.comp_id)

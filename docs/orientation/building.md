@@ -138,8 +138,8 @@ Linux Mint 22:
 
 Clang builds are for Linux Mint only; the Rocky 8 build uses gcc.
 
-**`--debug` is not treated as a flavour of its own** (below): a Debug build uses `build/` and stages
-into `installed/`, as a plain build does, and so replaces the release libraries and programs there.
+**`--debug` is a flavour of its own** (below): a Debug build uses `build-debug/` and stages into
+`installed-debug/`, so it never replaces the release libraries and programs in `installed/`.
 
 ---
 
@@ -200,8 +200,8 @@ rebuilds, for a mistake with no visible symptom until you noticed the clock.
 ## Instrumented builds stage into their own directory
 
 A normal build installs into `installed/`. An instrumented build installs into
-`installed-coverage/`, `installed-asan/`, `installed-tsan/` or `installed-valgrind/` (combined
-flavours concatenate). `installed-*/` is gitignored.
+`installed-coverage/`, `installed-asan/`, `installed-tsan/` or `installed-valgrind/`, and a Debug build into
+`installed-debug/` (combined flavours concatenate). `installed-*/` is gitignored.
 
 This separation matters more than it first appears, and **a separate `--build-dir` does not provide
 it** -- the install prefix is independent of the build directory, so before this was added a
@@ -217,12 +217,8 @@ The dangerous case is not coverage but performance. A coverage library is `-O0` 
 disabled and roughly 10% larger; a `perf_run.py` executed after a coverage build would produce
 figures that mean nothing, with nothing in its output to indicate why.
 
-**A `--debug` build is not protected in this way.** It is not one of the flavours that
-`flavour_suffix()` in `build.py` names, so it stages into `installed/`, even when it is given its own
-`--build-dir`, and everything above then runs the Debug build. After a Debug build, run
-`scripts/devsetup.sh` (or a plain `build.sh`) before measuring anything or running `ha_test.py`. To
-build and test Debug without disturbing `installed/`, build with CMake directly in a directory of its
-own and run the test programs from that directory, without installing.
+A `--debug` build is kept apart for the same reason, although it is not instrumented: its programs are much slower
+than the release ones, so a latency measured with them says nothing about the venue.
 
 To run the system deliberately instrumented, name the prefix. `perf_run.py` and `ha_test.py` take
 it as a positional argument; `devenv.py` reads it from the environment file instead, so point one

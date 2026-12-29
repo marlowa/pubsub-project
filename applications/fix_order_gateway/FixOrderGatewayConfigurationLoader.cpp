@@ -27,6 +27,7 @@
 #include "OrderPathMetrics.hpp"
 #include "ReportsNotYetTaken.hpp"
 #include <pubsub_itc_fw/PacedResend.hpp>
+#include <pubsub_itc_fw/SettingsNotUsed.hpp>
 
 namespace fix_order_gateway {
 
@@ -131,6 +132,10 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
             toml.get_required_except("authentication_service.secondary_port", authentication_service_secondary_port);
             validate_port(authentication_service_secondary_port, "authentication_service.secondary_port");
             config.authentication_service_secondary_port = static_cast<uint16_t>(authentication_service_secondary_port);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"sequencer.secondary_host", "sequencer.secondary_port", "authentication_service.secondary_host", "authentication_service.secondary_port"},
+                "ha.enabled is false");
         }
 
         std::string applog_level_str;
@@ -156,6 +161,10 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+                "reactor.cpu_pinning_enabled is false");
         }
 
         // Outside the cpu_pinning_enabled block above: metrics and CPU pinning are unrelated
@@ -170,6 +179,10 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
             config.order_round_trip_buckets = gateway_metrics::load_order_round_trip_buckets(toml);
             config.order_ingress_to_forward_buckets = gateway_metrics::load_order_ingress_to_forward_buckets(toml);
             config.order_path_elapsed_buckets = order_path_metrics::load_order_path_elapsed_buckets(toml);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"metrics.order_round_trip_buckets", "metrics.order_ingress_to_forward_buckets", "metrics.order_path_elapsed_buckets"},
+                "metrics.enabled is false");
         }
         toml.get_required_except("reactor.connect_retry_warning_interval", config.connect_retry_warning_interval);
 
@@ -259,6 +272,8 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
             toml.get_required_except("network.tls_listen_port", tls_listen_port);
             validate_port(tls_listen_port, "network.tls_listen_port");
             config.tls_listen_port = static_cast<uint16_t>(tls_listen_port);
+        } else {
+            toml.declare_each_present_on_purpose({"fix_tls.cert", "fix_tls.key", "network.tls_listen_port"}, "fix_tls.enabled is false");
         }
 
         toml.get_required_except("fix_capture.enabled", config.fix_capture_enabled);
@@ -341,6 +356,9 @@ FixOrderGatewayConfigurationLoader::load_and_init_logging(const std::string& fil
     } catch (const pubsub_itc_fw::ConfigurationException&) {
         throw;
     }
+
+    config.settings_not_used = toml.refuse_unread_keys("FixOrderGatewayConfigurationLoader");
+    pubsub_itc_fw::log_settings_not_used(*logger, config.settings_not_used);
 
     return std::make_tuple(std::move(config), std::move(logger));
 }

@@ -260,7 +260,18 @@ def test_a_list_is_written_as_its_element_count_followed_by_its_elements() -> No
 
 def test_a_list_is_read_as_an_element_count_and_that_many_elements() -> None:
     """A list is read by first reading the number of its elements."""
-    assert "int count_i = buf.getInt();" in generate_java(LIST_OF_INTEGERS)
+    assert "int count_i = checkedCount(buf, 4);" in generate_java(LIST_OF_INTEGERS)
+
+
+def test_every_count_is_checked_against_the_bytes_left_before_an_array_is_made() -> None:
+    """No array is made with a count straight from the message: each count and length goes through checkedCount, with the
+    fewest bytes an element can take, which for a string is the four bytes of its length."""
+    assert "int count_i = checkedCount(buf, 4);" in generate_java(LIST_OF_STRINGS)
+    for schema in (LIST_OF_INTEGERS, LIST_OF_LISTS_OF_INTEGERS, LIST_OF_STRINGS, LIST_OF_MESSAGES, ONE_BYTES_FIELD, ONE_STRING_FIELD):
+        code = generate_java(schema)
+        assert "(long) count * smallestElementSize > buf.remaining()" in code
+        assert not [line for line in code.splitlines() if "int count_" in line and "buf.getInt()" in line]
+        assert not [line for line in code.splitlines() if "Len" in line and "= buf.getInt()" in line]
 
 
 def test_a_list_of_lists_reads_a_count_for_the_outer_list_and_for_each_inner_list() -> None:
@@ -336,7 +347,7 @@ def test_a_bytes_field_is_written_as_its_length_followed_by_the_bytes() -> None:
 def test_a_bytes_field_is_read_as_a_length_and_that_many_bytes() -> None:
     """A bytes field is read as a length, then an array of that length is made and filled from the buffer."""
     code = generate_java(ONE_BYTES_FIELD)
-    assert "int _bytesLen = buf.getInt();" in code
+    assert "int _bytesLen = checkedCount(buf, 1);" in code
     assert "out.payload = new byte[_bytesLen];" in code
     assert "buf.get(out.payload);" in code
 

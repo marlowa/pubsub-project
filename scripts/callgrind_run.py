@@ -413,7 +413,7 @@ def main() -> None:
         for name, bin_name, config, workdir in steps:
             if not config.is_file():
                 die(f"config not found: {config}")
-            config = venue_events.with_test_events(config, listener, name)
+            config = venue_events.with_test_events(config, listener, name, bin_name)
             if name in callgrind_targets:
                 proc = launch_app_under_callgrind(
                     name, bin_name, config, bin_dir, log_dir, callgrind_dir=callgrind_dir, workdir=workdir

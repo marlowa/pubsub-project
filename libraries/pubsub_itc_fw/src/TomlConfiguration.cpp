@@ -21,6 +21,7 @@
 #include <toml++/toml.hpp> // IWYU pragma: keep
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 
@@ -45,6 +46,9 @@ struct TomlConfiguration::Impl {
     // The full name of every key present that has been looked up, and of every key or section declared present on purpose,
     // with the reason.
     std::set<std::string, std::less<>> keys_read;
+
+    // The file the configuration was loaded from, or empty if it was loaded from a string.
+    std::string file_name;
     std::map<std::string, std::string, std::less<>> present_on_purpose;
 
     void replace_table(toml::table replacement) {
@@ -282,6 +286,7 @@ TomlConfiguration::~TomlConfiguration() {
 std::tuple<bool, std::string> TomlConfiguration::load_file(std::string_view path) {
     try {
         impl_->replace_table(toml::parse_file(path));
+        impl_->file_name = path;
         return {true, ""};
     } catch (const toml::parse_error& ex) {
         const auto& src = ex.source();
@@ -293,6 +298,7 @@ std::tuple<bool, std::string> TomlConfiguration::load_file(std::string_view path
 std::tuple<bool, std::string> TomlConfiguration::load_string(std::string_view toml_content) {
     try {
         impl_->replace_table(toml::parse(toml_content));
+        impl_->file_name.clear();
         return {true, ""};
     } catch (const toml::parse_error& ex) {
         const auto& src = ex.source();
@@ -432,6 +438,21 @@ std::vector<std::string> TomlConfiguration::unread_keys(std::string_view section
         impl_->add_unread(*node, std::string(section), unread);
     }
     return unread;
+}
+
+void TomlConfiguration::declare_each_present_on_purpose(const std::vector<std::string>& keys, std::string_view reason) const {
+    for (const std::string& key : keys) {
+        declare_present_on_purpose(key, reason);
+    }
+}
+
+std::vector<std::string> TomlConfiguration::refuse_unread_keys(std::string_view loader_name) const {
+    const std::vector<std::string> unread = unread_keys("");
+    if (!unread.empty()) {
+        const std::string file = impl_->file_name.empty() ? std::string() : impl_->file_name + ": ";
+        throw ConfigurationException(fmt::format("{}: {}settings that nothing reads, which may be misspelt: {}", loader_name, file, fmt::join(unread, ", ")));
+    }
+    return present_on_purpose();
 }
 
 // get_required() helpers

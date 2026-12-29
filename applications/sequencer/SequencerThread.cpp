@@ -8,6 +8,7 @@
 #include "MembersSentFromTheWal.hpp"
 #include "OrderRelease.hpp"
 #include "RecoveryLimitRule.hpp"
+#include "ReportAnsweringCommand.hpp"
 #include "SequencerCommandIdentity.hpp"
 #include "SequencerConfiguration.hpp"
 #include "StalledEngineRule.hpp"
@@ -3032,7 +3033,7 @@ int32_t SequencerThread::trading_date_to_write() const {
     return venue_state_.trading_day_started() ? venue_state_.trading_day() : config_.trading_day;
 }
 
-std::optional<SequencerThread::ReportInWal> SequencerThread::first_report_answering(const pubsub_itc_fw::CommandInWal& command) {
+std::optional<ReportInWal> SequencerThread::first_report_answering(const pubsub_itc_fw::CommandInWal& command) {
     const int64_t command_seq_no = command.record_id;
     // The WAL remembers where the first answer to each recent command is, and a command sent again is almost always
     // recent, so the WAL is searched only when it cannot say (docs/bug_list.md, BUG-0260).
@@ -3062,35 +3063,7 @@ std::optional<SequencerThread::ReportInWal> SequencerThread::first_report_answer
         } else {
             cursor.open(config_.wal_directory, replicated_wal_->wal().scan_start_for(command_seq_no + 1));
         }
-        int64_t record_id = 0;
-        const uint8_t* payload = nullptr;
-        size_t size = 0;
-        // An arena of its own: the command being answered was decoded into the thread's decode arena, and its fields may
-        // point into it. Each record's decoding starts it again from the beginning.
-        std::array<uint8_t, 64 * 1024> record_arena_buffer{};
-        while (cursor.read_next(record_id, payload, size)) {
-            if (record_id > read_through) {
-                return std::nullopt;
-            }
-            if (record_id <= command_seq_no) {
-                continue;
-            }
-            const std::optional<pubsub_itc_fw::WalEntryContents> contents = pubsub_itc_fw::read_wal_entry_contents(payload, size);
-            if (!contents.has_value() || contents->size == 0) {
-                continue;
-            }
-            pubsub_itc_fw::BumpAllocator arena(record_arena_buffer.data(), record_arena_buffer.size());
-            size_t consumed = 0;
-            size_t needed = 0;
-            pubsub_itc_fw_app::WalRecordView stored{};
-            if (!pubsub_itc_fw_app::decode(stored, contents->bytes, contents->size, consumed, arena, needed)) {
-                continue;
-            }
-            if (stored.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport) && stored.has_answers_seq_no &&
-                stored.answers_seq_no == command_seq_no) {
-                return ReportInWal{record_id, std::vector<uint8_t>(stored.payload.data, stored.payload.data + stored.payload.size)};
-            }
-        }
+        return find_report_answering(cursor, command_seq_no, read_through);
     } catch (const std::exception& error) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
                    "SequencerThread: reading the WAL forward from record {} for the report answering it failed: {} -- the command is answered by the "
@@ -3100,8 +3073,7 @@ std::optional<SequencerThread::ReportInWal> SequencerThread::first_report_answer
     return std::nullopt;
 }
 
-std::optional<SequencerThread::ReportInWal> SequencerThread::report_at(int64_t report_seq_no, const pubsub_itc_fw::WalPosition& position,
-                                                                       int64_t command_seq_no) {
+std::optional<ReportInWal> SequencerThread::report_at(int64_t report_seq_no, const pubsub_itc_fw::WalPosition& position, int64_t command_seq_no) {
     try {
         pubsub_itc_fw::WalCursor cursor;
         cursor.open(config_.wal_directory, position, pubsub_itc_fw::WalCursor::ReadAhead::pages_read_only);

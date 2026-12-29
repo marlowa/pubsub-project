@@ -52,7 +52,8 @@ One further virtual changes the order of delivery rather than receiving an event
 `prioritise_data_over_timers()` returns `false` by default. A thread that overrides it to return
 `true` has `Timer` events held back during each pass over its queue and processed after the
 other messages taken in the same pass, so that a heartbeat or snapshot timer does not delay a
-data message that arrived at the same moment.
+data message that arrived at the same moment. At most 64 are held back at once; when another arrives, those
+held are processed first, in order, so that holding them never uses the heap.
 
 ### Timers
 A thread creates every timer it will use while it initialises, in `on_initial_event` or `on_app_ready_event`, with

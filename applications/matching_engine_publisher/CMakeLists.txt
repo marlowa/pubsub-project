@@ -56,6 +56,7 @@ target_include_directories(matching_engine_publisher_tests PRIVATE
 
 target_link_libraries(matching_engine_publisher_tests PRIVATE
         pubsub_itc_fw
+        pubsub_itc_fw_test_helpers
         GTest::gtest_main
 )
 

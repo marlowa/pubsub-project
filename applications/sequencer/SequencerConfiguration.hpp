@@ -492,6 +492,9 @@ struct SequencerConfiguration {
      *  approximation of anything. That is why the value comes from a single shared placeholder
      *  expanded into every component's file. See OrderPathMetrics.hpp. */
     std::vector<double> order_path_elapsed_buckets;
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces

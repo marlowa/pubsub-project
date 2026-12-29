@@ -99,6 +99,8 @@ add_executable(binary_order_gateway_tests
         tests/BinaryRejectionsTest.cpp
         tests/LastReportNamedTest.cpp
         tests/PossibleRepeatTest.cpp
+        tests/BinaryOrderGatewayConfigurationLoaderTest.cpp
+        BinaryOrderGatewayConfigurationLoader.cpp
 )
 
 target_include_directories(binary_order_gateway_tests PRIVATE
@@ -109,6 +111,7 @@ target_include_directories(binary_order_gateway_tests PRIVATE
 
 target_link_libraries(binary_order_gateway_tests PRIVATE
         pubsub_itc_fw
+        pubsub_itc_fw_test_helpers
         fix_codec
         GTest::gtest_main
 )

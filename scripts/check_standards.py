@@ -43,6 +43,7 @@ Checks implemented:
   33. A configuration setting that may be left out of its file: a call to has_key, a get_required whose result is thrown
       away, or one whose result decides whether the setting is read or a missing setting is replaced, except where the
       table of permitted optional settings lists it with its reason (BUG-0370)
+  36. GoogleTest's TempDir(), which is /tmp, a directory the whole machine shares (BUG-0345)
 
 For Java:
   35. A property read with a default, getProperty(name, default), in a component's own code: a setting left out of the
@@ -1722,6 +1723,18 @@ def check_java_property_defaults(path: Path, lines: list[str]) -> list[Violation
             for i, line in enumerate(lines) if _PROPERTY_WITH_DEFAULT_RE.search(line)]
 
 
+_TEMPORARY_DIRECTORY_RE = re.compile(r'\bTempDir\s*\(\s*\)')
+
+
+def check_tests_use_a_scratch_directory(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Flag GoogleTest's temporary directory, which is /tmp: every user of the machine shares it, so two runs of the tests
+    at once could write over each other's files."""
+    return [Violation(path, i + 1,
+                      "TempDir() is /tmp, which the whole machine shares. Use make_scratch_directory() from "
+                      "pubsub_itc_fw/tests_common/ScratchDirectory.hpp (BUG-0345)")
+            for i, line in enumerate(stripped) if _TEMPORARY_DIRECTORY_RE.search(line)]
+
+
 def report_unused_permitted_optional_settings() -> list[str]:
     """Entries of _PERMITTED_OPTIONAL_SETTINGS that matched nothing. Run only on the whole tree: an entry whose setting is
     now required must be deleted."""
@@ -1768,6 +1781,7 @@ _CHECKS = [
     check_digit_separators,
     check_logging_in_destructor,
     check_optional_settings,
+    check_tests_use_a_scratch_directory,
 ]
 
 

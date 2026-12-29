@@ -236,10 +236,13 @@ slab-backed message payloads, and fixed-capacity structures such as `FixedCapaci
 **What checks it.** `scripts/heap_allocation_count.py`, run on demand ([BUG-0087](bug_list.md#bug_0087)). It loads a
 library that counts every call to the heap allocator into each venue program, drives orders and cancels through the
 venue, counts for a window opened once the load has settled, and names the call stack of each call. It compares each
-order-path thread with `scripts/heap_allocation_expectations.toml`, which allows each of them none.
+order-path thread with `scripts/heap_allocation_expectations.toml`, which allows each of them none, and fails if one of
+them is in no report.
 
-**Today: holds, as measured.** On 22 December 2026, at its default load, `heap_allocation_count.py` found no heap call
-in 60 seconds on any order-path thread: the sequencers', the matching engines' and both gateways'. `Wal::append` gives
+**Today: holds, as measured.** On 29 December 2026, at its default load, `heap_allocation_count.py` found no heap call
+in 60 seconds on any order-path thread: the application thread and the reactor thread of each sequencer, matching engine
+and gateway. `TimerHeapUseIntegrationTest.cpp` requires the same of a reactor thread while it carries 20,000 messages
+([BUG-0363](bug_list.md#bug_0363), closed). `Wal::append` gives
 the writer its own small header and the caller's bytes as two pieces, which are copied straight into the mapped segment,
 so it allocates nothing whatever the size of the record ([BUG-0323](bug_list.md#bug_0323), closed), and
 `WalAppendHeapUseTest.cpp` requires that for records of 72 to 4,000 bytes. Starting and stopping timers allocates nothing,

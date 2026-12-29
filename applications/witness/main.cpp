@@ -23,6 +23,7 @@
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
+#include <pubsub_itc_fw/SettingsNotUsed.hpp>
 #include <pubsub_itc_fw/TechnicalEventsSubscription.hpp>
 
 int main(int argc, char* argv[]) {
@@ -52,6 +53,7 @@ int main(int argc, char* argv[]) {
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Error, "Witness: configuration error: {}", ex.what());
         return 1;
     }
+    pubsub_itc_fw::log_settings_not_used(*logger, config.settings_not_used);
 
     // Refuse to run in a venue that has disowned high availability. Not launching this component
     // is what devenv.py already does; refusing is what protects the case it does not cover -- a

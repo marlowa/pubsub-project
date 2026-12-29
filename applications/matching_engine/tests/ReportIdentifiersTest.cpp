@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -12,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
+#include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 
 #include "ReportIdentifiers.hpp"
 #include "TradingDate.hpp"
@@ -163,17 +163,16 @@ TEST(ReportIdentifiersTest, TheFingerprintTellsSecretsApart) {
 class SecretFileTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        directory_ = std::filesystem::path(::testing::TempDir()) / "report_identifiers_test";
-        std::filesystem::create_directories(directory_);
-        path_ = (directory_ / "secret.key").string();
+        directory_ = pubsub_itc_fw::tests_common::make_scratch_directory("report_identifiers");
+        path_ = directory_ + "/secret.key";
     }
     void TearDown() override {
-        std::filesystem::remove_all(directory_);
+        pubsub_itc_fw::tests_common::remove_scratch_directory(directory_);
     }
     void write(const std::string& text) {
         std::ofstream(path_) << text;
     }
-    std::filesystem::path directory_;
+    std::string directory_;
     std::string path_;
 };
 

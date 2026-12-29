@@ -1636,7 +1636,7 @@ def main() -> None:
         for name, bin_name, config, workdir in steps:
             if not config.is_file():
                 die(f"config not found: {config}")
-            proc = launch_app(name, bin_name, venue_events.with_test_events(config, listener, name), bin_dir, log_dir, workdir=workdir)
+            proc = launch_app(name, bin_name, venue_events.with_test_events(config, listener, name, bin_name), bin_dir, log_dir, workdir=workdir)
             app_procs.append((name, proc))
             venue_events.keep_reading(listener, STARTUP_DELAY)
 

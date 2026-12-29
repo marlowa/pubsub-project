@@ -33,6 +33,7 @@
 #include <pubsub_itc_fw/NetworkEndpointConfiguration.hpp>
 #include <pubsub_itc_fw/ProtocolType.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/SettingsNotUsed.hpp>
 #include <pubsub_itc_fw/TestEventChannel.hpp>
 #include <pubsub_itc_fw/ThreadID.hpp>
 
@@ -145,6 +146,7 @@ int main(int argc, char* argv[]) {
         PUBSUB_LOG(*logger, pubsub_itc_fw::FwLogLevel::Error, "OrderActivityRecorder: configuration error: {}", ex.what());
         return 1;
     }
+    pubsub_itc_fw::log_settings_not_used(*logger, config.settings_not_used);
     logger->set_log_level(config.applog_level);
     logger->set_syslog_level(config.syslog_level);
 

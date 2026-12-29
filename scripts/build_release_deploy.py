@@ -32,6 +32,14 @@ def run(cmd: list[str], description: str) -> None:
         sys.exit(result.returncode)
 
 
+def staging_directory_name(args: argparse.Namespace) -> str:
+    """The directory build.py stages this build into, named by its platform and its flavour, such as installed-debug. The
+    same directory is cleaned, packed and deployed to, so a Debug or instrumented build never replaces the release programs
+    in installed/, and a build in the Rocky container, which shares the project's directory, never replaces the host's."""
+    return build.install_directory_name(argparse.Namespace(coverage=False, asan=args.asan, tsan=args.tsan, valgrind=args.valgrind,
+                                                           debug=args.debug, clang_tidy=False, compiler=None))
+
+
 def main() -> int:
     """Builds without tests, makes a release and deploys it, each as a step that stops everything if it fails; returns 0
     when all three succeeded."""
@@ -63,11 +71,7 @@ def main() -> int:
     # The tree above scripts/. Sibling scripts are reached through script_dir;
     # everything the project owns -- release/, installed/ -- hangs off project_root.
     project_root = script_dir.parent
-    # Platform-qualified, matching build.py and release.py. Unqualified is wrong here
-    # twice over: this script deletes the directory before building, so run in the Rocky
-    # container -- which bind-mounts the repository -- it would remove the host's tree,
-    # then deploy gcc-8.5 binaries in its place.
-    install_dir = project_root / ("installed" + build.platform_suffix())
+    install_dir = project_root / staging_directory_name(args)
     release_dir = project_root / "release"
 
     # ── Clean ──────────────────────────────────────────────────────────────────
@@ -98,7 +102,7 @@ def main() -> int:
     # ── Release ────────────────────────────────────────────────────────────────
     mode = "debug" if args.debug else "release"
     sanitizer = "asan" if args.asan else ("tsan" if args.tsan else ("valgrind" if args.valgrind else "none"))
-    release_args = [sys.executable, str(script_dir / "release.py"), "--mode", mode]
+    release_args = [sys.executable, str(script_dir / "release.py"), "--mode", mode, "--install-dir", str(install_dir)]
     if sanitizer != "none":
         release_args += ["--sanitizer", sanitizer]
     run(release_args, "RELEASE")

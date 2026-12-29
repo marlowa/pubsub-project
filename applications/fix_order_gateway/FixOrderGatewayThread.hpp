@@ -320,7 +320,8 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
      */
     void log_throttling_ended_by_disconnection(const FixSession& session);
 
-    void send_business_reject(FixSession& session, const ParsedFixMessage& inbound, const std::string& reason);
+    // Refuses an application message with a BusinessMessageReject; business_reject_reason is one of BusinessRejectReason.
+    void send_business_reject(FixSession& session, const ParsedFixMessage& inbound, int business_reject_reason, const std::string& reason);
 
     // Sends a FIX Reject (35=3) for a well-framed inbound message that failed
     // dictionary validation, carrying the session-reject reason and the specific

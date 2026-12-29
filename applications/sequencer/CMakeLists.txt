@@ -134,6 +134,7 @@ install(TARGETS slow_syncs
 # parse with duplicate detection and an enabled filter, and a mistake in it produces a
 # sequencer that starts and then delivers reports nowhere.
 add_executable(sequencer_tests
+        tests/ReportAnsweringCommandTest.cpp
         tests/SequencerConfigurationLoaderTest.cpp
         tests/EngineOrderRoutingTest.cpp
         tests/EngineAbsenceRuleTest.cpp

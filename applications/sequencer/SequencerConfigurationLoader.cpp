@@ -118,6 +118,7 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             bool enabled = false;
             toml.get_required_except(prefix + "enabled", enabled);
             if (!enabled) {
+                toml.declare_present_on_purpose("gateway[" + std::to_string(index) + "]", "its enabled is false");
                 continue;
             }
 
@@ -200,6 +201,10 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
                 throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: commands.orders_held_at_most must be positive");
             }
             config.orders_held_at_most = static_cast<size_t>(orders_held_at_most);
+        } else {
+            toml.declare_each_present_on_purpose({"matching_engine_secondary", "peer", "lease", "commands.orders_held_at_most", "ha.arbiter_primary_host",
+                                                  "ha.arbiter_primary_port", "ha.arbiter_secondary_host", "ha.arbiter_secondary_port"},
+                                                 "ha.enabled is false");
         }
 
         // With high availability on or off: the leader checks every command against its record of the commands its WAL
@@ -341,6 +346,10 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+                "reactor.cpu_pinning_enabled is false");
         }
 
         // Outside the pinning block, which is where it used to be. Metrics and CPU pinning are
@@ -359,6 +368,8 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         // metrics off mean filling in a value that is never read.
         if (config.metrics_configuration.enabled) {
             toml.get_required_except("metrics.wal_append_buckets", config.wal_append_buckets);
+        } else {
+            toml.declare_each_present_on_purpose({"metrics.wal_append_buckets", "metrics.order_path_elapsed_buckets"}, "metrics.enabled is false");
         }
         if (config.metrics_configuration.enabled && config.wal_append_buckets.empty()) {
             throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: metrics.wal_append_buckets must not be empty");
@@ -424,6 +435,8 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         throw;
     }
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("SequencerConfigurationLoader");
     return config;
 }
 

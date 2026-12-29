@@ -390,6 +390,12 @@ template <typename T> class ExpandablePoolAllocator {
 
     AllocatorBehaviourStatistics get_behaviour_statistics() const;
 
+    /// How many pools have been added since the allocator was made. Reads one counter and does not use the heap, unlike
+    /// get_behaviour_statistics(), so a thread on the order path may call it.
+    [[nodiscard]] uint64_t pools_added() const {
+        return expansion_events_.value.load(std::memory_order_relaxed);
+    }
+
   private:
     /// Makes a pool, every node free, linked to nothing and known to no other thread.
     [[nodiscard]] FixedSizeMemoryPool<T>* make_pool();

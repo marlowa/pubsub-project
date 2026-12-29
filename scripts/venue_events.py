@@ -30,17 +30,25 @@ ARBITERS = ("arbiter_primary", "arbiter_secondary")
 MATCHING_ENGINES = ("matching_engine_primary", "matching_engine_secondary")
 
 
+# The programs that send test events. Any other refuses a [test_events] section, as it does every setting that it does not read.
+TEST_EVENT_PROGRAMS = ("sequencer", "matching_engine", "arbiter", "fix_order_gateway", "binary_order_gateway", "order_activity_recorder",
+                       "matching_engine_publisher")
+
+
 def start_listener(prefix: Path) -> TestEventListener:
     """Opens the listener the components connect to, decoding with the generated modules the release installs."""
     return TestEventListener(prefix / "lib" / "python")
 
 
-def with_test_events(config: Path, listener: TestEventListener, name: str) -> Path:
+def with_test_events(config: Path, listener: TestEventListener, name: str, program: str) -> Path:
     """A copy of a component's configuration with a [test_events] section naming the listener, and the name the script
     knows the component by, which its threads give when they introduce themselves.
 
     Written beside the original, so that the paths in it still resolve, and named after the component, because two
-    components can be started from one file. Raises ValueError if the configuration already has such a section."""
+    components can be started from one file. Raises ValueError if the configuration already has such a section. For a
+    program that sends no test events, the original is returned."""
+    if program not in TEST_EVENT_PROGRAMS:
+        return config
     text = config.read_text()
     if "[test_events]" in text:
         raise ValueError(f"{config} already has a [test_events] section")

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,7 @@
 #include "ArbiterConfigurationLoader.hpp"
 #include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
+#include <pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp>
 
 namespace {
 
@@ -220,4 +222,28 @@ TEST(ArbiterConfigurationLoaderTest, ReadsTheMetricsSettingsWithPinningOff) {
     EXPECT_FALSE(config.cpu_pinning_enabled);
     EXPECT_TRUE(config.metrics_configuration.enabled);
     EXPECT_EQ(config.metrics_configuration.application, "venue");
+}
+
+// Every setting is either read or declared as having no effect while its switch is off, whichever way each switch is.
+TEST(ArbiterConfigurationLoaderTest, ASettingWithNoEffectIsReportedAsNotUsed) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [](const std::string& written) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return arbiter::ArbiterConfigurationLoader::load(toml).settings_not_used;
+    };
+    const std::string text = pubsub_itc_fw::tests_common::with_pinning(std::string(required_sections) + venue_pairs);
+    pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"reactor", "cpu_pinning_enabled", "false"},
+                                                     pubsub_itc_fw::tests_common::settings_only_for_pinning);
+}
+
+TEST(ArbiterConfigurationLoaderTest, AMisspeltSettingIsRefused) {
+    const pubsub_itc_fw::tests_common::SettingsNotUsedLoader load_text = [](const std::string& written) {
+        pubsub_itc_fw::TomlConfiguration toml;
+        const auto [ok, error] = toml.load_string(written);
+        EXPECT_TRUE(ok) << error;
+        return arbiter::ArbiterConfigurationLoader::load(toml).settings_not_used;
+    };
+    pubsub_itc_fw::tests_common::check_misspelt_setting_is_refused(load_text,
+                                                                   pubsub_itc_fw::tests_common::with_pinning(std::string(required_sections) + venue_pairs));
 }

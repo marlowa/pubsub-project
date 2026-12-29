@@ -68,6 +68,10 @@ WitnessConfiguration WitnessConfigurationLoader::load(const pubsub_itc_fw::TomlC
             toml.get_required_except("reactor.cpu_registry_lock_file", config.cpu_registry_lock_file);
             toml.get_required_except("reactor.cpu_layout_file", config.cpu_layout_file);
             toml.get_required_except("reactor.cpu_layout_component", config.cpu_layout_component);
+        } else {
+            toml.declare_each_present_on_purpose(
+                {"reactor.cpu_registry_shm_path", "reactor.cpu_registry_lock_file", "reactor.cpu_layout_file", "reactor.cpu_layout_component"},
+                "reactor.cpu_pinning_enabled is false");
         }
         // Read whether or not the component is pinned: serving measurements has nothing to do with pinning.
         config.metrics_configuration = pubsub_itc_fw::MetricsConfigurationLoader::load(toml);
@@ -102,6 +106,8 @@ WitnessConfiguration WitnessConfigurationLoader::load(const pubsub_itc_fw::TomlC
         throw;
     }
 
+    // Last, once everything that reads the configuration has done so.
+    config.settings_not_used = toml.refuse_unread_keys("WitnessConfigurationLoader");
     return config;
 }
 

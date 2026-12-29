@@ -1063,7 +1063,7 @@ def test_environment(build_dir):
 
 def flavour_suffix(args):
     """
-    Directory suffix naming this build's instrumentation flavour, or "" for a plain build.
+    Directory suffix naming this build's flavour (its instrumentation, Debug or its compiler), or "" for a plain build.
 
     The single place the flavour is decided, because the build directory and the staging
     directory must agree about it. They were derived separately once, and only the staging
@@ -1083,6 +1083,9 @@ def flavour_suffix(args):
         flavours.append("tsan")
     if args.valgrind:
         flavours.append("valgrind")
+    if args.debug:
+        # Not instrumented, but as unlike the release build in speed, so it must not replace the programs the venue is run from.
+        flavours.append("debug")
     if clang_tidy_enabled(args):
         flavours.append("clang-tidy")
         if not args.compiler:
@@ -1101,8 +1104,8 @@ def install_directory_name(args):
     """
     Name of the staging directory, or None when this build does not install.
 
-    The plain build stages into "installed". Builds with a different compiler or
-    instrumentation stage into "installed-<flavour>".
+    The plain build stages into "installed". Debug builds, and builds with a different compiler or
+    instrumentation, stage into "installed-<flavour>".
 
     @param[in] args Parsed command-line arguments.
     @return Directory name, relative to the project root, or None.
@@ -1158,12 +1161,12 @@ def install_directory_notice(staging_dir):
         print("  and devenv.py and deploy.py use it on this platform without being told to.")
         return
     print("  installed/ is left untouched so devenv.py, perf_run.py, ha_test.py and the")
-    print("  standalone test scripts keep loading uninstrumented libraries.  This matters")
+    print("  standalone test scripts keep loading the release libraries.     This matters")
     print("  because LD_LIBRARY_PATH points at installed/lib and takes precedence over the")
-    print("  binaries' RUNPATH, so an instrumented library installed there would silently")
+    print("  binaries' RUNPATH, so another build's library installed there would silently ")
     print("  become what every other tool loads -- a perf_run.py after a coverage build")
     print("  would report figures with no indication that they are meaningless.")
-    print(f"  To run the system instrumented, name this prefix: ./scripts/perf_run.py {staging_dir.name}")
+    print(f"  To run the system from this build, name this prefix: ./scripts/perf_run.py {staging_dir.name}")
     # devenv.py adds this platform's suffix to a relative install directory itself, so the name to write in the
     # environment file is the staging directory's name without it.
     name_in_environment_file = staging_dir.name

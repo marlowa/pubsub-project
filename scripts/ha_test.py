@@ -239,6 +239,7 @@ from scenario_scripts import add_install_prefix_argument, log, log_scenario_resu
 from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
                                  leads, message_of, order_outcome, role_changed)
+from venue_events import TEST_EVENT_PROGRAMS
 
 # ── tunables ──────────────────────────────────────────────────────────────────
 STARTUP_DELAY          = 1.0   # seconds between app launches
@@ -460,7 +461,9 @@ _ORDERS_WHOSE_REPORTS_ARE_LOST = 3_000
 # How long the member stays logged on to be sent its reports.
 _BINARY_MEMBER_LISTENS_SECONDS = 5
 # Scenario 181: how long the two binary members wait between logging on and sending their requests, while the leader's sends are blocked.
-_SECONDS_BEFORE_REQUESTS = 5
+_SECONDS_BEFORE_REQUESTS = 8
+# How much of that may pass before the leading sequencer has finished sending both members the reports of before their logon.
+_SECONDS_TO_CATCH_UP = 2.0
 # The PDU ids of ExecutionReport and OrderCancelReject (fix_orders.dsl).
 _BINARY_REPORT_PDU_IDS = (1002, 1003)
 # The message a binary gateway sends a report in when the member may have been sent it before (PossibleRepeat in binary_session.dsl).
@@ -2760,39 +2763,27 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
-    # 21 — a reconnected session inherits reports for orders it placed earlier (step 5).
+    # 21 — a member that reconnected keeps its orders when the leading matching engine dies.
     #
     # This is scenario 16 with one thing changed: the client drops and comes back on a new
-    # connection BEFORE the matching engine is killed. That one change is the whole test.
+    # connection BEFORE the matching engine is killed. The orders rest on the book, placed by a
+    # connection that is then closed.
     #
-    # The baseline orders rest on the book, placed by a connection that is then closed. The
-    # promoted matching engine cancels the whole book on promotion and emits a cancel report
-    # for every order -- reports for orders whose originating connection no longer exists.
-    # They must be delivered to the member's CURRENT connection.
-    #
-    # Before step 5 they could not be: the sequencer's routing entry held the connection the
-    # order arrived on, and addressed the reports at it. The connection was gone, so every
-    # one was dropped and the member was never told its book had been cancelled. Now the
-    # entry holds the session's identity and the address is resolved when the report is
-    # sent, so the reconnect re-binds it.
-    #
-    # The assertion is the same one scenario 16 makes, and it discriminates for exactly this
-    # reason: the gateway must have sent one report per order PLUS one per cancel. If the
-    # cancel reports went to the dead connection the count falls short by the size of the
-    # book.
+    # The gateway must announce the new session to the sequencer, because the sequencer sends the
+    # member's reports to wherever its session was last announced. The promoted engine must resume
+    # holding every order and cancel none (R-0073), as in scenario 16. The engine sends no report
+    # after the member reconnects, so this scenario does not show one reaching the new connection.
     Scenario(
         number=21,
-        short_name="reconnect_inherits_reports",
-        description="A reconnected session inherits reports for orders placed on its old connection",
+        short_name="reconnect_then_engine_death",
+        description="A member that reconnected keeps its orders when the leading matching engine dies",
         expected_outcome=(
-            "the promoted matching engine cancels the resting book, and every cancel report "
-            "is delivered to the member's new connection rather than dropped at the address "
-            "of the connection that placed the orders"
+            "the gateway announces the member's new session to the sequencer, and the promoted "
+            "matching engine resumes holding every resting order and cancels none"
         ),
         me_ha=True,
         reconnect_before_kill=True,
-        # In-flight orders would advance the promoted secondary's order_id_counter_ during
-        # reconciliation, and there is no Phase 5 here: the cancel burst is the subject.
+        # The orders placed before the reconnect are the subject, so no others are placed.
         orders_during_override=0,
         orders_after_override=0,
         steps=[
@@ -3793,8 +3784,9 @@ _SCENARIOS: list[Scenario] = [
         description="What the venue does about a member whose sequence numbers are wrong",
         expected_outcome=(
             "a gap is asked about once and nothing past it is processed; a marked retransmission "
-            "is discarded; an unmarked low number ends the session; and a message with no "
-            "sequence number is rejected without moving the counter"
+            "is discarded; an unmarked low number ends the session; a message with no "
+            "sequence number is rejected without moving the counter; and a message type the "
+            "gateway does not support is refused by name"
         ),
         orders_during_override=0,
         orders_after_override=0,
@@ -9662,10 +9654,6 @@ _RECORDER_BACKLOG_ALARM_AFTER_NOW = 0
 # applying a catch-up sends them, so that every run of the check depends on the engine's pacing.
 _ENGINES_ON_THE_WAL_READ_REPORTS_SLOWLY_US = 20
 
-# The components that send test events so far. Others are added as their checks move onto test events.
-_TEST_EVENT_COMPONENTS = ("sequencer", "matching_engine", "arbiter", "fix_order_gateway", "binary_order_gateway", "order_activity_recorder",
-                          "matching_engine_publisher")
-
 
 def config_with_test_events(config: Path, listener: TestEventListener, name: str, report_orders_of: tuple = (),
                             comp_ids_without_session: tuple = (), *, delay_session_announcements_ms: int = 0,
@@ -9785,7 +9773,7 @@ def launch_app(name: str, bin_name: str, config: Path,
     """
     if not config.is_file():
         die(f"config not found: {config}")
-    if _TEST_EVENTS is not None and bin_name in _TEST_EVENT_COMPONENTS:
+    if _TEST_EVENTS is not None and bin_name in TEST_EVENT_PROGRAMS:
         # inject_order's comp id reaches the sequencer with no gateway holding a session for it, so its reports are
         # expected to reach no session.
         config = config_with_test_events(config, _TEST_EVENTS, name, _REPORT_ORDERS_NOW if bin_name == "matching_engine" else (),
@@ -12362,8 +12350,17 @@ def check_binary_members_sent_repeats(prefix: Path, bin_dir: Path, engine: str, 
                     if not line:
                         die(f"{what}: a member could not log on:\n{''.join(printed)}")
                     printed.append(line)
+            # Nor is anything blocked until the leader has finished sending each member its earlier reports. Were that message
+            # lost, the gateway would rightly ask the new leader to carry on from the last report it had passed on, and the new
+            # report, never sent before, would rightly come without the mark this scenario is about.
+            for comp_id in (_BINARY_COMP_ID, _LOAD_COMP_ID_PREFIX):
+                caught_up = message_of(_TEST_EVENTS.modules["sequencer_test_events"].MemberCaughtUp, "sequencer_primary", comp_id=comp_id)
+                if _TEST_EVENTS.wait_for(caught_up, timeout=_SECONDS_TO_CATCH_UP, since=requested_from) is None:
+                    die(f"{what}: sequencer_primary never said that {comp_id} had been sent its earlier reports")
+            # The event says the leader has sent the message; this lets it reach the gateway.
+            time.sleep(0.5)
             block_flag.touch()
-            if not await_blocking(block_flag, _SECONDS_BEFORE_REQUESTS - 1.0):
+            if not await_blocking(block_flag, _SECONDS_BEFORE_REQUESTS - _SECONDS_TO_CATCH_UP - 1.0):
                 die(f"{what}: libblock_sends_to_ports.so did not begin blocking before the members' requests were sent")
             log("  two members are logged on, and what the leader sends to the gateways is now discarded -- OK")
             # 3. The engine answers both requests, and the leader dies without either answer having reached a member.
@@ -12632,6 +12629,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
         for instance in ("a", "b"):
             launch_table.append((f"drop_copy_gateway_{instance}", "drop_copy_gateway", drop_copy_config(prefix, instance)))
 
+    # Before the recorders' configurations are copied from the deployed ones, so that the copies hold this scenario's
+    # setting and not the one a scenario before it left.
+    changed_ha_configs = set_installed_ha(prefix, not scenario.ha_disabled)
+
     recorder_kafka: RecorderKafka | None = None
     if runs_the_recorder(scenario):
         try:
@@ -12664,16 +12665,15 @@ def run_scenario(scenario: Scenario, args) -> bool:
     # The promotion policy, on every launch and for the same reason: a scenario that set it
     # one way must not leave a later one asserting against a policy it did not choose.
 
-    changed = set_installed_ha(prefix, not scenario.ha_disabled)
     if scenario.ha_disabled:
-        log(f"  HA OFF: [ha] switched off in {changed} deployed config(s)")
+        log(f"  HA OFF: [ha] switched off in {changed_ha_configs} deployed config(s)")
         keep = {"witness": False, "arbiter_primary": False, "arbiter_secondary": False}
         launch_table = [entry for entry in launch_table
                         if keep.get(entry[0], True)
                         and (not entry[0].startswith("sequencer_") or entry[0] in scenario.ha_off_sequencers)]
         log("  HA OFF: launching " + ", ".join(entry[0] for entry in launch_table))
-    elif changed:
-        log(f"  [ha] restored to on in {changed} deployed config(s)")
+    elif changed_ha_configs:
+        log(f"  [ha] restored to on in {changed_ha_configs} deployed config(s)")
 
     app_procs:       list[tuple[str, subprocess.Popen]] = []
     proc_by_name:    dict[str, subprocess.Popen]        = {}
@@ -14237,6 +14237,21 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("inbound sequence: the venue asked for a resend or ended the session after a reset, so it took the reset's own "
                     "number as the member's numbering instead of ignoring it.")
             log(f"  inbound sequence: a SequenceReset moves the expected number to {reset_to} -- OK")
+
+            # 9. A message type the gateway does not support is refused by name, and the session goes on. An amend
+            #    (OrderCancelReplaceRequest) is one, since the venue cannot amend an order.
+            amend_number = member.next_send_seq_num
+            member.send("G", [(41, "reset-after"), (11, "amend-1"), (55, "VOD.L"), (54, "1"), (60, utc_timestamp()), (38, "50"), (40, "2"), (44, "10")])
+            refusal = member.receive_until("j", timeout=_RAW_REPLY_TIMEOUT)
+            if refusal is None:
+                die("inbound sequence: an OrderCancelReplaceRequest, which the venue does not support, drew no BusinessMessageReject.")
+            if (refusal.get(380), refusal.get(372), refusal.get(45)) != ("3", "G", str(amend_number)):
+                die(f"inbound sequence: the BusinessMessageReject of an amend has 380={refusal.get(380)}, 372={refusal.get(372)} and "
+                    f"45={refusal.get(45)}, not 3, G and {amend_number}.")
+            member.new_order_single("after-amend")
+            if member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT) is None:
+                die("inbound sequence: an order sent after the refused amend was not processed, so the refusal ended the session.")
+            log("  inbound sequence: an unsupported message type is refused by name, and the session goes on -- OK")
             member.close()
 
         # ── High availability off: what has no part in it must refuse ──────────

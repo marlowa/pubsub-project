@@ -80,11 +80,16 @@ whether a setting is present, or carries on without one, other than for these ex
 \subsection{Settings that nothing reads}
 \label{subsec:configuration:unread}
 
-A component does not refuse a setting in its file that it does not read. A setting with a mistyped
-name is therefore ignored. Because every setting is required, a mistyped name usually also leaves
-the real setting missing, which does stop the component; but a setting kept in a file after the
-component stopped reading it goes unnoticed. The one section that refuses keys nothing reads is
-\texttt{[external\_messaging]}. Refusing them in every component is designed and not built.
+A component refuses to start when its file holds a setting that nothing reads, and the message it
+logs names the file and every such setting. A setting with a mistyped name is therefore caught even
+when the file also has the right one, and so is a setting copied from another component's file. The
+same holds for the authentication service's file of credentials and the drop copy gateway's file of
+sessions.
+
+A setting that is needed only when a feature is on may stay in the file while the feature is off, so
+that switching it on again needs one change. The component starts, and logs one line at Info for each
+such setting, beginning \texttt{Configuration: not used:} and giving the reason, for example
+\texttt{lease: ha.enabled is false}.
 
 \section{Settings that many components share}
 \label{sec:configuration:shared}
@@ -1041,9 +1046,7 @@ also offered as a measurement. Must be positive. \\
 \end{longtable}
 
 Every port must be from 1 to 65535. Of \texttt{[logging]}, the gateway reads only
-\texttt{applog\_level} and \texttt{syslog\_level}; the shipped files also have \texttt{mode},
-\texttt{max\_file\_size} and \texttt{max\_backup\_files}, which it does not read
-(\cref{subsec:configuration:unread}).
+\texttt{applog\_level} and \texttt{syslog\_level}, and refuses the others (\cref{subsec:configuration:unread}).
 
 \paragraph{The file of drop copy sessions.} This file is written at deployment by
 \texttt{scripts/deploy.py}, from the environment file's \texttt{[[drop\_copy\_session]]} entries, and
@@ -1119,7 +1122,7 @@ since otherwise the recorder could never learn the trading day and would publish
 \subsection{The external messaging system: \texttt{[external\_messaging]}}
 \label{subsec:configuration:order_activity_recorder:external_messaging}
 
-This section, unlike every other, refuses any setting it does not read, naming each one. Which
+This section, unlike the others, reports every problem it finds together, not only the first. Which
 settings belong in it depends on the system chosen, and a subsection for a system not chosen is
 allowed and ignored. Where a setting names a file, the file must exist and be readable by the
 recorder. The section also has settings for a program that reads events from the external system:

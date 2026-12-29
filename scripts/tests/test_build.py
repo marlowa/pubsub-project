@@ -399,7 +399,7 @@ def test_a_named_compiler_has_its_own_build_and_staging_directories():
     """A build with a named compiler gets build and staging directories named after it, so it never shares the default
     build's."""
     options = build.argparse.Namespace(
-        coverage=False, asan=False, tsan=False, valgrind=False, clang_tidy=False, compiler="clang-14"
+        coverage=False, asan=False, tsan=False, valgrind=False, debug=False, clang_tidy=False, compiler="clang-14"
     )
 
     assert build.build_directory_name(options).startswith("build-clang-14")
@@ -409,7 +409,7 @@ def test_a_named_compiler_has_its_own_build_and_staging_directories():
 def test_clang_tidy_has_its_own_build_directory_and_no_staging_directory():
     """A clang-tidy build has its own build directory and does not have a staging directory."""
     options = build.argparse.Namespace(
-        coverage=False, asan=False, tsan=False, valgrind=False, clang_tidy=True, compiler=None
+        coverage=False, asan=False, tsan=False, valgrind=False, debug=False, clang_tidy=True, compiler=None
     )
 
     assert build.build_directory_name(options).startswith("build-clang-tidy-clang")
@@ -424,6 +424,7 @@ def test_clang_tidy_fix_has_its_own_build_directory_and_no_staging_directory():
         asan=False,
         tsan=False,
         valgrind=False,
+        debug=False,
         clang_tidy=False,
         clang_tidy_fix="misc-include-cleaner",
         compiler=None,
@@ -681,3 +682,15 @@ def test_coverage_notes_of_a_source_file_that_has_gone_are_removed_and_the_rest_
         assert kept.exists()
         assert generated.exists()
         assert reached.exists()
+
+
+def test_a_debug_build_has_its_own_build_and_staging_directories():
+    """A Debug build never stages into installed/, which holds the release programs the venue is run from; a plain build does."""
+    options = build.argparse.Namespace(
+        coverage=False, asan=False, tsan=False, valgrind=False, debug=True, clang_tidy=False, compiler=None
+    )
+
+    assert build.build_directory_name(options).startswith("build-debug")
+    assert build.install_directory_name(options).startswith("installed-debug")
+    options.debug = False
+    assert build.install_directory_name(options) == "installed" + build.platform_suffix()

@@ -195,6 +195,9 @@ struct ArbiterConfiguration {
     /// is read first at start-up, so that a component started again after the end exits at once. From `[end_of_day]
     /// last_state_file`.
     std::string last_state_file;
+
+    /// Settings in the file that have no effect as the rest of it stands, each with the reason, for the component to log.
+    std::vector<std::string> settings_not_used;
 };
 
 } // namespaces
