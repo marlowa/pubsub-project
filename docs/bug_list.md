@@ -2176,7 +2176,7 @@ a development password not replaced is refused. For each rule of the layout, one
 configuration chapter is to describe the arrangement, and the layout and its check are to be a requirement in the book.
 
 **What this makes possible.** Once the check guarantees that the two share a machine, shared memory between the sequencer and the matching
-engine can be considered. Sockets are still needed for when the leaders are on different machines.
+engine can be considered; [the idea and its open questions](framework/shared_memory_between_programs.md) are written down.
 
 **Order.** After the heartbeats ([BUG-0045](#bug_0045), [BUG-0406](#bug_0406) and [BUG-0405](#bug_0405)).
 

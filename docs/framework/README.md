@@ -18,6 +18,7 @@ the primitive rather than the venue: a component here is a building block, not a
 - [cpu_pinning.md](cpu_pinning.md) — Pinning threads to cores, and the registry that records what is pinned
 - [cpu_pinning_anti_affinity.md](cpu_pinning_anti_affinity.md) — Declared core allocation, and background-by-default for everything undeclared
 - [socket_comms.md](socket_comms.md) — Inbound and outbound connection management, retries, and idle reaping
+- [shared_memory_between_programs.md](shared_memory_between_programs.md) — An idea, not built: messages through shared memory between two programs on one machine, and the questions to answer first
 - [serialisation_dsl.md](serialisation_dsl.md) — The DSL that generates PDU encoders and decoders
 - [configuration_files.md](configuration_files.md) — How configuration files are read, and refusing settings that nothing reads. **The refusal is implemented for the C++ components, and is design for the files the Python scripts read**
 - <a href="summary.md">summary.md</a> — Project summary: quick facts, component inventory, and where each piece lives
