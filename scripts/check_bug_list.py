@@ -34,6 +34,7 @@ Checks implemented:
       list, project_status.md the same number of high severity, and the judgement table in the
       review's summary adds up to the number open. Those documents are kept current by hand, and
       nothing else notices when one of them is left behind
+  16. The severity and kind of every row of the index are padded with spaces, so that the titles line up
 
 The notes of a release state the open entries as they were on the day of the release, so they
 cannot be checked here once the list moves on. release_check.py checks them when the release is
@@ -54,7 +55,10 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _BUG_LIST = _PROJECT_ROOT / 'docs' / 'bug_list.md'
 
 _ENTRY_RE = re.compile(r'^### (BUG-\d{4}): (.+?) \{#(bug_\d{4})\}$')
-_INDEX_RE = re.compile(r'^\| \[(BUG-\d{4})\]\(#(bug_\d{4})\) \| (high|medium|low) \| (defect|task) \| (.+) \|$')
+_INDEX_RE = re.compile(r'^\| \[(BUG-\d{4})\]\(#(bug_\d{4})\) \| (high|medium|low) *\| (defect|task) *\| (.+) \|$')
+# The columns before the title are padded to these widths, so that the titles line up in the file as it is read in an editor.
+_SEVERITY_WIDTH = len('Severity')
+_KIND_WIDTH = len('defect')
 _CITATION_RE = re.compile(r'BUG-\d{4}')
 _SEPARATOR_RE = re.compile(r'\|[\s:|-]+\|')
 _SEVERITY_RANK = {'high': 0, 'medium': 1, 'low': 2}
@@ -130,6 +134,9 @@ def parse(lines: list[str]) -> tuple[list[Entry], list[tuple[str, str, str, str]
             if anchor != 'bug_' + bug_id[4:]:
                 faults.append(f'bug_list.md:{number}: index row for {bug_id} links to #{anchor}')
             index.append((bug_id, severity, kind, title))
+            if line != f'| [{bug_id}](#{anchor}) | {severity:<{_SEVERITY_WIDTH}} | {kind:<{_KIND_WIDTH}} | {title} |':
+                faults.append(f'bug_list.md:{number}: the severity and kind of {bug_id} are not padded to {_SEVERITY_WIDTH} and '
+                              f'{_KIND_WIDTH} characters, so its title does not line up with the others')
             in_counts = False
 
     return entries, index, counts, faults

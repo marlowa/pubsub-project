@@ -11,56 +11,56 @@
 
 5 high, 32 medium, 11 low.
 
-| Id | Severity | Kind | Title |
-|---|---|---|---|
-| [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
-| [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
-| [BUG-0313](#bug_0313) | high | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
-| [BUG-0325](#bug_0325) | high | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
-| [BUG-0398](#bug_0398) | high | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
-| [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
-| [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
-| [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
-| [BUG-0089](#bug_0089) | medium | task | A member cannot ask the venue what it is holding |
-| [BUG-0104](#bug_0104) | medium | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
-| [BUG-0113](#bug_0113) | medium | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
-| [BUG-0119](#bug_0119) | medium | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
-| [BUG-0121](#bug_0121) | medium | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
-| [BUG-0134](#bug_0134) | medium | defect | A venue running without a standby says so once, and not at all when no follower is connected |
-| [BUG-0173](#bug_0173) | medium | task | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
-| [BUG-0184](#bug_0184) | medium | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
-| [BUG-0242](#bug_0242) | medium | task | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
-| [BUG-0283](#bug_0283) | medium | task | Parts of the framework library that the venue runs every day are not reached by any test |
-| [BUG-0291](#bug_0291) | medium | defect | While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds |
-| [BUG-0311](#bug_0311) | medium | task | The build reruns only the model configurations that must fail, not the ones that must pass |
-| [BUG-0314](#bug_0314) | medium | task | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
-| [BUG-0322](#bug_0322) | medium | task | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
-| [BUG-0332](#bug_0332) | medium | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
-| [BUG-0352](#bug_0352) | medium | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
-| [BUG-0356](#bug_0356) | medium | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
-| [BUG-0361](#bug_0361) | medium | task | No one has checked that each of the framework library's tests fails when the code it tests is broken |
-| [BUG-0362](#bug_0362) | medium | task | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
-| [BUG-0367](#bug_0367) | medium | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
-| [BUG-0371](#bug_0371) | medium | task | No scenario restarts every instance of a pair together |
-| [BUG-0372](#bug_0372) | medium | task | No scenario checks that a leader whose lease runs out while it stays connected stops acting at once |
-| [BUG-0373](#bug_0373) | medium | task | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
-| [BUG-0374](#bug_0374) | medium | task | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
-| [BUG-0375](#bug_0375) | medium | task | No scenario puts the whole load on the instances that survive the loss of a machine |
-| [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
-| [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
-| [BUG-0383](#bug_0383) | medium | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
-| [BUG-0404](#bug_0404) | medium | defect | The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters |
-| [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
-| [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
-| [BUG-0229](#bug_0229) | low | task | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
-| [BUG-0245](#bug_0245) | low | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
-| [BUG-0267](#bug_0267) | low | task | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
-| [BUG-0280](#bug_0280) | low | task | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
-| [BUG-0296](#bug_0296) | low | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
-| [BUG-0301](#bug_0301) | low | task | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
-| [BUG-0309](#bug_0309) | low | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
-| [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
-| [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
+| Id                    | Severity | Kind   | Title |
+|-----------------------|----------|--------|-------|
+| [BUG-0222](#bug_0222) | high     | task   | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
+| [BUG-0281](#bug_0281) | high     | task   | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
+| [BUG-0313](#bug_0313) | high     | task   | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
+| [BUG-0325](#bug_0325) | high     | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
+| [BUG-0398](#bug_0398) | high     | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
+| [BUG-0045](#bug_0045) | medium   | task   | A member has no defined way to discover its gateway instance is down |
+| [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
+| [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
+| [BUG-0089](#bug_0089) | medium   | task   | A member cannot ask the venue what it is holding |
+| [BUG-0104](#bug_0104) | medium   | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
+| [BUG-0113](#bug_0113) | medium   | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
+| [BUG-0119](#bug_0119) | medium   | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
+| [BUG-0121](#bug_0121) | medium   | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
+| [BUG-0134](#bug_0134) | medium   | defect | A venue running without a standby says so once, and not at all when no follower is connected |
+| [BUG-0173](#bug_0173) | medium   | task   | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
+| [BUG-0184](#bug_0184) | medium   | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
+| [BUG-0242](#bug_0242) | medium   | task   | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
+| [BUG-0283](#bug_0283) | medium   | task   | Parts of the framework library that the venue runs every day are not reached by any test |
+| [BUG-0291](#bug_0291) | medium   | defect | While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds |
+| [BUG-0311](#bug_0311) | medium   | task   | The build reruns only the model configurations that must fail, not the ones that must pass |
+| [BUG-0314](#bug_0314) | medium   | task   | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
+| [BUG-0322](#bug_0322) | medium   | task   | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
+| [BUG-0332](#bug_0332) | medium   | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
+| [BUG-0352](#bug_0352) | medium   | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
+| [BUG-0356](#bug_0356) | medium   | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
+| [BUG-0361](#bug_0361) | medium   | task   | No one has checked that each of the framework library's tests fails when the code it tests is broken |
+| [BUG-0362](#bug_0362) | medium   | task   | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
+| [BUG-0367](#bug_0367) | medium   | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
+| [BUG-0371](#bug_0371) | medium   | task   | No scenario restarts every instance of a pair together |
+| [BUG-0372](#bug_0372) | medium   | task   | No scenario checks that a leader whose lease runs out while it stays connected stops acting at once |
+| [BUG-0373](#bug_0373) | medium   | task   | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
+| [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
+| [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
+| [BUG-0376](#bug_0376) | medium   | task   | No scenario withholds a record from a component catching up, to check that it refuses to act |
+| [BUG-0381](#bug_0381) | medium   | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
+| [BUG-0383](#bug_0383) | medium   | task   | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
+| [BUG-0404](#bug_0404) | medium   | defect | The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters |
+| [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
+| [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
+| [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
+| [BUG-0245](#bug_0245) | low      | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
+| [BUG-0267](#bug_0267) | low      | task   | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
+| [BUG-0280](#bug_0280) | low      | task   | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
+| [BUG-0296](#bug_0296) | low      | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
+| [BUG-0301](#bug_0301) | low      | task   | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
+| [BUG-0309](#bug_0309) | low      | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
+| [BUG-0312](#bug_0312) | low      | task   | The long run of the lease model that matches the code is not repeated on any schedule |
+| [BUG-0355](#bug_0355) | low      | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 
 ---
 
