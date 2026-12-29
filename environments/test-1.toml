@@ -412,8 +412,8 @@ metrics_application = "pubsub"
 #
 # Covering all three kinds of load needs a long list of boundaries, and that has a cost,
 # but the cost is small. Prometheus stores each bucket as a separate time series for each
-# gateway, so the 45 boundaries below, plus the overflow bucket above the last one, make 46
-# series for each gateway, and 184 across all four. Prometheus handles that easily.
+# gateway, so the 54 boundaries below, plus the overflow bucket above the last one, make 55
+# series for each gateway, and 220 across all four. Prometheus handles that easily.
 #
 # A shorter list would only suit one kind of load. While the venue was under either of the
 # other two, the histogram would be useless: the percentiles would either be estimates across
@@ -426,9 +426,12 @@ metrics_order_round_trip_buckets = [
     115000, 130000, 145000, 160000,       # 115us 130us 145us 160us -- where nearly every
     175000, 190000, 205000, 220000,       # 175us 190us 205us 220us    healthy order lands
     240000,                               # 240us
-    250000, 260000, 300000, 350000,       # 250us 260us 300us 350us -- where an order lands when it
-    400000, 450000, 500000, 600000,       # 400us 450us 500us 600us    waits behind the ones sent
-    750000, 1000000, 1500000, 2000000,    # 750us 1ms 1.5ms 2ms        before it
+    250000, 260000, 280000, 300000,       # 250us 260us 280us 300us -- where an order lands when it
+    325000, 350000, 375000, 400000,       # 325us 350us 375us 400us    waits behind the ones sent
+    425000, 450000, 475000, 500000,       # 425us 450us 475us 500us    before it
+    550000, 600000, 650000, 700000,       # 550us 600us 650us 700us
+    750000, 875000, 1000000,              # 750us 875us 1ms
+    1500000, 2000000,                     # 1.5ms 2ms
     2500000,                              # 2.5ms
     5000000, 10000000, 25000000,          # 5ms 10ms 25ms
     50000000, 100000000, 250000000,       # 50ms 100ms 250ms       -- queueing
@@ -516,9 +519,11 @@ metrics_order_path_elapsed_buckets = [
     80000, 90000, 100000, 115000,         # 80us 90us 100us 115us
     130000, 145000, 160000, 175000,       # 130us 145us 160us 175us -- where the median round trip sits
     190000, 205000, 220000, 240000,       # 190us 205us 220us 240us
-    260000, 300000, 350000, 400000,       # 260us 300us 350us 400us -- a slow journey
-    450000, 500000, 600000, 750000,       # 450us 500us 600us 750us
-    1000000, 1500000, 2000000,            # 1ms 1.5ms 2ms
+    260000, 280000, 300000, 325000,       # 260us 280us 300us 325us -- a slow journey
+    350000, 375000, 400000, 425000,       # 350us 375us 400us 425us
+    450000, 475000, 500000, 550000,       # 450us 475us 500us 550us
+    600000, 650000, 700000, 750000,       # 600us 650us 700us 750us
+    875000, 1000000, 1500000, 2000000,    # 875us 1ms 1.5ms 2ms
     2500000, 5000000,                     # 2.5ms 5ms               -- a stage is holding things up
     10000000, 25000000, 100000000,        # 10ms 25ms 100ms         -- a stall, not a stage
     250000000, 500000000, 1000000000, # 250ms 500ms 1s -- so that a stall longer than 100 ms is measured, not just counted
@@ -589,9 +594,8 @@ admin_tls_private_key = "admin_b.key"
 admin_tls_ca          = "operator_ca.crt"
 
 [matching_engine]
-# Reactor waiting: left off here. Whether this deployment spends a core on waiting is its own
-# decision; see the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "0s"
+# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
+reactor_spin_before_block = "50ms"
 # Where the leadership epoch outlives the process, so a restart cannot reuse a
 # generation the venue has already spent. Kept outside the versioned tree in
 # the deployed environments for the same reason the WAL is.
@@ -631,9 +635,8 @@ sequencer_execution_report_secondary_host   = "sequencer-secondary.test-1.exchan
 sequencer_execution_report_secondary_port   = 11022
 
 [fix_order_gateway_a]
-# Reactor waiting: left off here. Whether this deployment spends a core on waiting is its own
-# decision; see the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "0s"
+# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
+reactor_spin_before_block = "50ms"
 metrics_listen_host = "0.0.0.0"
 metrics_listen_port = 9211
 gateway_instance_id        = 1
@@ -682,7 +685,7 @@ command_queue_pool_objects_per_slab         = 40960
 [binary_order_gateway_a]
 # Reactor waiting: set to match the FIX gateway, so a comparison between the two protocols
 # measures the protocols rather than their configuration.
-reactor_spin_before_block = "0s"
+reactor_spin_before_block = "50ms"
 metrics_listen_host = "0.0.0.0"
 metrics_listen_port = 9213
 gateway_instance_id        = 1
@@ -730,9 +733,8 @@ command_queue_pool_initial_slabs            = 1
 command_queue_pool_objects_per_slab         = 106496
 
 [sequencer_primary]
-# Reactor waiting: left off here. Whether this deployment spends a core on waiting is its own
-# decision; see the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "0s"
+# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
+reactor_spin_before_block = "50ms"
 metrics_listen_host = "0.0.0.0"
 metrics_listen_port = 9207
 network_listen_host        = "0.0.0.0"
@@ -786,9 +788,8 @@ operator_tls_private_key   = "operator_listener_primary.key"
 operator_tls_ca            = "operator_ca.crt"
 
 [sequencer_secondary]
-# Reactor waiting: left off here. Whether this deployment spends a core on waiting is its own
-# decision; see the note in environments/dev.toml for what it buys and what it costs.
-reactor_spin_before_block = "0s"
+# Reactor waiting: on the order round trip. See the note in environments/dev.toml for what it buys and what it costs.
+reactor_spin_before_block = "50ms"
 metrics_listen_host = "0.0.0.0"
 metrics_listen_port = 9208
 network_listen_host        = "0.0.0.0"

@@ -331,7 +331,7 @@ file.
 | `[unanswered_commands] commands`, `bytes` | The store of orders and cancels sent to the sequencers and not yet answered, kept so they can be sent again to a new sequencer leader: 262,144 commands in 64 MiB. When it is full, new commands are refused. Used only with high availability on; see [Commands during a change of leader](../availability/commands_during_a_change_of_leader.md) |
 | `[unanswered_commands] limit` | How many unanswered commands make the gateway stop reading every member's connection, 16,384, until the venue's answers bring the number down to half, so that orders offered faster than the venue answers them wait in the members' own sockets. Used only with high availability on; see [A gateway limits its unanswered commands](../availability/a_gateway_limits_its_unanswered_commands.md) |
 | `[event_queue_pool]`, `[command_queue_pool]` | The pools the reactor's queues to and from the gateway's thread take their entries from |
-| `[reactor]` | CPU pinning, and how long the reactor looks for work before it sleeps (`spin_before_block`: 50 ms for instance `a` in the development environment, none elsewhere) |
+| `[reactor]` | CPU pinning, and how long the reactor looks for work before it sleeps (`spin_before_block`: 50 ms for instance `a`, none for instance `b`) |
 | `[logging]` | Log levels and files |
 | `[metrics]` | This process's Prometheus endpoint |
 

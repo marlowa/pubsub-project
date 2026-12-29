@@ -199,7 +199,10 @@ component. \\
 \texttt{spin\_before\_block} & How long the reactor goes on looking for work before it sleeps,
 written with its unit; \texttt{"0s"} means it sleeps as soon as it has nothing to do. A reactor
 that keeps looking answers sooner, because a sleeping core runs slowly for tens of microseconds
-after it wakes, but it holds a whole core while it looks. It must not be negative. Read by the
+after it wakes, but it holds a whole core while it looks. Every environment gives \texttt{"50ms"}
+to the sequencers, the matching engines and the first instance of each order gateway, and
+\texttt{"0s"} to the second instances. A machine that runs these programs needs a processor core for each.
+A matching engine keeps looking only while it leads. It must not be negative. Read by the
 sequencer, the matching engine and the FIX and binary order gateways. \\
 \texttt{quiet\_spins\_between\_polls} & While the reactor is looking for work, how many short pauses
 it makes between one look and the next. A look costs about a microsecond; a pause about thirty

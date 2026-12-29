@@ -1079,11 +1079,10 @@ off the hot path was worth another 22 microseconds, because fourteen threads on 
 costs the three that matter.
 
 **This is a setting.** `reactor.spin_before_block` in a component's configuration says how long
-its reactor keeps looking for work before it sleeps. In the development environment it is 50
-milliseconds for the components on the order path — both sequencers, the primary matching engine,
-and the `_a` instance of each gateway — and zero for the rest. The other environments set it to
-zero throughout, because whether a deployment spends cores on waiting is a decision about that
-deployment.
+its reactor keeps looking for work before it sleeps. In every environment it is 50
+milliseconds for the components on the order path — both sequencers, the matching engines
+while they lead, and the `_a` instance of each gateway — and zero for the rest. The programs are
+given the cores they need: a machine with too few of them needs more.
 
 Measured as deployed, with nothing edited by hand:
 
@@ -1093,6 +1092,19 @@ Measured as deployed, with nothing edited by hand:
 | The four on the order path looking | **93.13 us** |
 
 That is 52 per cent, for four cores of the seven the hot path has.
+
+**Twenty milliseconds does as well as fifty while orders arrive steadily.** Three runs of each, on 29 December 2026, over the first
+three phases of `profiles/trading_day_latency.toml` (175, up to 3,500, and 1,050 orders a second, four binary sessions). Round trips in
+microseconds, as the range over the three runs:
+
+| Phase | Median, 50 ms | Median, 20 ms | 99th percentile, 50 ms | 99th percentile, 20 ms |
+|---|---|---|---|---|
+| Pre-open | 139 to 140 | 139 to 140 | 183 to 187 | 182 to 184 |
+| Open auction | 144 to 145 | 143 to 144 | 189 to 190 | 188 |
+| Morning steady | 139 to 142 | 140 to 141 | 183 to 186 | 184 to 188 |
+
+No component waits 20 milliseconds for work at these rates, so none slept with either. Below about fifty orders a second the shorter time
+would let them sleep, which is why the longer one is used. That quiet case has not been measured.
 
 **Two details decide most of it.** The first is that the loop mostly spins quietly and asks the
 kernel only now and then -- a quiet spin costs about 30 nanoseconds and keeps the core just as
