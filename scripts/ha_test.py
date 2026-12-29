@@ -148,8 +148,8 @@ Scenarios
        Expected: a hold for the provisioned 90s, no cancel drain at any point.
 
 Options:
-    --scenario N|all      Scenario number, or 'all' to run every scenario in
-                          order (required).  All scenarios must pass for the
+    --scenario N|all      Scenario number, or 'all' to run every scenario
+                          (required), in the order scenario_order.py gives.  All scenarios must pass for the
                           command to exit with code 0.
     install_prefix        Path to cmake install prefix (default: installed)
     --orders-before N     Bursts of 1000 NOS to confirm health before kill (default: 1)
@@ -231,10 +231,11 @@ import devenv
 import operator_requests
 from fix_raw_client import FixRawClient, utc_timestamp
 from toml_parser import read_toml
-from wal_reading import (numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, use_checksum_library, wal_end_position, wal_entries,
-                         wal_problems, wal_record_ids, wal_records_after)
+from wal_reading import (NANOSECONDS_PER_SECOND, numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, use_checksum_library,
+                         wal_end_position, wal_entries, wal_problems, wal_record_ids, wal_records_after)
 from kafka_administration import KafkaError
 from recorder_kafka import CANNOT_STORE_ALARM_AFTER, RECORDER_END_OF_DAY_WAIT, RECORDERS, RecorderKafka, missing_variables
+from scenario_order import ScenarioTimes
 from scenario_scripts import add_install_prefix_argument, log, log_scenario_result, log_summary, scenario_number_or_all
 from scram_credentials import write_scram_credential
 from test_event_listener import (ReceivedEvent, TestEventListener, catch_up, connection_made, follows, granted_to, introduced, lease_changed,
@@ -404,6 +405,11 @@ _LOAD_RATE_PER_SESSION = 5000
 # How long after the load client exits the four cancels may take to be written: the grace period of 45 seconds, and a
 # margin.
 _LOAD_CANCELS_TIMEOUT = 120.0
+# How long a sequencer started on a copy of a scenario's WAL, with its wall clock set ahead so that every grace period in
+# the copy has passed, may take to write the cancels then due. It writes them within a second or two of taking the lead.
+# The limit is far shorter than the 90 seconds of the usual grace period, so that a clock that was not set ahead fails
+# the check rather than making every scenario wait again without saying why.
+_COPYS_CANCELS_TIMEOUT = 30.0
 # How long the matching engine and the sequencer are then given to work through the cancels and the reports they
 # cause, before the Quill logs and the epochs are read. Each took under ten seconds when the leases were lost.
 _LOAD_CANCELS_SETTLE = 20.0
@@ -9067,23 +9073,23 @@ def copy_of_the_wal(sequencer: str, sequencer_wal: Path, wal_copy: Path) -> int:
     return records
 
 
-def wait_for_the_copys_session_cancels(prefix: Path, sequencer: str, wal_copy: Path, since: int,
+def wait_for_the_copys_session_cancels(prefix: Path, sequencer: str, wal_copy: Path, pending: int, since: int,
                                        replayed: tuple[str, str, str, int]) -> tuple[int, int]:
-    """Waits for @p sequencer, leading on the WAL copy @p wal_copy, to write the cancel of every session the copy records as
-    ended without one, as its test events since @p since say, and returns the records the copy then holds and the reports
-    an engine catching up on it sends: @p replayed's count, from run_wal_replay_check, if there is none, or else the count
-    of a replay of the copy, since each cancel adds a report for every order it cancels. Not waited for, a cancel written
-    during the engine runs is seen by the runs after it and not those before, so the runs differ (BUG-0261)."""
-    pending = session_cancels_pending(prefix, wal_copy)
+    """Waits for @p sequencer, leading on the WAL copy @p wal_copy, to write the cancels of the @p pending sessions the
+    copy recorded as ended without one before the sequencer started, as its test events since @p since say, and returns
+    the records the copy then holds and the reports an engine catching up on it sends: @p replayed's count, from
+    run_wal_replay_check, if there is none, or else the count of a replay of the copy, since each cancel adds a report for
+    every order it cancels. Not waited for, a cancel written during the engine runs is seen by the runs after it and not
+    those before, so the runs differ (BUG-0261)."""
     if pending == 0:
         return wal_problems(wal_copy)[2], replayed[3]
     log(f"  engines on the WAL: waiting for {sequencer} to write the cancels of the {pending} session(s) the copy records as ended")
     is_cancel = message_of(_TEST_EVENTS.modules["sequencer_test_events"].SessionCancelWritten, sequencer)
-    deadline = time.monotonic() + _LOAD_CANCELS_TIMEOUT
+    deadline = time.monotonic() + _COPYS_CANCELS_TIMEOUT
     for written in range(pending):
         found = _TEST_EVENTS.wait_for(is_cancel, timeout=max(0.0, deadline - time.monotonic()), since=since)
         if found is None:
-            die(f"engines on the WAL: {sequencer} wrote {written} of the {pending} cancels within {_LOAD_CANCELS_TIMEOUT:.0f}s")
+            die(f"engines on the WAL: {sequencer} wrote {written} of the {pending} cancels within {_COPYS_CANCELS_TIMEOUT:.0f}s")
         since = found.index + 1
     produced, output = reports_a_replay_produces(prefix, wal_copy, replayed[1], replayed[2])
     if produced is None:
@@ -9094,6 +9100,20 @@ def wait_for_the_copys_session_cancels(prefix: Path, sequencer: str, wal_copy: P
     return records, produced
 
 
+def wall_clock_ahead_environment(prefix: Path, last_due_ns: int) -> dict[str, str] | None:
+    """The environment that has libwall_clock_ahead.so set a sequencer's wall clock ahead, to a second or so after
+    @p last_due_ns, in nanoseconds of the wall clock, or None if that time has passed already."""
+    now_ns = time.time_ns()
+    if last_due_ns <= now_ns:
+        return None
+    ahead = (last_due_ns - now_ns) // NANOSECONDS_PER_SECOND + 1
+    library = prefix / "lib" / "libwall_clock_ahead.so"
+    if not library.is_file():
+        die(f"{library} is not installed; it is built with the sequencer and installed by devsetup.sh")
+    log(f"  engines on the WAL: the sequencer's wall clock is set {ahead}s ahead, by when the grace period of every session that ended has passed")
+    return {"LD_PRELOAD": str(library), "PUBSUB_TEST_WALL_CLOCK_AHEAD_SECONDS": str(ahead)}
+
+
 def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_dir: Path, log_dir: Path,
                            replayed: tuple[str, str, str, int]) -> None:
     """The second half of phase 7's finish condition: both matching engines, run on the same WAL from the start of the
@@ -9102,10 +9122,11 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
 
     A copy of the WAL wal_replay_check was run on is given to a sequencer with high availability off and no absence
     limit to speak of, so that it writes nothing of its own but the cancels of sessions whose grace period ran when the
-    venue stopped, which it writes before either engine starts (BUG-0261). Each engine is started on it in turn with its own
-    configuration, high availability off, and a region that cannot be read, so that it asks for every record from the
-    first and rebuilds its book from the WAL, sending a report for every command, which the sequencer appends to the
-    copy (R-0123). When both have run, wal_replay_check is run on the copy and requires every report the replay produces
+    venue stopped, which it writes before either engine starts (BUG-0261). Its wall clock is set ahead, so that those
+    grace periods have passed and the scenario does not wait for them (wall_clock_ahead_environment). Each engine is
+    started on it in turn with its own configuration, high availability off, and a region that cannot be read, so that it
+    asks for every record from the first and rebuilds its book from the WAL, sending a report for every command, which the
+    sequencer appends to the copy (R-0123). When both have run, wal_replay_check is run on the copy and requires every report the replay produces
     to be among those the two runs added, once from each, as the replay produced it. An engine configured differently
     from the ones that led is not run, and the one that is runs twice instead, so that two runs are compared all the
     same."""
@@ -9153,6 +9174,9 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
                                                        ("end_of_day", "publishers"): "1",
                                                        ("end_of_day", "longest_wait_for_copies_seconds"): "86400",
                                                        **certificates}, work / f"{sequencer}.toml")
+        # Counted before the sequencer starts, because with its clock ahead it can write the cancels as soon as it leads.
+        pending, last_due_ns = session_cancels_pending(prefix, wal_copy)
+        clock_ahead = wall_clock_ahead_environment(prefix, last_due_ns) if pending > 0 else None
         since = _TEST_EVENTS.mark()
         # The sequencer reads the engines' reports slowly, so that each engine catching up sends its reports faster than
         # they are read, as one did when it lost them (docs/bug_list.md, BUG-0234): the engine's pacing must keep every
@@ -9160,12 +9184,13 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
         global _READ_REPORTS_SLOWLY_US_NOW
         _READ_REPORTS_SLOWLY_US_NOW = _ENGINES_ON_THE_WAL_READ_REPORTS_SLOWLY_US
         try:
-            processes.append((sequencer, launch_app(sequencer, "sequencer", config, bin_dir, log_dir)))
+            processes.append((sequencer, launch_app(sequencer, "sequencer", config, bin_dir, log_dir,
+                                                    extra_environment=clock_ahead)))
         finally:
             _READ_REPORTS_SLOWLY_US_NOW = 0
         if _TEST_EVENTS.wait_for(leads(_TEST_EVENTS.messages, sequencer), timeout=15.0, since=since) is None:
             die(f"engines on the WAL: {sequencer}, started on the copy of its WAL, did not lead within 15s")
-        last_record, produced = wait_for_the_copys_session_cancels(prefix, sequencer, wal_copy, since, replayed)
+        last_record, produced = wait_for_the_copys_session_cancels(prefix, sequencer, wal_copy, pending, since, replayed)
         for run, engine in enumerate(runs, start=1):
             region = work / f"run_{run}.region"
             region.write_bytes(b"\xDE\xAD\xBE\xEF" * 16)
@@ -11351,9 +11376,11 @@ def check_recorders_both_cut_off_from_kafka(scenario: RecorderScenario) -> None:
     time.sleep(max(0.0, cut_off_at + 3 * CANNOT_STORE_ALARM_AFTER + 10.0 - time.monotonic()))
     scenario.require_no_change_of_leader(leader, other, since)
     scenario.require_every_order_accepted("with both recorders cut off from Kafka")
-    other_flag.unlink()
+    # The leader first, and its report that it can store events awaited. Each recorder tries to connect again at times of its own, and a
+    # leader that hears that the other has a connection while it has none itself gives up the lead, as it should.
     leader_flag.unlink()
     scenario.require(expect_storing(leader, "reported that it can reach Kafka again", able=True, leading=True), 60.0, since)
+    other_flag.unlink()
     scenario.wait_for_every_event()
     scenario.require_no_change_of_leader(leader, other, since)
     scenario.check_events()
@@ -20937,6 +20964,16 @@ def run_scenario(scenario: Scenario, args) -> bool:
 # secondary-first on its own, by number.
 _LOAD_SCENARIOS_RUN_PRIMARY_FIRST_ONLY = frozenset({115, 116, 124})
 
+def log_expected_finish(times: ScenarioTimes, still_to_run: list[int]) -> None:
+    """Logs when the scenarios @p still_to_run, one after another, are expected to finish, by how long each took last time.
+    Nothing is logged for a single scenario, or when no time is known."""
+    seconds = times.seconds_for(still_to_run)
+    if seconds is None or len(still_to_run) < 2:
+        return
+    finish = time.strftime("%H:%M", time.localtime(time.time() + seconds))
+    log(f"{len(still_to_run)} scenarios to run, expected to take {seconds / 60:.0f} minutes and to finish at about {finish}")
+
+
 def main() -> None:
     """Runs the scenario asked for, or every one, and exits 1 if any failed or the installation is not ready to run them."""
     valid_scenario_numbers = sorted(_SCENARIO_MAP.keys())
@@ -20949,7 +20986,7 @@ def main() -> None:
         "--scenario", type=scenario_numbers_or_all, required=True, metavar="N|N,N,...|all",
         help=(
             "Scenario to run, several separated by commas, run in the order given in one run of the suite, or 'all' to run every "
-            "scenario in order.  "
+            "scenario: first those named with --first, then those that failed last time, then those never run before, then the rest, longest first.  "
             "Valid numbers: "
             + ", ".join(str(n) for n in valid_scenario_numbers)
             + ".  Run with --help for full scenario descriptions."
@@ -20984,6 +21021,10 @@ def main() -> None:
         help="Seconds Phase 5 waits with no report arriving at the client before it gives up on the recovery orders (default: 30)",
     )
     parser.add_argument(
+        "--first", type=scenario_numbers_or_all, default=[], metavar="N,N,...",
+        help="With --scenario all, the scenarios to run before all others, such as those that test what has just been changed",
+    )
+    parser.add_argument(
         "--stop-at-first-failure", action="store_true",
         help="When several scenarios are run, run none after the first that fails",
     )
@@ -21003,6 +21044,8 @@ def main() -> None:
             parser.error(f"{flag} must be >= 1")
     if args.orders_during < 0:
         parser.error("--orders-during must be >= 0")
+    if args.first and args.scenario != "all":
+        parser.error("--first applies only to --scenario all; scenarios named one by one are run in the order given")
 
     project_root = Path(__file__).resolve().parent.parent
     raw_prefix = args.prefix
@@ -21036,10 +21079,15 @@ def main() -> None:
     existing = os.environ.get("LD_LIBRARY_PATH", "")
     os.environ["LD_LIBRARY_PATH"] = f"{lib_dir}:{existing}" if existing else lib_dir
 
+    times = ScenarioTimes(prefix / "var" / ("ha_test_times_secondary_engine_first.json" if args.secondary_engine_first else "ha_test_times.json"))
     if args.scenario == "all":
         scenarios_to_run = ([scenario for scenario in _SCENARIOS
                              if scenario.me_ha and not scenario.engine_started_first and scenario.number not in _LOAD_SCENARIOS_RUN_PRIMARY_FIRST_ONLY]
                             if args.secondary_engine_first else _SCENARIOS)
+        being_run = [scenario.number for scenario in scenarios_to_run]
+        if args.first == "all" or not set(args.first) <= set(being_run):
+            parser.error("--first takes the numbers of scenarios that this run includes")
+        scenarios_to_run = [_SCENARIO_MAP[number] for number in times.in_order(being_run, args.first)]
     else:
         scenarios_to_run = []
         for number in args.scenario:
@@ -21062,7 +21110,9 @@ def main() -> None:
 
     overall_pass = True
     results: list[tuple[int, str, bool]] = []
-    for scenario in scenarios_to_run:
+    for position, scenario in enumerate(scenarios_to_run):
+        log_expected_finish(times, [each.number for each in scenarios_to_run[position:]])
+        started = time.monotonic()
         try:
             passed = run_scenario(scenario, args)
         finally:
@@ -21090,6 +21140,7 @@ def main() -> None:
                 log("")
                 log(f"Scenario {scenario.number} failed, as expected: {scenario.expected_failure}")
                 passed = True
+        times.record(scenario.number, time.monotonic() - started, passed)
         results.append((scenario.number, scenario.short_name, passed))
         if not passed:
             overall_pass = False

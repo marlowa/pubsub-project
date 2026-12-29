@@ -129,6 +129,25 @@ install(TARGETS slow_syncs
         LIBRARY DESTINATION lib
 )
 
+# Loaded with LD_PRELOAD by ha_test.py into the sequencer it starts on a copy of a scenario's WAL, to set that process's
+# wall clock ahead, so that the grace periods of the sessions the copy records as ended have passed. Not for a live
+# venue. It defines its own clock_gettime, so the same clang-tidy check is turned off for it, for the same reason.
+add_library(wall_clock_ahead SHARED
+        tools/WallClockAhead.cpp
+)
+
+target_link_libraries(wall_clock_ahead PRIVATE
+        ${CMAKE_DL_LIBS}
+)
+
+if(CMAKE_CXX_CLANG_TIDY)
+    set_target_properties(wall_clock_ahead PROPERTIES CXX_CLANG_TIDY "${block_sends_to_ports_clang_tidy}")
+endif()
+
+install(TARGETS wall_clock_ahead
+        LIBRARY DESTINATION lib
+)
+
 # ── Unit tests ────────────────────────────────────────────────────────────────
 # The configuration loader is the part worth testing here: it grew an array-of-tables
 # parse with duplicate detection and an enabled filter, and a mistake in it produces a

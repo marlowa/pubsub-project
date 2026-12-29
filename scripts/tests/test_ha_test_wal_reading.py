@@ -6,6 +6,7 @@ import os
 import struct
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -61,3 +62,52 @@ def test_the_checksum_library_agrees_with_python() -> None:
         assert wal_reading.crc32c(b"123456789") == 0xE3069283
     finally:
         wal_reading.stop_using_checksum_library()
+
+
+def _wal_entry(record_id: int, wall_time_ns: int, contents: bytes) -> bytes:
+    """One entry of a write-ahead log, laid out as WalWriter writes it."""
+    payload = wal_reading.WAL_CONTENTS_HEADER.pack(wall_time_ns, 1, 0) + contents
+    header = wal_reading.WAL_ENTRY_HEADER.pack(wal_reading.WAL_ENTRY_MAGIC, len(payload), record_id, 0)
+    return header + payload + struct.pack("<I", wal_reading.crc32c(header + payload))
+
+
+def test_the_cancels_still_to_come_and_when_the_last_is_due(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sessions recorded as ended are pending until their cancel or their return is recorded, the time given is the latest
+    at which any of their grace periods passes, and none are pending once the log holds the close."""
+    class Decoded:
+        """A decoded message. Its bytes are its type and one number: a grace period, or a phase of the trading day."""
+        def __init__(self, contents: bytes) -> None:
+            self.pdu_id, number = struct.unpack("<ii", contents)
+            self.grace_period_seconds = self.phase = number
+            self.payload = contents
+
+        @classmethod
+        def decode(cls, contents: bytes) -> tuple["Decoded", int]:
+            """The message in @p contents and how many bytes it takes, as the generated messages give them."""
+            return cls(contents), len(contents)
+
+    def message(identifier: int) -> type:
+        """A message class of the type @p identifier, as the generated module has one for each message."""
+        return type("Message", (Decoded,), {"MESSAGE_ID": identifier})
+
+    ended, cancelled, withdrawn, phase_change, order = 1, 2, 3, 4, 5
+    messages = SimpleNamespace(WalRecord=Decoded, SessionEnded=message(ended), CancelSessionOrders=message(cancelled),
+                               SessionEndWithdrawn=message(withdrawn), TechnicalEvent=message(phase_change),
+                               TradingPhase=SimpleNamespace(Closed=7, EndOfDayBegin=8, EndOfDayEnd=9))
+    monkeypatch.setattr(wal_reading.operator_requests, "load_messages", lambda prefix: (messages, None))
+    second = wal_reading.NANOSECONDS_PER_SECOND
+    segment = tmp_path / "wal_000001.log"
+
+    def pending_after(*records: tuple[int, int, int]) -> tuple[int, int]:
+        """What is pending in a log of these records, each a time in seconds, a type and a number."""
+        segment.write_bytes(b"".join(_wal_entry(index, at * second, struct.pack("<ii", kind, number))
+                                     for index, (at, kind, number) in enumerate(records, start=1)))
+        return wal_reading.session_cancels_pending(tmp_path, tmp_path)
+
+    assert pending_after((100, order, 500)) == (0, 0)
+    two_ended = ((100, ended, 90), (130, ended, 30), (140, order, 500))
+    assert pending_after(*two_ended) == (2, 190 * second)
+    assert pending_after(*two_ended, (150, withdrawn, 0)) == (1, 190 * second)
+    assert pending_after(*two_ended, (150, withdrawn, 0), (190, cancelled, 0)) == (0, 190 * second)
+    assert pending_after(*two_ended, (150, phase_change, 6)) == (2, 190 * second)
+    assert pending_after(*two_ended, (150, phase_change, 7)) == (0, 190 * second)
