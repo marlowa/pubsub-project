@@ -220,14 +220,14 @@ reason = "Each argument is a separate value its callers choose; an object made o
 file = "scripts/check_doc_claims.py"
 name = "check"
 check = "too-many-return-statements"
-count = 9
+count = 10
 reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
 
 [[exception]]
 file = "scripts/check_doc_claims.py"
 name = "parse_marker"
 check = "too-many-return-statements"
-count = 12
+count = 13
 reason = "Each return answers one case, tested in turn; a single return at the end would need a variable carried through every case."
 
 [[exception]]

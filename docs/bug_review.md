@@ -8,18 +8,18 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 51 open entries, and each is judged below. The figures:
+There are 48 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 1: BUG-0119; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0329 |
+| Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 7 |
-| Investigation | 16 |
-| Test or tool | 16 |
-| Defect that breaks no principle | 3: BUG-0309, BUG-0355, BUG-0381 |
+| Investigation | 14 |
+| Test or tool | 15 |
+| Defect that breaks no principle | 4: BUG-0309, BUG-0355, BUG-0381, BUG-0404 |
 
 **The decisions that would unblock the most.**
 
@@ -93,7 +93,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
-| [BUG-0331](bug_list.md#bug_0331) | It is an experiment towards a more thorough design, not a fault in what runs |
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
 | [BUG-0121](bug_list.md#bug_0121) | A quick restart of a sequencer changes which one leads; trading goes on under the other |
 | [BUG-0134](bug_list.md#bug_0134) | Running without a standby is reported, though not as often as wanted; trading is not affected |
@@ -107,12 +106,11 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0281](bug_list.md#bug_0281) | The decision is made; what is missing is an alarm for an operator, and members' orders are handled by their cancel-on-disconnect instructions meanwhile |
 | [BUG-0089](bug_list.md#bug_0089), [BUG-0045](bug_list.md#bug_0045), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0309](bug_list.md#bug_0309) | A member's SequenceReset that moves its numbering back is ignored instead of answered with a Reject; the session is not damaged |
-| [BUG-0329](bug_list.md#bug_0329) | The gateways check every field a member sends against its own limit, so nothing too long gets past them |
 | [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
-| [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0321](bug_list.md#bug_0321), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312), [BUG-0345](bug_list.md#bug_0345), [BUG-0347](bug_list.md#bug_0347) | Each is in a test, a script, a model check or the build, not in the venue |
+| [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
 | [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
 | [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
 
@@ -170,11 +168,10 @@ Four entries.
 |---|---|---|---|
 | [BUG-0113](bug_list.md#bug_0113): a request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service |
 | [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
-| [BUG-0331](bug_list.md#bug_0331): try taking writes to the WAL file off the sequencer's thread altogether | **Investigation**, an experiment Andrew asked for | The sequencer's thread writes every record into a mapped file, so the kernel's handling of that file happens on it | The experiment as the entry describes, measured against the change of BUG-0175 |
 | [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
 
 **Recommended order in this area.** BUG-0113 is the recovery service, decided and to be built.
-BUG-0332 is an investigation to schedule, and BUG-0331 an experiment. BUG-0356 needs one run.
+BUG-0332 is an investigation to schedule. BUG-0356 needs one run.
 
 ## 3. The matching engine
 
@@ -221,10 +218,10 @@ Sixteen entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0329](bug_list.md#bug_0329): a message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself | **Decision needed from Andrew** | Left when BUG-0327 was closed on 10 December 2026; the order gateways check each field against `fix_common::OrderFieldLimits` | Decide whether a definition may declare a largest length, and if so, how declared limits sit beside the gateways' configured ones |
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
 | [BUG-0361](bug_list.md#bug_0361): no one has checked that each of the framework library's tests fails when the code it tests is broken | **Test or tool** | BUG-0360 was found in a test that passes whether or not the property its name states holds | Batch 1, the reactor, timers, deadline tables, queues and allocators, was finished on 26 December 2026: 208 faults, and a test for each gap found. Left: the rest of the framework's tests, in batches of the same kind |
 | [BUG-0381](bug_list.md#bug_0381): each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second | **Defect that breaks no principle** | A test of BUG-0361 batch 1a with six busy connections: 23,632 Warnings in 0.6 seconds | Count the stops and starts, and report them once a housekeeping tick, as sends to a gone connection are; keep a Warning for a connection that stays stopped |
+| [BUG-0404](bug_list.md#bug_0404): the reactor thread uses the heap at each read from a peer whose address is longer than 15 characters | **Defect that breaks no principle** | Read in the code: `on_data_ready` copies the address | Use the address where it is held; a test with a long address |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
@@ -257,8 +254,7 @@ Eighteen entries.
 | [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |
 | [BUG-0376](bug_list.md#bug_0376): no scenario withholds a record from a component catching up | **Test or tool**, a missing scenario | R-0101 is checked by unit tests only | The scenario, with a test hook that withholds a record |
 | [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
-| [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | A scheduled run at the committed configuration, recording the fingerprint function |
-| [BUG-0347](bug_list.md#bug_0347): a unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted | **Test or tool** | Failed once in the developer loop on 17 Dec 2026, and not since; the test now closes the WAL before it checks which segments are gone | No recurrence in the coming weeks, then closed |
+| [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | One run of the model as it is now, and a checksum of its files beside the result, which the documentation checks compare |
 
 **Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at
@@ -274,8 +270,7 @@ Twelve entries.
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
-| [BUG-0353](bug_list.md#bug_0353): memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path | **Investigation** | Eighteen alternating runs in measurement mode, 21 Dec 2026: the recorder and Kafka add 2 to 4 µs at the median, the order viewer in its first seconds about 4 more; two loops copying memory on the efficiency cores add 14 µs with no recorder at all | The same comparison on a machine like the production ones, with Kafka on machines of its own |
 | [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run. BUG-0353 needs a machine like the production ones; BUG-0355 is small.
+exists. BUG-0245 needs one run. BUG-0355 is small.

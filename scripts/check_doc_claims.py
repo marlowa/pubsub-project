@@ -46,6 +46,9 @@ The forms, all of which take a repository-relative path:
     count    <path> "<text>" <n>    it occurs exactly n times
     exists   <path>                 the path exists
     missing  <path>                 the path does not exist
+    sha256   <path> <checksum>      the file is, byte for byte, the one that has this SHA-256
+                                    checksum: for a result that holds only for the file it was
+                                    obtained from, such as a long run of a model
 
 The text is matched literally, not as a regular expression, because a claim in prose is about
 a thing with a name and the name is what should be written down. A marker whose file has gone
@@ -55,6 +58,7 @@ is a failure in itself: it means the claim now describes nothing.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import shlex
 import sys
@@ -74,6 +78,7 @@ FENCE = re.compile(r"^\s*(```|~~~)", re.MULTILINE)
 
 FORMS_TAKING_TEXT = ("present", "absent", "count")
 FORMS_TAKING_PATH_ONLY = ("exists", "missing")
+CHECKSUM_FORM = "sha256"
 
 
 class Claim:
@@ -101,6 +106,13 @@ class Claim:
         return f'{self.form} {self.target} "{self.text}"'
 
 
+def parse_checksum_marker(doc: Path, line_number: int, parts: list[str]) -> tuple[Claim | None, str | None]:
+    """Turn the parts of a marker of the checksum form into a Claim, or into a reason it is not one."""
+    if len(parts) != 3 or not re.fullmatch(r"[0-9a-f]{64}", parts[2]):
+        return None, f"'{CHECKSUM_FORM}' takes a path and a checksum of 64 hexadecimal digits"
+    return Claim(doc, line_number, CHECKSUM_FORM, parts[1], text=parts[2], count=None), None
+
+
 def parse_marker(doc: Path, line_number: int, body: str) -> tuple[Claim | None, str | None]:
     """Turn one marker's text into a Claim, or into a reason it is not one."""
     try:
@@ -117,8 +129,11 @@ def parse_marker(doc: Path, line_number: int, body: str) -> tuple[Claim | None, 
             return None, f"'{form}' takes a path and nothing else"
         return Claim(doc, line_number, form, parts[1], text=None, count=None), None
 
+    if form == CHECKSUM_FORM:
+        return parse_checksum_marker(doc, line_number, parts)
+
     if form not in FORMS_TAKING_TEXT:
-        known = ", ".join(sorted(FORMS_TAKING_TEXT + FORMS_TAKING_PATH_ONLY))
+        known = ", ".join(sorted(FORMS_TAKING_TEXT + FORMS_TAKING_PATH_ONLY + (CHECKSUM_FORM,)))
         return None, f"'{form}' is not a form this understands (try one of: {known})"
 
     if form == "count":
@@ -177,6 +192,15 @@ def collect(source_dir: Path, docs_dir: Path) -> tuple[list[Claim], list[str]]:
     return claims, malformed
 
 
+def check_checksum(claim: Claim, path: Path) -> str | None:
+    """Test a claim that a file has a checksum. Returns the reason it failed, or None if it holds."""
+    checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    if checksum == claim.text:
+        return None
+    return (f"{claim.target} has changed since what the document says of it was established: its checksum is now {checksum}. "
+            "Establish it again before writing the new checksum")
+
+
 def check(claim: Claim, source_dir: Path) -> str | None:
     """Test one claim. Returns the reason it failed, or None if it holds."""
     path = source_dir / claim.target
@@ -190,6 +214,9 @@ def check(claim: Claim, source_dir: Path) -> str | None:
         # Not the same failure as the text being absent, and worth saying differently: the
         # claim has stopped describing anything at all, so nobody can tell what it meant.
         return f"{claim.target} is not a file, so the claim describes nothing"
+
+    if claim.form == CHECKSUM_FORM:
+        return check_checksum(claim, path)
 
     body = path.read_text(errors="replace")
     occurrences = body.count(claim.text)

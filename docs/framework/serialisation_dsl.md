@@ -91,9 +91,9 @@ starts; a send over it is refused to its caller, and a received message over it 
 connection. A limit on an application's own messages, such as the order gateways' limit on the
 size of an order ([BUG-0324](../bug_list.md#bug_0324)), is set by that application.
 
-Whether the DSL should let a definition declare a maximum, for example a list of at most 100
-entries or a string of at most 64 bytes, so that the generated code refuses a message that breaks
-it and every program agrees on the largest encoding, is not decided ([BUG-0329](../bug_list.md#bug_0329)).
+The DSL does not let a definition declare a maximum, such as a string of at most 64 bytes. It would
+be a second limit beside the one each venue sets for its gateways, and the two could disagree
+([BUG-0329](../bug_list.md#bug_0329)).
 
 ### Enums
 

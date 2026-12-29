@@ -2,19 +2,20 @@
 
 | | |
 |---|---|
-| Bugs recorded | 403 |
-| Open | 51 (20 defects, 31 tasks) |
-| Closed | 352 |
-| Next id | BUG-0404 |
+| Bugs recorded | 404 |
+| Open | 48 (19 defects, 29 tasks) |
+| Closed | 356 |
+| Next id | BUG-0405 |
 
 ## Open bugs by severity
 
-2 high, 26 medium, 23 low.
+3 high, 27 medium, 18 low.
 
 | Id | Severity | Kind | Title |
 |---|---|---|---|
 | [BUG-0222](#bug_0222) | high | task | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high | task | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
+| [BUG-0398](#bug_0398) | high | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
 | [BUG-0045](#bug_0045) | medium | task | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium | task | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium | task | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -40,7 +41,8 @@
 | [BUG-0375](#bug_0375) | medium | task | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium | task | No scenario withholds a record from a component catching up, to check that it refuses to act |
 | [BUG-0381](#bug_0381) | medium | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
-| [BUG-0398](#bug_0398) | medium | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
+| [BUG-0383](#bug_0383) | medium | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
+| [BUG-0404](#bug_0404) | medium | defect | The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters |
 | [BUG-0060](#bug_0060) | low | task | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0104](#bug_0104) | low | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0216](#bug_0216) | low | task | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
@@ -55,15 +57,10 @@
 | [BUG-0312](#bug_0312) | low | task | The long run of the lease model that matches the code is not repeated on any schedule |
 | [BUG-0313](#bug_0313) | low | task | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0325](#bug_0325) | low | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
-| [BUG-0329](#bug_0329) | low | task | A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself |
-| [BUG-0331](#bug_0331) | low | task | Try taking writes to the WAL file off the sequencer's thread altogether |
-| [BUG-0347](#bug_0347) | low | defect | A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted |
 | [BUG-0352](#bug_0352) | low | defect | A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second |
-| [BUG-0353](#bug_0353) | low | defect | Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path |
 | [BUG-0355](#bug_0355) | low | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 | [BUG-0356](#bug_0356) | low | defect | A component still catching up on the day's records when the trading day ends can miss the end of the day, because the publisher may stop 10 seconds after it |
 | [BUG-0367](#bug_0367) | low | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
-| [BUG-0383](#bug_0383) | low | task | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
 
 ---
 
@@ -212,43 +209,6 @@ event; the whole viewer from 2.35 to 2.71 seconds to 1.95 to 2.30.
 **What is wanted.** A profile of the main thread in steady running, to confirm that the copying takes most of what is left. Then
 change the order book to add to an order in place and to copy only for the page, every half second.
 
-### BUG-0353: Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path {#bug_0353}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-21 |
-| Recorded | 2026-12-21 |
-| How | Comparing the order round trip with the order activity recorder off and on, in alternating runs. Each run sends 10 bursts of 1,000 orders at 1,000 a second to FIX gateway a from a load client on cores 0 and 1, on fresh WALs, the venue started a few seconds before |
-| Impact | Where the recorder, Kafka and the order viewer run on the same machine as the order path, as in the development environment, every order takes about 5 to 8 microseconds longer at the median and over 30 longer at the 99th percentile. The recorder and Kafka alone add about 2 to 4 at the median. In production Kafka runs on machines of its own, and how much of the effect would remain is not measured |
-| Description | The order path's components run on cores 2 to 15 of this machine, an Intel Core i9-14900F, and every other program, the recorder, Kafka, the schema registry and the order viewer among them, on cores 16 to 31, through the `background_tier` wrapper that `scripts/devenv.py` starts every program with. Cores 2 to 15 are the processor's performance cores and 16 to 31 its efficiency cores. They share no core, but they share the processor's 36 MB cache and its path to memory. Work on cores 16 to 31 that reads and writes much memory slows every stage of the order path by about the same share |
-
-Measured on 21 December 2026 with the machine in measurement mode (`scripts/measurement_machine.py --on`), three runs of each
-condition, alternated. The order round trip at FIX gateway a, the median and the 99th percentile of each run:
-
-| Condition | Median | 99th percentile |
-|---|---|---|
-| Recorder off | 79.4 to 82.6 µs | 90.0 to 107.9 µs |
-| Recorder on, the order viewer not started | 83.6 to 83.7 µs | 97.5 to 98.9 µs |
-| Recorder on, with the order viewer | 86.5 to 87.6 µs | 128.1 to 131.6 µs |
-| Recorder off, two loops that only compute, on cores 16 and 17 | 84.2 to 84.5 µs | 94.9 to 97.2 µs |
-| Recorder off, two loops that copy 64 MB over and over, on cores 16 and 17 | 95.3 to 95.4 µs | 114.1 to 114.2 µs |
-
-The two kinds of loop keep cores 16 to 31 equally busy, 13.5 to 14.2% of their time, the same as the recorder with the viewer.
-The loops that copy memory slow the order path about three times as much as those that only compute, and more than the recorder
-does. In every condition the extra time grows steadily along the path: with the recorder on and the viewer running, 1.9 µs at
-the sequencer, 5.8 µs at the matching engine and 9.3 µs when the execution report is back at the gateway, and the matching engine's
-own work on an order takes longer too, although it does nothing for the recorder. The clock speed of cores 2 to 15, read from
-`scaling_cur_freq`, varies from run to run between about 3,450 and 3,900 MHz in every condition and does not follow the load.
-
-In the order viewer's first seconds most of its processor time is the Java runtime compiling it, and each run measures those
-seconds, which is why the viewer weighs so heavily here; [BUG-0355](#bug_0355) records its cost when it has finished starting.
-
-**What is wanted.** Nothing in the venue: the recorder adds little, and the rest is where programs are placed on this machine.
-What would settle the production case is the same comparison on a machine like the production ones, with Kafka on machines of its
-own. On this machine, a latency figure is to be measured with nothing heavy on the other cores, which
-[the latency findings](operations/latency_findings.md) state.
-
 ### BUG-0352: A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second {#bug_0352}
 
 | | |
@@ -273,24 +233,6 @@ again with that change.
 **What is wanted.** Make the run again and find what the catch-up waits on in its slow part: the leading sequencer's reading of its
 WAL, its sending, or the engine's applying. Then decide whether it needs to be faster, against how long the venue may go without a
 standby.
-
-### BUG-0347: A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted {#bug_0347}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-17 |
-| Recorded | 2026-12-17 |
-| How | Once, in the unit tests of the developer loop at 11:50 on 17 Dec 2026; the same test passed 200 times in a row run on its own straight after |
-| Impact | The developer loop stops at its build step now and then although nothing is wrong with the code being tested |
-| Description | `LoggedCommandIdentifiersBuilderTest.SegmentsDeletedByCuttingTheWalBackArePassedOverAndTheBuildFinishes` lists the WAL's segments, cuts the WAL back so that the later segments are deleted, checks that at least one listed segment is gone, and then has the build read the listed segments, expecting it to pass over at least one it cannot read. The WAL's helper thread keeps segments ready ahead of the one being written, so after the cut it creates again some of the segments the cut deleted, at a time of its own. When the machine is busy it can do so after the test has checked and before the build reads them, so every listed segment can be read, and the test's last two checks fail. That is the explanation the code gives; the failure has not been made to happen on demand |
-
-The test now closes the WAL, and its helper thread with it, straight after the cut, so that which segments are missing cannot change
-between the check and the build. With that change the builder's tests passed 300 times in a row while four other processes kept the disk
-busy; they had also passed 200 times without it, so this does not show the change cures the failure.
-
-**What is wanted.** No recurrence over the developer loop's runs in the coming weeks, after which this entry is closed. If it fails
-again, the explanation above is wrong, and the test's times are to be logged to find the real one.
 
 ### BUG-0332: With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages {#bug_0332}
 
@@ -319,50 +261,6 @@ BUG-0175, to find what the follower waits for when it stalls, and whether the le
 waiting for a processor when its queue grows; then a fix for each.
 
 **Principles.** None broken on what is known; F4 if the follower's stall proves to be a wait for the disk.
-
-### BUG-0331: Try taking writes to the WAL file off the sequencer's thread altogether {#bug_0331}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-12-11 |
-| Recorded | 2026-12-11 |
-| How | Asked for by Andrew on 11 December 2026, when choosing how to remove the journal waits of [BUG-0175](#bug_0175) |
-| Impact | The sequencer's thread writes every order into a memory-mapped file, so whatever the kernel does when a page of that file is first written, or written again after it has been saved to disk, happens on the thread every order waits for |
-| Description | The order-handling thread copies each WAL record into a mapped segment of the WAL file. Making every page writable before the thread reaches it removes the waits measured so far, but the thread still writes to a file. The more thorough design is for the thread to write only to memory the kernel never has to save, and for another thread to write that memory to the WAL file |
-
-**What is wanted.** An experiment, not a decision already made: the order-handling thread appends to memory that is
-not a file, and a thread of its own copies it into the WAL file. To be settled by the experiment: how a record
-written to memory and not yet to the file stays durable enough, since replication to the follower sequencer is what
-the venue relies on now and the file's role in recovery after a restart must not change; how the two threads pass
-records without a lock (principle F2); what happens when the writing thread falls behind; and whether the order
-path's latency, measured with the four-session load runs, improves on the change of BUG-0175.
-
-**Principles.** F4, no order-handling thread waits for the disk.
-
-### BUG-0329: A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself {#bug_0329}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-12-10 |
-| Recorded | 2026-12-10 |
-| How | Left open when BUG-0327 was closed, at Andrew's request |
-| Impact | The largest length of each field a member sends is checked by each order gateway separately, from its own configuration, after the generated decoder has read the field. A decoder used without such a check reads a list or a string of any length up to the largest message |
-| Description | In the serialisation language a `list`, a `string` and a `bytes` field each carry a four-byte count, and a message definition has no way to say how large that count may be. So the generated code cannot refuse a field longer than the definition intends, and every program that reads a message must make its own check, as the order gateways do with `fix_common::OrderFieldLimits` |
-
-**Where.** The serialisation language and its generators, under `python/dsl/`; the section "No maximum length can
-be declared" of [serialisation_dsl.md](framework/serialisation_dsl.md); and the gateways' own checks,
-`applications/fix_common/OrderFieldChecks.hpp`.
-
-**What is wanted.** A decision with Andrew on whether a definition may declare a largest length, for example a list
-of at most 100 entries or a string of at most 64 bytes, so that the generated decoder refuses a message that breaks
-it and every program agrees on the largest encoding of each message. If it is wanted, a design that says how the
-declared limits sit beside the gateways' configured limits, which differ from field to field and are set by each
-venue ([BUG-0324](#bug_0324)), and whether a limit declared in a definition can be changed without changing the wire
-format.
 
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 
@@ -467,9 +365,14 @@ list's code, and record the result in the findings.
 **Where.** The result is in the table in section 4.2 of `docs/availability/tla/findings.md`, with the chance that two
 states shared a fingerprint (0.4% from the fingerprints seen, 8% by TLC's cautious formula).
 
-**What to do.** Run it on a schedule, at the committed configuration, and record the fingerprint function used. A
-second run with a different fingerprint function is a reasonable use of machine time; it narrows the estimate and
-does not turn it into a proof that every state was visited.
+**The model has changed since the run.** The run was made on 7 November 2026. On 21 November the leading sequencer's statement was added to
+`MajorityLeaseHA.tla`, behind the constant `SequencerDenies`, which `MajorityLeaseHA.cfg` sets to `FALSE`. With it `FALSE` no action of the
+statement can happen, so the result should be the same, but the model as it is now has not been run with this configuration.
+
+**What to do.** Run the model once more as it is now, and record the result, with a checksum of `MajorityLeaseHA.tla` and of
+`MajorityLeaseHA.cfg` beside it that `scripts/check_doc_claims.py` compares with the files. A later change to either then fails the
+documentation checks until the run has been repeated. A run on a schedule is not wanted: repeating it on a model that has not changed says
+little.
 
 ### BUG-0311: The build reruns only the model configurations that must fail, not the ones that must pass {#bug_0311}
 
@@ -2173,15 +2076,29 @@ as sends to a connection that has gone are reported (`sends_to_gone_connections_
 is kept for a connection that stays stopped for longer than some limit, which is what would mean a stuck application.
 A test that keeps a connection's buffer filling and checks how many lines are logged.
 
-### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
+### BUG-0404: The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters {#bug_0404}
 
 | | |
 |---|---|
 | Severity | medium |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| How | Reading `InboundConnectionManager::on_data_ready` for [BUG-0381](#bug_0381) |
+| Impact | A heap call can take a lock or ask the operating system for memory, so it can delay the reactor thread, which carries every order, at any read from a member |
+| Description | Each read copies the peer's address and port into a string, although only a line about a failure needs it. A string of up to 15 characters is held without the heap. `127.0.0.1:50000` is exactly 15, so no check on one machine shows it; `192.168.1.10:50001` is 18, so in production every read makes a heap call |
+
+**What is wanted.** The address is used where it is held, not copied. A test in which the peer's address has more than 15 characters, which
+an address such as `127.100.100.100` gives on one machine, counts the reactor thread's heap calls while it reads, and requires none.
+
+### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
+
+| | |
+|---|---|
+| Severity | high |
 | Found | 2026-12-28 |
 | Recorded | 2026-12-28 |
 | How | Reading the code for [BUG-0397](#bug_0397). It has not been reproduced |
-| Impact | A FIX member that asks for messages again, from before a change of sequencer leader, may be sent reports on numbers one or a few away from the ones they had |
+| Impact | A FIX member that asks for messages again, from before a change of sequencer leader, may be sent reports on numbers one or a few away from the ones they had, and so be left with a wrong picture of what happened to its orders |
 | Description | A resend finds its reports by counting the member's reports back from the last one its gateway sent, and expects one report in the WAL for each number that held one. A report the old leader wrote to the WAL and died before forwarding has no number. The new leader writes it to the WAL again, and forwards that copy. The WAL then holds two records for one number, and the count for any report before them is one too many |
 
 **What is to be done.** First show it with a test: a leader that stops between writing a report and forwarding it, and then a
@@ -2193,12 +2110,12 @@ request names a record and nothing has to be counted across a change of leader.
 
 | | |
 |---|---|
-| Severity | low |
+| Severity | medium |
 | Kind | task |
 | Found | 2026-12-26 |
 | Recorded | 2026-12-26 |
 | How | [BUG-0361](#bug_0361), batch 1c-ii: a fault that removed the step was caught by no test in three runs, and a fault that relaxed the memory ordering of the same step by none in five under ThreadSanitizer |
-| Impact | None is known: reading the code shows the step is there and correct. Were it lost, each time the race happened one slab, 64 KiB by default, would never be reclaimed; nothing would be corrupted and no message lost |
+| Impact | Every message the venue sends takes its memory from this allocator, and a change that broke this step would pass every test. Reading the code shows the step is there and correct. Were it lost, each time the race happened one slab, 64 KiB by default, would never be reclaimed; nothing would be corrupted and no message lost |
 | Description | The code that handles this race is believed right, but no test can make the race happen, so a change that broke it would not be noticed |
 
 **What happens now.** Each slab counts one reference for every chunk handed out and not yet given back, and one more
@@ -2220,6 +2137,83 @@ thread, lets `allocate` continue, and checks that the slab is reclaimed. It shou
 removed, and to give a ThreadSanitizer report with the exchange relaxed.
 
 ## Closed
+
+### BUG-0329: A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself {#bug_0329}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-10 |
+| Recorded | 2026-12-10 |
+| Fixed | 2026-12-29 -- closed without a change to the venue, agreed with Andrew: a message definition does not declare the longest a field may be |
+| How | Left open when BUG-0327 was closed, at Andrew's request |
+| Impact | The largest length of each field a member sends is checked by each order gateway separately, from its own configuration, after the generated decoder has read the field. A decoder used without such a check reads a list or a string of any length up to the largest message |
+| Description | In the serialisation language a `list`, a `string` and a `bytes` field each carry a four-byte count, and a message definition has no way to say how large that count may be. So the generated code cannot refuse a field longer than the definition intends, and every program that reads a message must make its own check, as the order gateways do with `fix_common::OrderFieldLimits` |
+
+Each order gateway checks every field a member sends against limits that the venue sets for itself, and a limit in a message definition would
+be a second one that could disagree with it. A decoder is bounded without it: no message is longer than
+`ReactorConfiguration::largest_message_bytes`, and the generated decoders refuse a count or a length that the message could not hold.
+
+### BUG-0331: Try taking writes to the WAL file off the sequencer's thread altogether {#bug_0331}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-11 |
+| Recorded | 2026-12-11 |
+| Fixed | 2026-12-29 -- closed without a change to the venue, agreed with Andrew: it is an experiment, and no measurement calls for it |
+| How | Asked for by Andrew on 11 December 2026, when choosing how to remove the journal waits of [BUG-0175](#bug_0175) |
+| Impact | The sequencer's thread writes every order into a memory-mapped file, so whatever the kernel does when a page of that file is first written, or written again after it has been saved to disk, happens on the thread every order waits for |
+| Description | The order-handling thread copies each WAL record into a mapped segment of the WAL file. Making every page writable before the thread reaches it removes the waits measured so far, but the thread still writes to a file. The more thorough design is for the thread to write only to memory the kernel never has to save, and for another thread to write that memory to the WAL file |
+
+[BUG-0175](#bug_0175) removed the waits that were measured when the sequencer's thread writes to the WAL file. Writing through memory and a
+second thread would add risk where no order may be lost, for a gain that has not been shown. A measurement in which writing to the WAL file
+delays orders would be the reason to try it.
+
+### BUG-0347: A unit test of the build of logged command identifiers can fail when the WAL's helper thread makes again a segment the test deleted {#bug_0347}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-17 |
+| Recorded | 2026-12-17 |
+| Fixed | 2026-12-29 -- closed without a change to the venue, agreed with Andrew: the test closes the WAL before it checks, and has not been seen to fail since |
+| How | Once, in the unit tests of the developer loop at 11:50 on 17 Dec 2026; the same test passed 200 times in a row run on its own straight after |
+| Impact | The developer loop stops at its build step now and then although nothing is wrong with the code being tested |
+| Description | `LoggedCommandIdentifiersBuilderTest.SegmentsDeletedByCuttingTheWalBackArePassedOverAndTheBuildFinishes` lists the WAL's segments, cuts the WAL back so that the later segments are deleted, checks that at least one listed segment is gone, and then has the build read the listed segments, expecting it to pass over at least one it cannot read. The WAL's helper thread keeps segments ready ahead of the one being written, so after the cut it creates again some of the segments the cut deleted, at a time of its own. When the machine is busy it can do so after the test has checked and before the build reads them, so every listed segment can be read, and the test's last two checks fail. That is the explanation the code gives; the failure has not been made to happen on demand |
+
+The test closes the WAL, and the helper thread that keeps segments ready with it, before it checks which segments are gone. No failure has
+been recorded since 17 December 2026. The cause was not proved, so if the test fails again this entry is to be opened again, and the times
+of the test's steps logged to find it.
+
+### BUG-0353: Memory-heavy work on the development machine's other cores, such as Kafka's and the order viewer's, slows every stage of the order path {#bug_0353}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| Fixed | 2026-12-29 -- closed without a change to the venue, agreed with Andrew: the cause is known, and nothing in the venue is to change |
+| How | Comparing the order round trip with the order activity recorder off and on, in alternating runs. Each run sends 10 bursts of 1,000 orders at 1,000 a second to FIX gateway a from a load client on cores 0 and 1, on fresh WALs, the venue started a few seconds before |
+| Impact | Where the recorder, Kafka and the order viewer run on the same machine as the order path, as in the development environment, every order takes about 5 to 8 microseconds longer at the median and over 30 longer at the 99th percentile. The recorder and Kafka alone add about 2 to 4 at the median. In production Kafka runs on machines of its own, and how much of the effect would remain is not measured |
+| Description | The order path's components run on cores 2 to 15 of this machine, an Intel Core i9-14900F, and every other program, the recorder, Kafka, the schema registry and the order viewer among them, on cores 16 to 31, through the `background_tier` wrapper that `scripts/devenv.py` starts every program with. Cores 2 to 15 are the processor's performance cores and 16 to 31 its efficiency cores. They share no core, but they share the processor's 36 MB cache and its path to memory. Work on cores 16 to 31 that reads and writes much memory slows every stage of the order path by about the same share |
+
+Measured on 21 December 2026 with the machine in measurement mode (`scripts/measurement_machine.py --on`), three runs of each
+condition, alternated. The order round trip at FIX gateway a, the median and the 99th percentile of each run:
+
+| Condition | Median | 99th percentile |
+|---|---|---|
+| Recorder off | 79.4 to 82.6 µs | 90.0 to 107.9 µs |
+| Recorder on, the order viewer not started | 83.6 to 83.7 µs | 97.5 to 98.9 µs |
+| Recorder on, with the order viewer | 86.5 to 87.6 µs | 128.1 to 131.6 µs |
+| Recorder off, two loops that only compute, on cores 16 and 17 | 84.2 to 84.5 µs | 94.9 to 97.2 µs |
+| Recorder off, two loops that copy 64 MB over and over, on cores 16 and 17 | 95.3 to 95.4 µs | 114.1 to 114.2 µs |
+
+The components of the order path share the processor's cache and its path to memory with whatever runs on this machine's other cores. In
+production Kafka runs on machines of its own. [The latency findings](operations/latency_findings.md) hold the measurements, and say that a
+latency figure on this machine is to be measured with nothing heavy running on the other cores.
 
 ### BUG-0363: Every reactor thread calls the heap about four times a second, from its housekeeping tick, and the heap check does not look at reactor threads {#bug_0363}
 

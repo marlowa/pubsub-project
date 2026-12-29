@@ -48,7 +48,7 @@ what is known to be wrong, and where anyone picking it up should start.
 
 ## What is known to be wrong
 
-The [bug list](bug_list.md) holds 51 open entries, 2 of them high severity. Each one is judged,
+The [bug list](bug_list.md) holds 48 open entries, 3 of them high severity. Each one is judged,
 with its evidence, in [the review of the bug list](bug_review.md), which also sets the order in which
 they are being fixed. The ones most likely to matter first, by design area:
 
@@ -67,8 +67,8 @@ they are being fixed. The ones most likely to matter first, by design area:
   cannot decode a member's command refuses it with an execution report, and goes on to the next command
   ([BUG-0326](bug_list.md#bug_0326), closed). Every other part of the venue logs a message from another
   part that it cannot decode at Error, and each process has one largest message, 1 MiB, with a send over it refused
-  ([BUG-0327](bug_list.md#bug_0327), closed). Whether a message definition should declare how long a list or a string
-  may be is still to decide ([BUG-0329](bug_list.md#bug_0329)).
+  ([BUG-0327](bug_list.md#bug_0327), closed). A message definition does not declare how long a list or a string may
+  be ([BUG-0329](bug_list.md#bug_0329), closed).
 - **High availability.** The machinery is in the library, as agreed in
   [ha_in_the_library.md](availability/ha_in_the_library.md) and
   [ha_library_boundary.md](availability/ha_library_boundary.md). A matching engine that stays connected and
