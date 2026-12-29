@@ -129,7 +129,7 @@ It carries these beyond the identity, each for a reason:
   every reconnect sees a break it cannot reconcile.
 - **`inbound_seq_num`.** The next number the venue expects from the member, so the next gateway
   goes on checking the member's numbering from where it was.
-- **`report_seq_nums`.** Which of those numbers held an execution report. This is the subject of
+- **`report_seq_nums`.** Which of those numbers held an execution report, and where those reports are in the WAL. This is the subject of
   [Resend provenance](resend_provenance.md); the short version is below.
 - **`last_report_delivered`.** The log sequence number of the last execution report delivered to
   the member, so the sequencer knows which reports the member has not been given (below). Only the FIX gateway

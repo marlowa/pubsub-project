@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 47 open entries, and each is judged below. The figures:
+There are 46 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 47 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0407, the environment files |
 | New requirement | 7 |
-| Investigation | 13 |
+| Investigation | 12 |
 | Test or tool | 14 |
 | Defect that breaks no principle | 4: BUG-0309, BUG-0405, BUG-0406, BUG-0408 |
 
@@ -187,12 +187,11 @@ of it. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-Four entries.
+One entry.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0291](bug_list.md#bug_0291): while one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
-| [BUG-0398](bug_list.md#bug_0398): after a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again | **Investigation** | Found by reading the code on 28 December 2026, and not reproduced | A test that stops a leader between writing a report and forwarding it, and then has the member ask for its messages again |
 
 
 ## 5. The gateways and what a member sees

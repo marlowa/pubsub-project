@@ -47,9 +47,11 @@
 #include <OrderFieldChecks.hpp>
 #include <OrderTextChecks.hpp>
 #include <RefusedCommand.hpp>
+#include <ReportSeries.hpp>
 #include <RequestRefusal.hpp>
 #include <ResendSummary.hpp>
 #include <SentAgainEnvelope.hpp>
+#include <SeqNumRangeWire.hpp>
 #include <SeqNumRanges.hpp>
 #include <TradingSession.hpp>
 
@@ -754,6 +756,11 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
                    "answered, and the member is sent nothing",
                    envelope.seq_no, envelope.has_sender_comp_id ? envelope.sender_comp_id : std::string_view{"(none)"},
                    envelope.has_cl_ord_id ? envelope.cl_ord_id : std::string_view{"(none)"});
+        // The WAL holds a report that has no number, so the ones before and after it are not counted together in a resend.
+        if (FixSession* member = envelope.has_gateway_session_connection_id ? find_session_by_conn_id(envelope.gateway_session_connection_id) : nullptr;
+            member != nullptr) {
+            member->report_series.broken();
+        }
         release_pdu_payload(message);
         return;
     }
@@ -837,8 +844,9 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
         }
         ++session.deferred_reports;
         session.deferred_report_bytes += static_cast<int64_t>(envelope.payload.size);
-        session.deferred_execution_reports.push_back(FixSession::DeferredReport{
-            std::vector<uint8_t>(envelope.payload.data, envelope.payload.data + envelope.payload.size), envelope.seq_no, envelope.poss_resend});
+        session.deferred_execution_reports.push_back(
+            FixSession::DeferredReport{std::vector<uint8_t>(envelope.payload.data, envelope.payload.data + envelope.payload.size), envelope.seq_no,
+                                       envelope.poss_resend, false, message.connection_id().get_value(), highest_leader_epoch_seen_});
         release_pdu_payload(message);
         return;
     }
@@ -857,7 +865,8 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
     // FixMessageWriter frames the header backward.
     // The engine marks a report it cannot prove is new; the gateway is where that becomes a
     // field the member reads. See R-0122.
-    if (!send_execution_report_to_session(session, view, envelope.seq_no, envelope.poss_resend)) {
+    const fix_common::SeriesStep step = session.report_series.next(message.connection_id().get_value(), highest_leader_epoch_seen_, envelope.seq_no);
+    if (!send_execution_report_to_session(session, view, envelope.seq_no, envelope.poss_resend, step)) {
         release_pdu_payload(message);
         return;
     }
@@ -887,15 +896,18 @@ void FixOrderGatewayThread::on_framework_pdu_message(const pubsub_itc_fw::EventM
 }
 
 bool FixOrderGatewayThread::send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, int64_t log_seq_no,
-                                                             bool poss_resend) {
+                                                             bool poss_resend, fix_common::SeriesStep step) {
     const std::string_view wire = encode_report_for_session(session, view, session.layer.next_outbound(), std::nullopt, poss_resend);
     if (wire.empty()) {
+        session.report_series.broken();
         return false;
     }
+    session.report_series_step = step;
     // The report's sequence number in the sequencer's WAL goes with it, so that the number it took is recorded as one
     // that held a report, and a later resend puts it back on the same number.
     const size_t size = wire.size();
     if (!session.layer.send_encoded(wire, log_seq_no)) {
+        session.report_series.broken();
         return false;
     }
     count_report_sent(session, size);
@@ -1380,7 +1392,9 @@ void FixOrderGatewayThread::start_resend(FixSession& session, int32_t begin_seq_
     // have been sent by a different gateway instance entirely. The session layer gap-fills the numbers that held
     // anything else, as FIX asks: application messages are resent, with PossDupFlag=Y, and only the administrative
     // remainder is gap-filled.
-    send_replay_request(session);
+    session.replay_next_seq_num = session.layer.resend_position();
+    session.replay_reports_placed = 0;
+    const bool asked = send_replay_request(session);
 
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "FixOrderGatewayThread: connection {} comp_id='{}' ResendRequest BeginSeqNo={} EndSeqNo={} -- requesting this session's reports from the "
@@ -1391,14 +1405,33 @@ void FixOrderGatewayThread::start_resend(FixSession& session, int32_t begin_seq_
                session.layer.next_outbound());
     report(pubsub_itc_fw_app::ResendRequested{session.layer.comp_id(), session.connection_id.get_value(), begin_seq_no, end_seq_no, session.replay_request_id,
                                               session.layer.next_outbound()});
+    if (!asked) {
+        // None of the numbers held a report, so they are all gap-filled.
+        finish_replay(session);
+    }
 }
 
-void FixOrderGatewayThread::send_replay_request(FixSession& session) {
+bool FixOrderGatewayThread::send_replay_request(FixSession& session) {
     // A new identifier each time, so that records and completions still arriving for an earlier
     // request -- one sent before a change of leader -- find no session and are ignored.
     session.replay_request_id = ++next_replay_request_id_;
     session.replay_answer_from = pubsub_itc_fw::ConnectionID{};
-    const int first_wanted = session.layer.resend_position();
+    // One report for each number in the range that held one, and not one for each number: a report too many would land on a number that held a Logon or a
+    // heartbeat, and the member, which counts every message it is handed, would come out of the resend with a different count from
+    // the venue. The rest of the numbers are gap-filled as the reports are placed.
+    //
+    // Counted from where the resend has reached, not from where it began. When this asks again after a change of leader, the reports
+    // already placed on the member's numbers are not asked for a second time, so the member never receives a number twice.
+    //
+    // Only the reports of one series are asked for at once (fix_common::SeqNumRange), so that the sequencer never counts past a report
+    // that is in the WAL twice (docs/bug_list.md, BUG-0398). The rest are asked for when the answer has come.
+    const std::optional<fix_common::ReportsToFetch> fetch =
+        fix_common::seq_num_ranges::first_to_fetch(session.report_seq_nums, session.replay_next_seq_num, session.layer.resend_end());
+    if (!fetch.has_value()) {
+        return false;
+    }
+    session.replay_next_seq_num = fetch->from_seq_num;
+    session.replay_request_to_seq_num = fetch->to_seq_num;
 
     pubsub_itc_fw_app::SessionReplayRequest request{};
     request.request_id = session.replay_request_id;
@@ -1409,33 +1442,13 @@ void FixOrderGatewayThread::send_replay_request(FixSession& session) {
     // member's own BeginSeqNo cannot serve as one, because it is a FIX session number and
     // the WAL is numbered by the venue's own sequence.
     request.from_seq_no = 0;
-    // Ask for exactly the gap the member described, and no more. The sequencer returns the
-    // most recent that many reports, which is what a member has missed -- it is the tail of
-    // its stream that went undelivered, never the beginning. Asking for everything gets the
-    // session's whole retained history: far more messages than the member has room for in
-    // its gap, oldest first, so the messages it actually wants never arrive.
-    // One report per number in the range that actually held one -- not one per number.
-    //
-    // Asking for one per number is BUG-0051: the surplus land on numbers that held a Logon or a
-    // heartbeat, the member counts every message it is handed, and the two sides come out of
-    // the resend one apart for each. What the record covers is what the venue can replay, and
-    // the rest is gap-filled during placement.
-    //
-    // Counted from where the resend has reached, not from where it began. When this asks again
-    // after a change of leader, the reports already placed on the member's numbers are not asked
-    // for a second time, so the member never receives a number twice.
-    const int wanted = fix_common::seq_num_ranges::count_in(session.report_seq_nums, first_wanted, session.layer.resend_end());
-    request.max_records = wanted > 0 ? wanted : 1;
-
-    // And which reports those are, rather than trusting the sequencer to guess the end of the
-    // stream the member meant. The reports above this range are recent ones, so the record
-    // covers them and they can be counted exactly. Without this a bounded request out of the
-    // middle of a session's history is answered with the most recent reports wearing the
-    // numbers asked for -- BUG-0053.
-    request.skip_most_recent = fix_common::seq_num_ranges::count_in(session.report_seq_nums, session.layer.resend_end() + 1, session.layer.next_outbound() - 1);
-    // The WAL can hold reports for the member that it has yet to be sent, and that have no number. They are not to be counted.
-    request.numbered_through = session.last_report_delivered;
+    request.max_records = fetch->count;
+    // Which reports those are: the last of the series' reports that the gateway has a number for, by its place in the WAL, and how many to pass over
+    // counting back from it. Newer reports for the member may be in the WAL without a number yet, and are not to be counted.
+    request.skip_most_recent = fetch->skip;
+    request.numbered_through = fetch->last_wal_seq_no;
     forward_pdu_to_sequencers(pubsub_itc_fw_app::SessionReplayRequest::message_pdu_id, request);
+    return true;
 }
 
 void FixOrderGatewayThread::send_waiting_replay_requests_again(int32_t new_epoch) {
@@ -1449,7 +1462,11 @@ void FixOrderGatewayThread::send_waiting_replay_requests_again(int32_t new_epoch
             continue;
         }
         const int64_t previous_request_id = session.replay_request_id;
-        send_replay_request(session);
+        if (!send_replay_request(session)) {
+            // The old leader's answer had already given every report wanted, and only its completion is missing.
+            finish_replay(session);
+            continue;
+        }
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "FixOrderGatewayThread: connection {} comp_id='{}' a new sequencer leads (epoch {}) while a resend waits -- asking it for {}..{} "
                    "(request_id={}, replacing request_id={})",
@@ -1772,7 +1789,7 @@ void FixOrderGatewayThread::handle_session_bound_ack(const pubsub_itc_fw::EventM
     // it does not cover gets gap-filled rather than guessed at.
     session->report_seq_nums.clear();
     for (size_t index = 0; index < view.report_seq_nums.size; ++index) {
-        session->report_seq_nums.push_back(fix_common::SeqNumRange{view.report_seq_nums.data[index].from_seq_num, view.report_seq_nums.data[index].to_seq_num});
+        session->report_seq_nums.push_back(fix_common::session_wire::from_wire(view.report_seq_nums.data[index]));
     }
     session->report_seq_nums_shipped_to = view.outbound_seq_num - 1;
 
@@ -1809,6 +1826,17 @@ void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::Ev
         return;
     }
 
+    // The number this report was first sent on. The next report of the answer goes on the next number that held one, whether or not
+    // this one can be placed: a report that cannot be decoded leaves its own number to be gap-filled, and moves no other.
+    if (session->replay_next_seq_num > session->replay_request_to_seq_num) {
+        return;
+    }
+    const int32_t place_on = session->replay_next_seq_num;
+    do {
+        ++session->replay_next_seq_num;
+    } while (session->replay_next_seq_num <= session->replay_request_to_seq_num &&
+             !fix_common::seq_num_ranges::covers(session->report_seq_nums, session->replay_next_seq_num));
+
     pubsub_itc_fw_app::ExecutionReportView report{};
     size_t report_consumed = 0;
     size_t report_needed = 0;
@@ -1821,7 +1849,7 @@ void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::Ev
     // The session layer gap-fills the run of numbers before it that held something the venue cannot replay, so that
     // this report lands on a number that held one. Nothing is placed past the range the member asked for: the sequencer
     // returns whole records and can hand back more than the gap needs.
-    const std::optional<int32_t> seq_num = session->layer.next_resend_number();
+    const std::optional<int32_t> seq_num = session->layer.next_resend_number(place_on);
     if (!seq_num.has_value()) {
         return;
     }
@@ -1834,6 +1862,7 @@ void FixOrderGatewayThread::handle_session_replay_record(const pubsub_itc_fw::Ev
         return;
     }
     session->layer.send_resent(wire);
+    ++session->replay_reports_placed;
     ++execution_reports_replayed_;
 }
 
@@ -1873,16 +1902,25 @@ void FixOrderGatewayThread::handle_session_replay_complete(const pubsub_itc_fw::
     if (!takes_replay_answer_from(session, message.connection_id())) {
         return;
     }
-    finish_replay(session, view.record_count, view.truncated, view.last_seq_no);
+    session.replay_next_seq_num = session.replay_request_to_seq_num + 1;
+    // The reports after a change of leader are of another series, and are asked for separately. An answer that was cut short is the end.
+    if (!view.truncated && send_replay_request(session)) {
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "FixOrderGatewayThread: connection {} comp_id='{}' resend goes on with the reports from {} on, which were sent after a change of sequencer "
+                   "leader or another break in the reports (request_id={})",
+                   session.connection_id.get_value(), session.layer.comp_id(), session.replay_next_seq_num, session.replay_request_id);
+        return;
+    }
+    session.replay_truncated = view.truncated;
+    session.replay_last_seq_no = view.last_seq_no;
+    finish_replay(session);
 }
 
-void FixOrderGatewayThread::finish_replay(FixSession& session, int32_t record_count, bool truncated, int64_t last_seq_no) {
-    session.replay_truncated = truncated;
-    session.replay_last_seq_no = last_seq_no;
+void FixOrderGatewayThread::finish_replay(FixSession& session) {
     // The session layer gap-fills whatever is left between where the replay reached and where the session had reached --
     // heartbeats, and the session-level messages the venue is not required to resend -- sends what it held during the
     // resend, and calls end_replay.
-    session.layer.finish_resend(record_count);
+    session.layer.finish_resend(session.replay_reports_placed);
 }
 
 void FixOrderGatewayThread::end_replay(FixSession& session, const fix_session::ResendSummary& summary) {
@@ -1936,7 +1974,8 @@ void FixOrderGatewayThread::end_replay(FixSession& session, const fix_session::R
             continue;
         }
         // The possible-repeat mark travels with a held report, as it does with one sent at once.
-        if (send_execution_report_to_session(session, report, held.log_seq_no, held.possible_repeat)) {
+        const fix_common::SeriesStep step = session.report_series.next(held.sequencer_connection, held.leader_epoch, held.log_seq_no);
+        if (send_execution_report_to_session(session, report, held.log_seq_no, held.possible_repeat, step)) {
             session.last_report_delivered = std::max(session.last_report_delivered, held.log_seq_no);
         }
     }
@@ -2822,7 +2861,7 @@ bool FixOrderGatewayThread::SessionLayerLinks::note_outbound_used(fix_session::F
     // here: it is reported to the sequencer every interval.
     if (record != 0) {
         FixSession& gateway_session = session_of(session);
-        fix_common::seq_num_ranges::append(gateway_session.report_seq_nums, seq_num);
+        fix_common::seq_num_ranges::append(gateway_session.report_seq_nums, seq_num, record, gateway_session.report_series_step);
         fix_common::seq_num_ranges::trim(gateway_session.report_seq_nums, fix_common::seq_num_ranges::max_remembered);
     }
     return true;
@@ -3227,7 +3266,7 @@ std::vector<pubsub_itc_fw_app::SeqNumRange> FixOrderGatewayThread::unreported_re
     std::vector<pubsub_itc_fw_app::SeqNumRange> wire;
     wire.reserve(tail.size());
     for (const fix_common::SeqNumRange& range : tail) {
-        wire.push_back(pubsub_itc_fw_app::SeqNumRange{range.from_seq_num, range.to_seq_num});
+        wire.push_back(fix_common::session_wire::to_wire(range));
     }
     return wire;
 }

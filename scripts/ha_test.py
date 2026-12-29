@@ -1635,6 +1635,9 @@ class Scenario(NamedTuple):
     # reach the member from the new leader, marked PossResend. See run_scenario's "kept reports"
     # block, and section 4.4 of docs/availability/change_of_sequencer_leader.md.
     assert_kept_reports_forwarded: bool = False
+    # With assert_kept_reports_forwarded: the member then asks for every message again, and each number must carry the report it
+    # carried the first time, though the WAL holds some of the reports twice (docs/bug_list.md, BUG-0398).
+    resend_after_kept_reports: bool = False
     # When True, the secondary sequencer is started with libblock_sends_to_ports.so preloaded, set to
     # block what it sends to its peer once the flag file exists, so the follower writes and
     # acknowledges records whose acknowledgements never reach the leader. The scenario sends orders,
@@ -7018,6 +7021,27 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 182 -- a resend that reaches back past reports the old leader never forwarded.
+    #
+    # docs/bug_list.md, BUG-0398. As scenario 65, but the member has been sent several reports before the leader's sends are
+    # blocked. The old leader wrote the reports it could not forward to its WAL, and the new leader writes them again before it
+    # sends them, so the WAL holds two records of each and the member has one number for it. The member then asks for every
+    # message again, and each number must carry the report it carried the first time.
+    Scenario(
+        number=182,
+        short_name="resend_after_kept_reports",
+        description="A member's resend reaches back past reports the old leader wrote and never forwarded",
+        expected_outcome=(
+            "after the new leader has sent the reports the old one could not, the member asks for every message again, and each number "
+            "carries the report it carried the first time"
+        ),
+        orders_during_override=0,
+        orders_after_override=0,
+        assert_kept_reports_forwarded=True,
+        resend_after_kept_reports=True,
+        steps=[],
+    ),
+
     # 180 -- a disk slow to take the last-state files holds up nothing.
     #
     # docs/bug_list.md, BUG-0399. Every component that follows the trading phases writes its last-state file at each change
@@ -10221,6 +10245,33 @@ def blocked_gateway_environment(prefix: Path, flag: Path) -> dict[str, str]:
         die(f"no [[gateway]] ports in {config}, so there is nothing to block")
     return {"LD_PRELOAD": str(library), "PUBSUB_TEST_BLOCK_PORTS": ",".join(ports), "PUBSUB_TEST_BLOCK_FLAG": str(flag),
             "PUBSUB_TEST_BLOCK_CONFIRMATION": str(block_confirmation(flag))}
+
+
+def reports_resent_from_the_first(member: FixRawClient, last_number: int, timeout: float) -> dict[int, str]:
+    """Asks for every message again, and gives the ClOrdID of each report resent, by its number, once the resend has reached last_number."""
+    member.send("2", [(7, "1"), (16, "0")])
+    resent: dict[int, str] = {}
+    reached = 0
+    deadline = time.monotonic() + timeout
+    while reached < last_number and (remaining := deadline - time.monotonic()) > 0:
+        message = member.receive_until("8", "4", timeout=min(1.0, remaining))
+        if message is None:
+            continue
+        if message[35] == "4":
+            reached = max(reached, int(message.get(36, "0")) - 1)
+        elif message.get(43) == "Y":
+            reached = max(reached, int(message[34]))
+            resent[int(message[34])] = message.get(11, "")
+    return resent
+
+
+def require_the_same_reports(first_sent: dict[int, str], resent: dict[int, str]) -> None:
+    """Requires that each number carried the same report in a resend as it did the first time, and that no other number carried one."""
+    wrong = [f"{number}: {first_sent.get(number, 'no report')} the first time, {resent.get(number, 'no report')} in the resend"
+             for number in sorted(first_sent.keys() | resent.keys()) if first_sent.get(number) != resent.get(number)]
+    if wrong:
+        die(f"resend after kept reports: {len(wrong)} of {len(first_sent)} number(s) carried another report in the resend: " + "; ".join(wrong[:10]))
+    log(f"  each of the {len(first_sent)} numbers that held a report carried the same one in the resend -- OK")
 
 
 def installed_toml_int(config: Path, key: str) -> int:
@@ -18668,6 +18719,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die("kept reports: the raw client could not log on.")
 
             run_tag = datetime.now().strftime("%H%M%S")
+            first_sent: dict[int, str] = {}
 
             def reports_for(cl_ord_ids: list[str], timeout: float) -> dict[str, list[dict[int, str]]]:
                 """Every ExecutionReport that names one of cl_ord_ids, received until the timeout runs out."""
@@ -18675,6 +18727,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 deadline = time.monotonic() + timeout
                 while (remaining := deadline - time.monotonic()) > 0:
                     report = member.receive_until("8", timeout=min(1.0, remaining))
+                    if report is not None:
+                        first_sent[int(report[34])] = report.get(11, "")
                     if report is not None and report.get(11) in received:
                         received[report[11]].append(report)
                 return received
@@ -18687,6 +18741,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 member.close()
                 die("kept reports: an order sent before anything was blocked was never answered, so silence later would prove nothing.")
             log("  an order sent before the block is answered -- OK")
+            if scenario.resend_after_kept_reports:
+                earlier = [f"kept-{run_tag}-earlier-{number}" for number in range(1, 6)]
+                for cl_ord_id in earlier:
+                    member.new_order_single(cl_ord_id)
+                if not all(reports_for(earlier, 2.0).values()):
+                    member.close()
+                    die("kept reports: not every earlier order was answered before the block, so the resend would have too few reports to put right.")
 
             # 2. Nothing the leader sends to a gateway arrives from now on, and the library says so.
             block_flag.touch()
@@ -18729,6 +18790,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
 
             # 5. The requirement: every order's acceptance reaches the member, marked PossResend.
             received = reports_for(kept, _RAW_REPLY_TIMEOUT)
+            resent = (reports_resent_from_the_first(member, max(first_sent), _RAW_REPLY_TIMEOUT)
+                      if scenario.resend_after_kept_reports and first_sent else {})
             member.close()
             for cl_ord_id, reports in received.items():
                 for report in reports:
@@ -18743,6 +18806,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 die(f"kept reports: the acceptance of {unmarked} arrived without PossResend. The new leader cannot tell whether "
                     "the old leader forwarded it, so a member that already had it would read it as a second event (R-0122).")
             log(f"  the member was told of all {len(kept)} acceptances, each marked PossResend -- OK")
+            if scenario.resend_after_kept_reports:
+                require_the_same_reports(first_sent, resent)
 
         # ── Logged commands reach the engine ──────────────────────────────────
         if scenario.assert_logged_commands_reach_engine:

@@ -442,12 +442,23 @@ end
 #  for a heartbeat to take one. A burst of ten thousand orders
 #  is a single range.
 #
+#  A resend finds the reports by counting the member's reports back
+#  through the WAL, which is right only while the member was sent
+#  every one of them, once each and in order. Reports for which that
+#  holds are a series. A heartbeat ends a range and not a series,
+#  because it has no record in the WAL. A change of sequencer leader
+#  ends both, because the new leader may write to the WAL a second
+#  time reports that the old one never forwarded.
+#
 #  See docs/availability/resend_provenance.md, and BUG-0051 for
 #  what filling every number with a report instead does.
 # ------------------------------------------------------------
 message SeqNumRange (id=0, version=1)
     i32 from_seq_num
     i32 to_seq_num              # inclusive
+    i32 series_start_seq_num    # the number of the first report of the series, which tells one series from another
+    i32 series_position         # how many reports the series has, up to and including the one on to_seq_num
+    i64 last_wal_seq_no         # the WAL sequence number of the report on to_seq_num
 end
 
 # ------------------------------------------------------------
@@ -580,22 +591,17 @@ message SessionReplayRequest (id=123, version=1)
     i16    gateway_protocol_id
     i64    from_seq_no             # WAL sequence to resume after; 0 means from the beginning
     i32    max_records             # cap on records returned; 0 means the sequencer's own limit
-    # How many of this session's most recent reports to pass over before starting to collect.
+    # How many of this session's reports to pass over before starting to collect, counting back
+    # from the one numbered_through names.
     #
-    # Without it the sequencer can only return the most recent max_records reports, which is
-    # right when the member is asking about the tail of its stream -- the usual case, after a
-    # disconnect -- and wrong for any other range. A member asking about the middle of its
-    # history was sent recent reports wearing the numbers it asked for, with every other
-    # property of the reply correct. That is BUG-0053.
-    #
-    # The gateway can always compute it: the reports above the range being replayed are recent
-    # ones, so they are covered by what it knows of the session's numbering.
-    i32    skip_most_recent        # reports to skip, counting back from the newest; 0 for the tail
-    # The WAL sequence number of the last report the gateway has sent the member, which is where the counting back starts. The WAL
-    # can hold newer reports for the member that have no FIX number yet, because it is behind, or because they are on their way to
-    # the gateway. Counted, they would move every report of the answer onto the wrong number (docs/bug_list.md, BUG-0397). Zero
-    # when the gateway has sent the member none since it logged on: the sequencer then uses the figure the member's last gateway
-    # reported, which came with the numbers that held a report.
+    # Without it the sequencer could only return the last max_records reports up to that one,
+    # and a member asking for numbers from the middle of a range would be sent later reports on
+    # the numbers it asked for, with nothing to show that they are the wrong ones.
+    i32    skip_most_recent
+    # The WAL sequence number of the report the counting back starts at: the last of the range of numbers that
+    # the newest of the wanted reports is in (SeqNumRange). Newer reports for the member are never counted. They may have no FIX number yet, because the
+    # member is behind or because they are on their way to the gateway, and after a change of leader the WAL may hold some of the
+    # member's reports twice. The gateway asks for the reports of one series at a time, so nothing is counted across such a change.
     i64    numbered_through
 end
 

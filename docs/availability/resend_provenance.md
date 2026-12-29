@@ -67,19 +67,38 @@ and the log is numbered by the venue's own sequence.
 
 The gateway tells the sequencer exactly which of the session's reports it wants:
 
-> Skip the *s* most recent reports for this session, then give me the next *n*, oldest first.
+> Start at the report in this WAL record. Counting back from it through this session's reports, skip *s* of them, then give me the
+> next *n*, oldest first.
 
-where *s* is the number of covered numbers above the range being answered and *n* the number of
-covered numbers within it. Those above the range are recent, so they are always covered.
-`SessionReplayRequest` carries *s* as `skip_most_recent` and *n* as `max_records`. A request for a
-range in the middle of a session's history therefore gets the reports that were sent on those
-numbers, not the most recent ones; neither side needs to know the other's numbering.
+`SessionReplayRequest` carries the record as `numbered_through`, *s* as `skip_most_recent` and *n* as `max_records`. The gateway knows
+the record because it keeps, with each range of numbers that held reports, the WAL sequence number of the last report in the range.
+*s* is how many numbers of that range lie above the ones wanted, and *n* is how many of the wanted numbers held a report. A
+request for numbers in the middle of a session's history therefore gets the reports that were sent on those numbers, and neither side
+needs to know the other's numbering.
 
-The counting starts at the last report the gateway has sent the member, which the request names by its WAL sequence number
-(`numbered_through`), and not at the newest report in the WAL. The WAL can hold newer reports for the member that have no FIX number
-yet: those of a member that has logged on again and has yet to be sent what it missed, of one that has fallen behind, and those on their
-way to the gateway. A gateway that has sent the member nothing since it logged on names none, and the sequencer uses the figure the
-member's last gateway reported in the same message as the numbers that held a report. Scenario 176 checks it.
+Newer reports in the WAL are never counted. Some may have no FIX number yet: those of a member that has logged on again and has yet
+to be sent what it missed, of one that has fallen behind, and those on their way to the gateway. Scenario 176 checks it.
+
+### Where counting is safe
+
+Counting back finds the right report only where the member was sent every one of its reports in that part of the WAL, once each and
+in order. A change of sequencer leader breaks this. A leader that dies can leave reports in the WAL that it never forwarded, and the new
+leader writes those to the WAL a second time when it forwards them. The WAL then holds two records for one number, and a count that
+crossed them would put every earlier report on the wrong number.
+
+So the gateway divides the reports it sends into **series**. Within a series, the reports follow one another in the WAL with none of the
+member's other reports among them. `fix_common::ReportSeries` starts a new series when:
+
+- the report comes from another sequencer connection, or another sequencer has led since the last one;
+- the report before it could not be sent to the member;
+- the report, or the one before it, is not newer in the WAL than all those sent earlier.
+
+A heartbeat does not end a series, because it has no record in the WAL. A session that keeps one gateway and one leader all day has
+one series, however many heartbeats it has been sent.
+
+**The gateway asks for the reports of one series at a time.** When the numbers wanted span two series, it waits for the answer to its first
+request, places the reports, and then asks for the rest. The member sees one resend. Starting a series that was not needed
+costs only one more request. Scenario 182 checks a resend that reaches back past a change of leader.
 
 ### Which sequencer answers
 
@@ -111,12 +130,14 @@ The gateway walks the requested range once, with the reports in the order the se
 
 1. At the current number, if the record does not cover it, extend a run until a covered number or
    the end of the range, send one `SequenceReset-GapFill` over the run, and move past it.
-2. Otherwise send the next report on this number, with `PossDupFlag=Y` and `OrigSendingTime`.
+2. Otherwise send the next report on this number, with `PossDupFlag=Y` and `OrigSendingTime`. A report that cannot be decoded
+   leaves its number to be gap-filled, and the next report still goes on the next number.
 3. At the end of the range, gap-fill whatever remains up to where the session has reached.
 
 ### Where the record lives, and how it travels
 
-Per session, the covered numbers are held as **ranges**. Reports go out in runs, interrupted only
+Per session, the covered numbers are held as **ranges**, each with the series it belongs to, its place in the series, and the WAL
+sequence number of its last report. Reports go out in runs, interrupted only
 when the member is quiet and a heartbeat takes a number, so a burst of ten thousand orders is one
 range, and a session trading steadily and heartbeating every thirty seconds collects on the order of
 a thousand ranges in a day.
@@ -186,7 +207,7 @@ numbers would quietly be given a gap fill instead of its reports.
 ## The binary gateway
 
 The sequencer half of this is not FIX: `SessionReplayRequest`, the session state that crosses a
-failover, and naming reports by skip and count are independent of protocol, and the binary
+failover, and naming reports by a WAL record, a skip and a count are independent of protocol, and the binary
 gateway uses the same requests to have a member's reports sent to it.
 
 **The binary gateway cannot have the numbering problem.** It exists because FIX numbers every
@@ -205,11 +226,12 @@ counts. That needs a FIX client.
 | | |
 |---|---|
 | The record | `fix_common::SeqNumRange` and `fix_common::seq_num_ranges`, shared by the gateway and the sequencer |
+| Where a series ends | `fix_common::ReportSeries`, asked as each report is about to be sent |
 | Recorded | `FixOrderGatewayThread::SessionLayerLinks::note_outbound_used`, as each report takes its number |
 | Held | `FixSession::report_seq_nums` in the gateway, and `MemberSessions::SequenceState::report_seq_nums` in the sequencer |
 | Sent | `SessionSequenceUpdate` (126) every two seconds, and `SessionUnbound` (121), a range at a time |
 | Restored | `SessionBoundAck` (122), which seeds the gateway's copy |
-| Used | `FixOrderGatewayThread::send_replay_request` for *s* and *n*, and `FixSessionLayer::next_resend_number` for placing the gap fills |
+| Used | `FixOrderGatewayThread::send_replay_request` with `seq_num_ranges::first_to_fetch` for the record, *s* and *n*, and `FixSessionLayer::next_resend_number` for placing the gap fills |
 
 ## Tests
 
@@ -218,6 +240,8 @@ counts. That needs a FIX client.
 | 22, `resend_recovery` | A heartbeat placed inside the gap is gap-filled: 18 reports sent again, one gap fill inside the range, and a final gap fill leaving the member expecting the venue's next number, with the session still up after the heartbeat that follows |
 | 23, `inflight_gateway_death` | The gateway holding a session is killed and the member returns on the other instance, which sent none of the messages asked about, and is sent the 1,000 real reports |
 | 40, `bounded_resend` | A range in the middle of the session's history is answered with the reports sent on those numbers, not the most recent ones |
+| 176 | Reports in the WAL that have no FIX number yet are not counted |
+| 182, `resend_after_kept_reports` | The leading sequencer dies with reports written and not forwarded, the new one writes them again, and the member then asks for everything from its first report: each number carries the report it carried the first time |
 
 ## See also
 

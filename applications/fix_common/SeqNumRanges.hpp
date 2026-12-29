@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cstdint> // IWYU pragma: keep
+#include <iterator>
+#include <optional>
 #include <vector>
 
 namespace fix_common {
@@ -15,10 +17,31 @@ namespace fix_common {
  * Ranges rather than individual numbers because reports arrive in runs: a member sending
  * orders is sent a contiguous block of numbered reports, broken only when it goes quiet long
  * enough for a heartbeat to take a number. A burst of ten thousand orders is one range.
+ *
+ * A range also says where its last report is in the sequencer's WAL, and which series it belongs to. A series is a number of reports
+ * that follow one another in the WAL with none of the member's other reports among them, so that within a series, and only there, one
+ * report is found from another by counting. A heartbeat ends a range and not a series: it takes a number, and has no
+ * record in the WAL. A change of sequencer leader ends both, because the new leader may write reports to the WAL a second time.
  */
 struct SeqNumRange {
     int32_t from_seq_num{0};
-    int32_t to_seq_num{0}; ///< inclusive
+    int32_t to_seq_num{0};           ///< inclusive
+    int32_t series_start_seq_num{0}; ///< the number of the first report of the series, which is what tells one series from another
+    int32_t series_position{0};      ///< how many reports the series has, up to and including the one on to_seq_num
+    int64_t last_wal_seq_no{0};      ///< the WAL sequence number of the report on to_seq_num
+};
+
+/// Whether a report follows the one before it in the WAL, with none of the member's other reports between them (ReportSeries).
+enum class SeriesStep : uint8_t { Starts, Continues };
+
+/// Reports of one series that a resend asks the sequencer for: @c count of them, found by starting at the WAL record @c last_wal_seq_no,
+/// counting the member's reports back from there, and passing over the first @c skip.
+struct ReportsToFetch {
+    int32_t from_seq_num{0}; ///< the lowest number wanted
+    int32_t to_seq_num{0};   ///< the highest number wanted
+    int32_t count{0};
+    int32_t skip{0};
+    int64_t last_wal_seq_no{0};
 };
 
 /**
@@ -39,24 +62,33 @@ struct SeqNumRange {
  * See docs/availability/resend_provenance.md, and BUG-0051 for what filling every number with a
  * report instead does to a member.
  *
- * Every function here assumes the vector is sorted, non-overlapping and non-adjacent, which is
- * what append() and merge() maintain.
+ * Every function here assumes the vector is sorted and non-overlapping, and that two ranges of one series do not meet, which is what
+ * append() and merge() maintain. Two ranges of different series may meet, and are kept apart.
  */
 namespace seq_num_ranges {
 
-/// Extends the last range, or starts a new one. Numbers must arrive in increasing order.
-inline void append(std::vector<SeqNumRange>& ranges, int32_t seq_num) {
-    if (!ranges.empty() && ranges.back().to_seq_num + 1 == seq_num) {
-        ranges.back().to_seq_num = seq_num;
-        return;
-    }
+/// Records that @p seq_num held the report in WAL record @p wal_seq_no: extends the last range, or starts a new one. Numbers must arrive in
+/// increasing order.
+inline void append(std::vector<SeqNumRange>& ranges, int32_t seq_num, int64_t wal_seq_no, SeriesStep step) {
     if (!ranges.empty() && seq_num <= ranges.back().to_seq_num) {
         return; // already covered: a replay re-sending a number it recorded the first time
     }
-    ranges.push_back(SeqNumRange{seq_num, seq_num});
+    if (ranges.empty() || step == SeriesStep::Starts) {
+        ranges.push_back(SeqNumRange{seq_num, seq_num, seq_num, 1, wal_seq_no});
+        return;
+    }
+    SeqNumRange& last = ranges.back();
+    if (last.to_seq_num + 1 == seq_num) {
+        last.to_seq_num = seq_num;
+        ++last.series_position;
+        last.last_wal_seq_no = wal_seq_no;
+        return;
+    }
+    const SeqNumRange after_a_break{seq_num, seq_num, last.series_start_seq_num, last.series_position + 1, wal_seq_no};
+    ranges.push_back(after_a_break);
 }
 
-/// Folds `incoming` into `ranges`, joining runs that meet. Both must be sorted.
+/// Folds `incoming` into `ranges`, joining ranges of one series that meet. Both must be sorted.
 inline void merge(std::vector<SeqNumRange>& ranges, const std::vector<SeqNumRange>& incoming) {
     if (incoming.empty()) {
         return;
@@ -67,8 +99,12 @@ inline void merge(std::vector<SeqNumRange>& ranges, const std::vector<SeqNumRang
     std::vector<SeqNumRange> joined;
     joined.reserve(ranges.size());
     for (const SeqNumRange& range : ranges) {
-        if (!joined.empty() && range.from_seq_num <= joined.back().to_seq_num + 1) {
-            joined.back().to_seq_num = std::max(joined.back().to_seq_num, range.to_seq_num);
+        if (!joined.empty() && range.series_start_seq_num == joined.back().series_start_seq_num && range.from_seq_num <= joined.back().to_seq_num + 1) {
+            if (range.to_seq_num > joined.back().to_seq_num) {
+                const int32_t from_seq_num = joined.back().from_seq_num;
+                joined.back() = range;
+                joined.back().from_seq_num = from_seq_num;
+            }
             continue;
         }
         joined.push_back(range);
@@ -106,9 +142,48 @@ inline std::vector<SeqNumRange> from_seq_num(const std::vector<SeqNumRange>& ran
         if (range.to_seq_num < floor_seq_num) {
             continue;
         }
-        tail.push_back(SeqNumRange{std::max(range.from_seq_num, floor_seq_num), range.to_seq_num});
+        tail.push_back(range);
+        tail.back().from_seq_num = std::max(range.from_seq_num, floor_seq_num);
     }
     return tail;
+}
+
+/**
+ * @brief The reports to ask the sequencer for first, to send again those on the numbers in [from, to] inclusive.
+ *
+ * They are all of one series, so that the sequencer can find them by counting. They may be spread over several ranges, with the numbers
+ * of heartbeats between them. When the numbers wanted span more than one series, the caller asks again from the number after the last of
+ * these. Two ranges of one series with a report missing between them, because the record of it was lost, are asked for separately too.
+ *
+ * @return Nothing when none of the numbers held a report.
+ */
+inline std::optional<ReportsToFetch> first_to_fetch(const std::vector<SeqNumRange>& ranges, int32_t from_seq_num, int32_t to_seq_num) {
+    std::optional<ReportsToFetch> fetch;
+    const SeqNumRange* previous = nullptr;
+    for (const SeqNumRange& range : ranges) {
+        if (range.to_seq_num < from_seq_num) {
+            continue;
+        }
+        const int32_t first = std::max(range.from_seq_num, from_seq_num);
+        const int32_t last = std::min(range.to_seq_num, to_seq_num);
+        if (first > last) {
+            break;
+        }
+        if (!fetch.has_value()) {
+            fetch = ReportsToFetch{first, last, 0, 0, 0};
+        } else {
+            const int32_t reports_in_range = range.to_seq_num - range.from_seq_num + 1;
+            if (range.series_start_seq_num != previous->series_start_seq_num || range.series_position - reports_in_range != previous->series_position) {
+                break;
+            }
+        }
+        fetch->to_seq_num = last;
+        fetch->count += last - first + 1;
+        fetch->skip = range.to_seq_num - last;
+        fetch->last_wal_seq_no = range.last_wal_seq_no;
+        previous = &range;
+    }
+    return fetch;
 }
 
 /**

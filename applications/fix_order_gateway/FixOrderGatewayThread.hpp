@@ -735,10 +735,12 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     void handle_session_replay_complete(const pubsub_itc_fw::EventMessage& message);
 
     // Asks the sequencers for the reports on the numbers from where the session's resend has reached
-    // to the end of its range, under a new request identifier, so that anything still arriving for an
-    // earlier request is ignored. Used to start a resend, and to ask again when a new leader
-    // announces itself while a resend is still waiting.
-    void send_replay_request(FixSession& session);
+    // to the end of its range, or to the end of the first series of reports among them
+    // (fix_common::SeqNumRange), under a new request identifier, so that anything still arriving for an
+    // earlier request is ignored. Used to start a resend, to go on to the next series, and to ask again
+    // when a new leader announces itself while a resend is still waiting. Returns false, having asked for
+    // nothing, when none of those numbers held a report.
+    [[nodiscard]] bool send_replay_request(FixSession& session);
 
     // A new sequencer leads: every resend still waiting asks it for the reports it has not yet placed.
     // Only the leader answers a request, so one sent while no instance led, or to a leader that has
@@ -750,7 +752,7 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
     [[nodiscard]] bool takes_replay_answer_from(FixSession& session, const pubsub_itc_fw::ConnectionID& from);
 
     // The sequencer has sent all it will for a resend: the session layer gap-fills what is left of the range.
-    static void finish_replay(FixSession& session, int32_t record_count, bool truncated, int64_t last_seq_no);
+    static void finish_replay(FixSession& session);
 
     // The resend has ended: logs and reports it, then delivers the live reports held while it ran.
     void end_replay(FixSession& session, const fix_session::ResendSummary& summary);
@@ -761,8 +763,10 @@ class FixOrderGatewayThread : public pubsub_itc_fw::ApplicationThread {
      * @param[in] log_seq_no  The report's sequence number in the sequencer's WAL, so that its number is recorded as one
      *                        that held a report.
      * @param[in] poss_resend Whether the matching engine marked the report as one it cannot prove is new.
+     * @param[in] step        Whether the report is the member's next one in the WAL after the last it was sent (fix_common::ReportSeries).
      */
-    bool send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, int64_t log_seq_no, bool poss_resend);
+    bool send_execution_report_to_session(FixSession& session, const pubsub_itc_fw_app::ExecutionReportView& view, int64_t log_seq_no, bool poss_resend,
+                                          fix_common::SeriesStep step);
 
     /**
      * @brief Encodes one ExecutionReport for a session on @p seq_num. Empty if it would not fit.

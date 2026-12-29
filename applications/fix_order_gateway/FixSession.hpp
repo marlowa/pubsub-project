@@ -19,6 +19,7 @@
 
 #include "FixOrderLimits.hpp"
 #include "MemberReportSource.hpp"
+#include "ReportSeries.hpp"
 #include "ReportsNotYetTaken.hpp"
 #include "SeqNumRanges.hpp"
 #include "SessionThrottles.hpp"
@@ -187,6 +188,13 @@ struct FixSession {
     /// same request on any other connection are ignored, so two answers can never be mixed on the
     /// member's numbers (BUG-0148). Not valid until an answer has begun.
     pubsub_itc_fw::ConnectionID replay_answer_from{};
+    /// A resend asks the sequencer for the reports of one series at a time (fix_common::SeqNumRange). This is the number the next
+    /// report of the answer goes on, or, between two requests, the first number still to be asked for.
+    int32_t replay_next_seq_num{0};
+    /// The last number asked for in the current request.
+    int32_t replay_request_to_seq_num{0};
+    /// How many reports this resend has sent the member again, over all its requests.
+    int32_t replay_reports_placed{0};
 
     /// Whether the member's reports are live or come from the leading sequencer's WAL, and which connection's are passed on.
     fix_common::MemberReportSource report_source;
@@ -222,6 +230,9 @@ struct FixSession {
      * with a report instead does to a member.
      */
     std::vector<fix_common::SeqNumRange> report_seq_nums;
+    /// Whether each report sent is the member's next one in the WAL after the last, which is recorded with its number.
+    fix_common::ReportSeries report_series;
+    fix_common::SeriesStep report_series_step{fix_common::SeriesStep::Starts};
     /// Highest number already reported to the sequencer; where the next update starts.
     int report_seq_nums_shipped_to{0};
     /// Whether the sequencer's answer to the resend was cut short at its cap on records, and the last record it sent.
@@ -235,6 +246,8 @@ struct FixSession {
         /// The sequencer's refusal of one of the member's commands, held as a report is: whatever is sent to the member
         /// during a resend takes a number the resend still needs (docs/bug_list.md, BUG-0290).
         bool is_refusal{false};
+        int sequencer_connection{0}; ///< The sequencer connection it arrived on, and the leader's epoch then (fix_common::ReportSeries).
+        int32_t leader_epoch{0};
     };
     std::vector<DeferredReport> deferred_execution_reports;
     /// How many of those are execution reports, and their size in bytes, which are limited as what waits for the member's connection is.

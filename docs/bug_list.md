@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 47 (18 defects, 29 tasks) |
-| Closed | 361 |
+| Open | 46 (17 defects, 29 tasks) |
+| Closed | 362 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-6 high, 32 medium, 9 low.
+5 high, 32 medium, 9 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -17,7 +17,6 @@
 | [BUG-0281](#bug_0281) | high     | task   | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0313](#bug_0313) | high     | task   | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0325](#bug_0325) | high     | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
-| [BUG-0398](#bug_0398) | high     | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
 | [BUG-0405](#bug_0405) | high     | defect | When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile |
 | [BUG-0045](#bug_0045) | medium   | task   | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
@@ -2047,28 +2046,6 @@ R-0101 in the book's chapter on the shape of recovery.
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
-### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-28 |
-| Recorded | 2026-12-28 |
-| How | Reading the code for [BUG-0397](#bug_0397). It has not been reproduced |
-| Impact | A FIX member that asks for messages again, from before a change of sequencer leader, may be sent reports on numbers one or a few away from the ones they had, and so be left with a wrong picture of what happened to its orders |
-| Description | A resend finds its reports by counting the member's reports back from the last one its gateway sent, and expects one report in the WAL for each number that held one. A report the old leader wrote to the WAL and died before forwarding has no number. The new leader writes it to the WAL again, and forwards that copy. The WAL then holds two records for one number, and the count for any report before them is one too many |
-
-**What the code does.** `select_session_report` in `SequencerThread.cpp` takes every execution report in the WAL that belongs to the
-member, and nothing tells it that a report was never forwarded. A new leader forwards the reports it kept with `forward_kept_report`,
-which writes each to the WAL again. The count is then too high by the number of reports the old leader had written and its gateway
-never received. That can be many: a report counts as forwarded once it is handed to the connection to the gateway, so when a
-machine is lost, every report still waiting to be sent is lost with it. This is from reading the code, and no run has shown it.
-
-**What is to be done.** First show it with a test: a leader that stops between writing a report and forwarding it, and then a
-member that asks for all its messages again. If it is so, the count must pass over a record that was never forwarded. One way is
-for the gateway to remember, for each run of numbers that held reports, the WAL sequence number of the first report in it, so that the
-request names a record and nothing has to be counted across a change of leader.
-
 ### BUG-0405: When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile {#bug_0405}
 
 | | |
@@ -2186,6 +2163,32 @@ listening port of its own needs another way.
 Each must stop, and the log, the WAL and the open orders of the running copy must be as they were.
 
 ## Closed
+
+### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-28 |
+| Recorded | 2026-12-28 |
+| Fixed | 2026-12-29 -- the gateway asks for the reports of one series at a time, so the sequencer never counts across a change of leader |
+| How | Reading the code for [BUG-0397](#bug_0397). It has not been reproduced |
+| Impact | A FIX member that asks for messages again, from before a change of sequencer leader, may be sent reports on numbers one or a few away from the ones they had, and so be left with a wrong picture of what happened to its orders |
+| Description | A resend finds its reports by counting the member's reports back from the last one its gateway sent, and expects one report in the WAL for each number that held one. A report the old leader wrote to the WAL and died before forwarding has no number. The new leader writes it to the WAL again, and forwards that copy. The WAL then holds two records for one number, and the count for any report before them is one too many |
+
+**Shown by a test.** Scenario 182 blocks what the leading sequencer sends to the gateways, so that it writes three
+reports it never forwards, kills the leader, and then has the member ask for everything from its first report. Without the correction six of the
+ten numbers carried another report in the resend, each the one that belonged three places earlier.
+
+**The correction.** With each range of numbers that held reports, the gateway keeps the WAL sequence number of the last report in it, and which
+series it belongs to: a series is a number of the member's reports that follow one another in the WAL with none of its other reports
+among them. A new series starts when another sequencer leads, when a report could not be sent to the member, and when a report is not newer in
+the WAL than those sent before it (`fix_common::ReportSeries`). A resend asks the sequencer for the reports of one series at a time, naming the record
+to count back from, so nothing is counted across a change of leader. The ranges carry this to the sequencer and back, so that a gateway
+that takes the session on later has it too. [Resend provenance](availability/resend_provenance.md#ha_resend_provenance) describes it.
+
+**What is checked.** Scenario 182, and unit tests of the ranges and of when a series ends. Each condition was removed from the code
+on purpose, one at a time, and the unit tests noticed every one.
 
 ### BUG-0245: In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it {#bug_0245}
 

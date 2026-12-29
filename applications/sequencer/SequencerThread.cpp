@@ -40,6 +40,7 @@
 #include <GatewayIds.hpp>
 #include <LeasePairNumbers.hpp>
 #include <OrderPathMetrics.hpp>
+#include <SeqNumRangeWire.hpp>
 #include <SeqNumRanges.hpp>
 #include <SessionIdentity.hpp>
 #include <TradingSession.hpp>
@@ -3624,7 +3625,7 @@ void SequencerThread::handle_session_bound(const pubsub_itc_fw::ConnectionID& co
     std::vector<pubsub_itc_fw_app::SeqNumRange> wire_ranges;
     wire_ranges.reserve(resumed->report_seq_nums.size());
     for (const fix_common::SeqNumRange& range : resumed->report_seq_nums) {
-        wire_ranges.push_back(pubsub_itc_fw_app::SeqNumRange{range.from_seq_num, range.to_seq_num});
+        wire_ranges.push_back(fix_common::session_wire::to_wire(range));
     }
     pubsub_itc_fw_app::SessionBoundAck ack{};
     ack.comp_id = identity.comp_id_view();
@@ -3650,7 +3651,7 @@ std::vector<fix_common::SeqNumRange> to_seq_num_ranges(const pubsub_itc_fw_app::
     std::vector<fix_common::SeqNumRange> ranges;
     ranges.reserve(wire.size);
     for (size_t index = 0; index < wire.size; ++index) {
-        ranges.push_back(fix_common::SeqNumRange{wire.data[index].from_seq_num, wire.data[index].to_seq_num});
+        ranges.push_back(fix_common::session_wire::from_wire(wire.data[index]));
     }
     return ranges;
 }
@@ -4072,13 +4073,9 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     const int64_t from_seq_no = view.from_seq_no;
     const int32_t max_records = view.max_records > 0 ? view.max_records : default_replay_max_records;
 
-    // How many of the session's newest reports to pass over before collecting.
-    //
-    // Zero means the member is asking about the tail of its stream, which is the usual case
-    // after a disconnect and the only one this used to serve. A member asking about the middle
-    // of its history names how far back the range sits, because otherwise it is sent the most
-    // recent reports wearing the numbers it asked for -- BUG-0053, which is invisible to it,
-    // every other property of the reply being correct.
+    // How many of the session's reports to pass over before collecting, counting back from the one the gateway names. Without it a member asking for
+    // numbers from the middle of a range would be sent later reports on the numbers it asked for, with nothing to show that they are the
+    // wrong ones.
     const int32_t skip_most_recent = view.skip_most_recent > 0 ? view.skip_most_recent : 0;
 
     // Only the leader answers. The gateway sends every request to both sequencers, because it does
@@ -4142,12 +4139,8 @@ void SequencerThread::handle_session_replay_request(const pubsub_itc_fw::Connect
     request.request_id = view.request_id;
     request.max_records = max_records;
     request.after = from_seq_no;
-    // Counting back starts at the last report the member's gateway has given a number, not at the newest in the WAL
-    // (docs/bug_list.md, BUG-0397).
+    // Counting back starts at the report the member's gateway names, not at the newest in the WAL (docs/bug_list.md, BUG-0397).
     request.through = view.numbered_through;
-    if (const std::optional<MemberSessions::Undelivered> undelivered = sessions_.undelivered(identity); request.through == 0 && undelivered.has_value()) {
-        request.through = undelivered->after;
-    }
     request.started_ns = config_.wall_clock->now_ns();
 
     // The session's execution reports after from_seq_no, the newest max_records + skip_most_recent of them less the
