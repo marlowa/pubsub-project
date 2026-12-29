@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 48 (19 defects, 29 tasks) |
-| Closed | 360 |
+| Open | 47 (18 defects, 29 tasks) |
+| Closed | 361 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-6 high, 32 medium, 10 low.
+6 high, 32 medium, 9 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -54,7 +54,6 @@
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
-| [BUG-0245](#bug_0245) | low      | defect | In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it |
 | [BUG-0267](#bug_0267) | low      | task   | `ha_test.py` is one script of 17,000 lines, its checks in one function of 7,900 lines |
 | [BUG-0280](#bug_0280) | low      | task   | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0296](#bug_0296) | low      | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
@@ -491,26 +490,6 @@ list of exceptions and changing the counts with almost every change to the file.
 `global` statements, which set module variables that the scenario being run shares with the functions it calls: its
 settings, which the functions that start the components read, its test event listener and install directory, and a
 count of the FIX test clients started. The restructuring passes them as arguments instead.
-
-### BUG-0245: In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it {#bug_0245}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-11-11 |
-| Recorded | 2026-11-11 |
-| How | The fourth trading-day run for [BUG-0243](#bug_0243), the first with the open-order regions on `/nvme` |
-| Impact | Not known: one run only. If it is real, orders at the start of the day are slower at the 99th percentile |
-| Description | In one trading-day run the slowest one in a hundred orders took about a third longer than usual in the first two phases of the day, though the rest of the day matched earlier runs. It has been seen once, so it is not yet known whether it is real or a one-off |
-
-**What was measured.** The 99th percentile of the round trip was 326 microseconds in the pre-open phase and 384 in the
-open auction, against 238 to 250 in the same phases of three earlier runs. The later phases matched the earlier
-runs, 238 to 240. Logs are in `tmp/nov10/run4-logs`.
-
-**What is wanted.** A second run, to see whether it repeats. If it does, find what is slower in the first minutes
-of a run: one candidate is the matching engines writing to a region newly created on `/nvme`.
-
-**Principles.** None directly.
 
 ### BUG-0242: The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol {#bug_0242}
 
@@ -2207,6 +2186,30 @@ listening port of its own needs another way.
 Each must stop, and the log, the WAL and the open orders of the running copy must be as they were.
 
 ## Closed
+
+### BUG-0245: In one trading-day run the 99th percentile of the first two phases was higher than in the runs before it {#bug_0245}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-11-11 |
+| Recorded | 2026-11-11 |
+| Fixed | 2026-12-29 -- three more runs of the same three phases, none of them slow, so the slow run was a one-off |
+| How | The fourth trading-day run for [BUG-0243](#bug_0243), the first with the open-order regions on `/nvme` |
+| Impact | Not known: one run only. If it is real, orders at the start of the day are slower at the 99th percentile |
+| Description | In one trading-day run the slowest one in a hundred orders took about a third longer than usual in the first two phases of the day, though the rest of the day matched earlier runs. It has been seen once, so it is not yet known whether it is real or a one-off |
+
+**Three runs, 29 December 2026.** The first three phases of `profiles/trading_day_latency.toml`, with four binary sessions and a pinned
+load client, on a venue cleared before each run. The 99th percentile of the round trip, in microseconds:
+
+| Phase | Run 1 | Run 2 | Run 3 | The slow run | The runs before it |
+|---|---|---|---|---|---|
+| Pre-open | 187 | 183 | 185 | 326 | 238 to 250 |
+| Open auction | 190 | 189 | 189 | 384 | 238 to 250 |
+| Morning steady | 184 | 186 | 183 | 238 to 240 | 238 to 240 |
+
+The median was 139 to 145 in every phase of every run, and the 99.9th percentile 245 to 292. Each run created the matching engines' regions
+anew on `/nvme`, so writing to a new region there is not a cause by itself. The logs of the slow run no longer exist, so what slowed it is not known.
 
 ### BUG-0383: No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs {#bug_0383}
 

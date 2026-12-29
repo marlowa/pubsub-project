@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 48 open entries, and each is judged below. The figures:
+There are 47 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 48 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0407, the environment files |
 | New requirement | 7 |
-| Investigation | 14 |
+| Investigation | 13 |
 | Test or tool | 14 |
 | Defect that breaks no principle | 4: BUG-0309, BUG-0405, BUG-0406, BUG-0408 |
 
@@ -109,7 +109,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
-| [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313), [BUG-0245](bug_list.md#bug_0245) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
+| [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
 | [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
 | [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
@@ -267,10 +267,9 @@ Twelve entries.
 |---|---|---|---|
 | [BUG-0069](bug_list.md#bug_0069): the arbiters, the witness and the authentication services report no metrics of their own | **Partly done** | The sequencer registers its metrics, among them `sequencer_running_alone` and the measures of a slow disk. The arbiter, the witness and the authentication service register none of their own | Metrics for the arbiters (which is active, leases granted and refused, statements held) and the witness |
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
-| [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 | [BUG-0407](bug_list.md#bug_0407): the test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand | **Decided, and waiting to be built** | `preprod.toml` compared with `dev.toml` on 29 December 2026: 414 of development's settings are missing from it | The three files reduced to what differs, one function that combines them with `dev.toml`, a refusal of development's passwords, and a test that every environment is complete |
 | [BUG-0408](bug_list.md#bug_0408): a second copy of a program, started by mistake, empties the running copy's log before it finds the port in use, and with metrics switched off it also opens the running copy's WAL first | **Defect that breaks no principle** | Read in the code: the log is opened with `FileOpenMode::Truncate` first, and the listening ports after the threads have prepared | Ports taken before any file is opened, and a scenario that starts a second copy |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run.
+exists.
