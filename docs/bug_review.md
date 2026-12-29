@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 42 open entries, and each is judged below. The figures:
+There are 41 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -17,7 +17,7 @@ There are 42 open entries, and each is judged below. The figures:
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0407, the environment files |
 | New requirement | 6 |
-| Investigation | 12 |
+| Investigation | 11 |
 | Test or tool | 14 |
 | Defect that breaks no principle | 1: BUG-0309 |
 
@@ -109,7 +109,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0325](bug_list.md#bug_0325) | It needs a drop copy client to change instance at the moment the publishers change leader, and a publisher leading while behind, which may not be possible |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
-| [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280), [BUG-0313](bug_list.md#bug_0313) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
+| [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
 | [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
 | [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
@@ -223,7 +223,6 @@ Sixteen entries.
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
 | [BUG-0367](bug_list.md#bug_0367): a polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine | **Investigation** | One failure on 24 December 2026, beside 13 other test processes, at about 360 messages a second against about 330,000 alone | Measure how the rate falls as a known load rises, to tell a wait that is too short from threads waiting on each other |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
-| [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and GenMC cannot check this code, because it reads the head in inline assembly | Compare what the free list needs with what Intel and AMD guarantee, and record the result |
 
 **Recommended order in this area.** BUG-0361 first, the review of the framework's tests, agreed with Andrew on 23
 December 2026. BUG-0119 with the shutdown sequence.

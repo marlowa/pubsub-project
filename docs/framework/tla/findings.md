@@ -18,7 +18,8 @@ destroyed". When a property fails, TLC prints the shortest sequence of steps tha
 
 A model checks the algorithm, not the C++. It assumes every thread sees every write in a single order,
 so it does not check whether each memory ordering given to a C++ atomic is strong enough. For the free
-list's head that is [BUG-0313](../../bug_list.md#bug_0313). It checks only within its bounds: a fault that needs more
+list's head that was checked by hand, against the processors' guarantees and the compiled code
+([section 3](#free_list_memory_order)). It checks only within its bounds: a fault that needs more
 slabs or chunks than the bounds allow is not found.
 
 A model that finds nothing proves nothing until it has been shown able to fail. Every property below
@@ -150,7 +151,7 @@ once, by a process of its own, interleaved in every way with the owner and the o
 | The exchange does not move the tail, so two threads can link to the same earlier node | `NothingLost` |
 | Taking a node does not move the head | `TakenAtMostOnce` |
 
-## 3. The pool's free list: PoolFreeList.tla
+## 3. The pool's free list: PoolFreeList.tla {#pool_free_list}
 
 **The code.** `FixedSizeMemoryPool`, on the lock-free path the venue runs, which neither ThreadSanitizer
 nor Valgrind can check, because neither can follow a 16-byte compare-and-exchange. The free slots form a
@@ -220,11 +221,47 @@ checks the same invariants while exploring null pointers, non-pool pointers, req
 are not allocated, and valid frees. The valid request may come from a thread other than the one that
 allocated the slot. All properties hold across 105,256 distinct states.
 
+### What the C++ relies on beyond the model {#free_list_memory_order}
+
+The model assumes that the head is read in one piece, and that a thread sees writes in the order they were made. The code reads the
+head with one 16-byte instruction, `movdqa`, and changes it with `lock cmpxchg16b`. What follows was established on 29 December 2026 by
+comparing what the free list needs with what the processors guarantee, and by reading the compiled code. It holds for x86-64 only.
+
+**The head is read in one piece.** Intel's manual says that a processor with AVX carries out a 16-byte `movdqa` from an aligned address atomically,
+and AMD's (volume 2, section 7.3.2) says the same of aligned 16-byte loads and stores from ordinary memory. The head is aligned to 16 bytes, and
+every server processor that Intel and AMD have made for over ten years has AVX. GCC's own library relies on the same guarantee, for processors of
+both makers (`libatomic/config/x86/init.c`; the two makers' wording is quoted in
+[GCC's bug 104688](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=104688)).
+
+**The free list would still be correct without that.** Suppose the pointer and the counter were read at two different moments. The exchange
+succeeds only if both halves are what the head holds at that moment. Every change adds one to the counter, so if the counter
+read is still the head's, the head has not changed since the counter was read. If the counter was read first, the pointer, read after it, belongs with it. If
+the pointer was read first, the exchange has compared it with the head, and found it the same. In both cases `free_next` is read after both halves. A wrong
+pair makes the exchange fail and the thread try again, and the pointer in it still points to a slot of this pool, or to nothing.
+
+**The writes are seen in the order they were made.** An x86-64 processor does not move a load before an earlier load, or a store before an
+earlier store, and an instruction with `lock` is a barrier to both. So:
+
+| What is needed | What gives it |
+|---|---|
+| A thread taking a slot reads the slot's `free_next` after the head | Both are loads, kept in order by the processor |
+| It reads the value written when the slot was pushed | The pusher writes `free_next`, then exchanges the head with `lock` |
+| It sees everything the slot's last user wrote | Those writes come before the pusher's `lock`, and its own use of the slot after its own `lock` |
+
+**The compiler keeps the same order.** It may not move other memory accesses across the assembly, which declares that it touches memory, nor across
+`__sync_bool_compare_and_swap`, which is a full barrier. In the optimised library, built with GCC, `pop_slot_from_free_list` is: `movdqa` from the head; a test
+for nothing; one load of `free_next`; `lock cmpxchg16b` on the head; and, if that failed, back to the `movdqa`. `push_slot_to_free_list` is:
+`movdqa` from the head; one store to `free_next`; `lock cmpxchg16b`; and back to the `movdqa` if it failed.
+
+**On another kind of processor none of this holds**, and the code would not compile there, because the assembly is for x86-64.
+
+### What the results do and do not cover
+
 These results apply only to the listed numbers of slots, threads, held slots and counter bounds.
 `PoolFreeValidation.cfg` explores invalid and already-free requests at the allocator boundary.
 All models treat the inline x86-64 `movdqa` read of the aligned 128-bit head as one atomic
 observation. TLC does not verify the compiler output, instruction behaviour or C++ memory-ordering
-rules. The models also do not check progress: retries may continue indefinitely, and the
+rules, which the section above does by other means. The models also do not check progress: retries may continue indefinitely, and the
 implementation's bounded retries for an apparently empty list are not modelled.
 
 **Made to fail.** With two threads:

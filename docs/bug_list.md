@@ -3,19 +3,18 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 42 (14 defects, 28 tasks) |
-| Closed | 366 |
+| Open | 41 (14 defects, 27 tasks) |
+| Closed | 367 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-4 high, 29 medium, 9 low.
+3 high, 29 medium, 9 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
 | [BUG-0222](#bug_0222) | high     | task   | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high     | task   | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
-| [BUG-0313](#bug_0313) | high     | task   | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0325](#bug_0325) | high     | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -316,32 +315,6 @@ more), in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/VoterPeerContact.hpp`.
 **What to do.** Add a progress property to `FollowerBehindHA.tla`, with the fairness it needs stated as the
 assumptions the findings already list for the leadership models (prompt delivery, a bound on epochs), and model the
 two waits as separate steps if the property depends on their order.
-
-### BUG-0313: The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked {#bug_0313}
-
-| | |
-|---|---|
-| Severity | high |
-| Kind | task |
-| Found | 2026-12-06 |
-| Recorded | 2026-12-06 |
-| How | An outside review of the model checking, checked against `docs/framework/tla/findings.md` |
-| Impact | If the C++ memory ordering on the free list's head is weaker than the model assumes, two threads could take the same block and each write over what the other put there, an order among them, and neither the model nor the tests would show it |
-| Description | The TLA+ models of the allocators assume that every thread sees memory writes in one order. The C++ code uses atomic operations whose ordering is weaker than that in places, and the findings say so. The 16-byte read of the free list's head is the place where the assumption matters most |
-
-**Where.** The findings: `docs/framework/tla/findings.md`. The pool chain is not in question:
-`ExpandablePoolAllocator.hpp` says it follows `PoolChain.tla` step for step with sequentially consistent atomics,
-which is what the model assumes.
-
-**GenMC cannot do this.** GenMC checks concurrent C and C++ programs, but it cannot check this code. `load_head()` reads the
-head with an instruction written in inline assembly (`movdqa`), which GenMC cannot see into, and GenMC's own pages say
-nothing about a compare-and-swap of 16 bytes, which `compare_exchange_weak()` uses. Replacing both with something GenMC
-accepts would leave out the two operations that are in question.
-
-**What to do.** Compare what the free list needs of those two operations with what Intel and AMD say their processors
-guarantee for them: that the read of 16 bytes is never seen half done, and that everything written before the head was
-stored is seen by the thread that reads it. Check in the compiled code that the compiler keeps their order as well. Record
-the result in the findings. No new tool is needed.
 
 ### BUG-0312: The long run of the lease model that matches the code is not repeated on any schedule {#bug_0312}
 
@@ -2060,6 +2033,27 @@ engine can be considered; [the idea and its open questions](framework/shared_mem
 **Order.** After the heartbeats ([BUG-0045](#bug_0045), [BUG-0406](#bug_0406) and [BUG-0405](#bug_0405)).
 
 ## Closed
+
+### BUG-0313: The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked {#bug_0313}
+
+| | |
+|---|---|
+| Severity | high |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| Fixed | 2026-12-29 -- compared with what Intel and AMD guarantee, and with the compiled code: both are as strong as the free list needs, and no code changes. The reasoning is in [the model checking findings](framework/tla/findings.md#free_list_memory_order) |
+| How | An outside review of the model checking, checked against `docs/framework/tla/findings.md` |
+| Impact | If the C++ memory ordering on the free list's head is weaker than the model assumes, two threads could take the same block and each write over what the other put there, an order among them, and neither the model nor the tests would show it |
+| Description | The TLA+ models of the allocators assume that every thread sees memory writes in one order. The C++ code uses atomic operations whose ordering is weaker than that in places, and the findings say so. The 16-byte read of the free list's head is the place where the assumption matters most |
+
+**The result.** The free list is correct on x86-64, the only kind of processor the code compiles for. Processors with AVX read the aligned 16 bytes in one
+piece. The free list would be correct even if they did not, because the exchange succeeds only if both the pointer and the counter are still the head's. The
+processor keeps loads in order and stores in order, `lock cmpxchg16b` is a barrier, and the compiled functions do the steps in the order the
+model has them.
+
+**How it was checked.** By reasoning and by reading the disassembled library, not by a tool. GenMC cannot do it: it cannot see into inline assembly, and its
+pages say nothing about a compare-and-swap of 16 bytes. The makers' wording was read as GCC's maintainers quote it, not in the manuals themselves.
 
 ### BUG-0408: A second copy of a program, started by mistake, empties the running copy's log before it finds the port in use, and with metrics switched off it also opens the running copy's WAL first {#bug_0408}
 
