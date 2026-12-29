@@ -279,7 +279,7 @@ waiting for a processor when its queue grows; then a fix for each.
 | Recorded | 2026-12-09 |
 | How | Reasoning about the rule that marks copies PossResend, while building the drop copy gateway's two instances. Not shown by a run |
 | Impact | A client could be sent a report a second time without PossResend (97) = Y, and so take a copy it already has for a new report. It needs a client moving from one drop copy gateway instance to the other at the moment the matching engine publishers change leader, and a new leader that holds fewer records than the old one did |
-| Description | Each instance marks the copies of the reports published before a client's logon, taking that moment from the newest record the leading publisher holds when it accepts the client's subscription. If the publisher that leads then holds fewer records than the one the other instance was reading from, the reports between the two were sent by the other instance and are sent again unmarked. Whether a publisher can lead while it holds fewer records than the other is not known |
+| Description | Each instance marks the copies of the reports published before a client's logon, taking that moment from the newest record the leading publisher holds when it accepts the client's subscription. If the publisher that leads then holds fewer records than the one the other instance was reading from, the reports between the two were sent by the other instance and are sent again unmarked. The code lets a publisher lead however few records it holds |
 
 **Where.** `applications/drop_copy_gateway/ReportsPublishedBeforeLogon.hpp` sets the boundary from the
 `newest_seq_no` of the first `TopicSubscribeAck` after a logon (`DropCopyThread.cpp`, where the acknowledgement is
@@ -287,11 +287,18 @@ handled), and `TopicPublisher` fills that field from the records its matching en
 recovered. The two publishers each follow the leading sequencer's WAL, and either may be behind the other
 ([drop_copy.md](venue/drop_copy.md), section 4.3).
 
-**What is wanted.** First, find out whether a matching engine publisher can take the lead, and accept subscriptions,
-while it holds fewer records than its peer held, by reading how publisher leadership is decided and, if it can, a
-scenario that makes it happen. If it cannot, the entry is closed with the reason. If it can, the boundary has to
-cover what the other publisher held, for example by the new leader catching up before it accepts subscriptions, and
-scenario 146 gains a change of publisher leader between the two logons.
+**A publisher can lead while it holds fewer records than its peer.** A follower sequencer that is behind is refused the
+lead by the rule that a leader says whether its peer may lead. The publishers do not use that rule:
+`MatchingEnginePublisherThread` creates its lease agent with `PeerAlwaysMayLead`. A publisher that leads accepts
+subscriptions at once, and nothing in it waits until it has caught up from the sequencer. So a publisher that was
+restarted, and is still being sent the day's records, can take the lead when its peer dies, and tell a drop copy
+session that the newest record is one from much earlier in the day. This is from reading the code, and no run has shown it.
+
+**What is wanted.** A scenario that shows it: a publisher restarted without its WAL, its peer killed before it has caught
+up, and a client that then moves to the other drop copy gateway instance. Then a boundary that covers what the other
+publisher held. One way is for a publisher to accept subscriptions only once it has caught up from the leading
+sequencer. That leaves the records its peer had received and it had not at the moment its peer died, which has to be
+settled too. Scenario 146 gains a change of publisher leader between the two logons.
 
 ### BUG-0322: What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided {#bug_0322}
 
