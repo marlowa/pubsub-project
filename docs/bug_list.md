@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 404 |
-| Open | 48 (19 defects, 29 tasks) |
-| Closed | 356 |
-| Next id | BUG-0405 |
+| Bugs recorded | 407 |
+| Open | 47 (18 defects, 29 tasks) |
+| Closed | 360 |
+| Next id | BUG-0408 |
 
 ## Open bugs by severity
 
-5 high, 32 medium, 11 low.
+6 high, 31 medium, 10 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -18,6 +18,7 @@
 | [BUG-0313](#bug_0313) | high     | task   | The free list's 16-byte read of its head assumes an order of memory writes that no checker has checked |
 | [BUG-0325](#bug_0325) | high     | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 | [BUG-0398](#bug_0398) | high     | defect | After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again |
+| [BUG-0405](#bug_0405) | high     | defect | When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile |
 | [BUG-0045](#bug_0045) | medium   | task   | A member has no defined way to discover its gateway instance is down |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
@@ -47,9 +48,8 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0376](#bug_0376) | medium   | task   | No scenario withholds a record from a component catching up, to check that it refuses to act |
-| [BUG-0381](#bug_0381) | medium   | defect | Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second |
-| [BUG-0383](#bug_0383) | medium   | task   | No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs |
-| [BUG-0404](#bug_0404) | medium   | defect | The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters |
+| [BUG-0406](#bug_0406) | medium   | defect | The FIX gateway and the drop copy gateway accept a heartbeat interval of 0, which switches off every check that the member is still there |
+| [BUG-0407](#bug_0407) | medium   | task   | The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -60,7 +60,6 @@
 | [BUG-0301](#bug_0301) | low      | task   | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
 | [BUG-0309](#bug_0309) | low      | defect | The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject |
 | [BUG-0312](#bug_0312) | low      | task   | The long run of the lease model that matches the code is not repeated on any schedule |
-| [BUG-0355](#bug_0355) | low      | defect | The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event |
 
 ---
 
@@ -193,29 +192,6 @@ up does not have this cost ([BUG-0351](#bug_0351)).
 **What is wanted.** A run in which the recorder is not running, or has acknowledged everything, to show whether the end of the day is
 missed. If it is, the leading publisher should stay up until every connected subscriber to the technical events topic has been sent
 the end of the day, for no longer than a configured limit.
-
-### BUG-0355: The order viewer copies the whole of an order's fields and steps for every event of it, and spends about 77 microseconds of processor time on each event {#bug_0355}
-
-| | |
-|---|---|
-| Severity | low |
-| Found | 2026-12-21 |
-| Recorded | 2026-12-21 |
-| How | Counting the processor time of each thread of the order viewer, `com.pubsub.orderevents.OrderViewer`, over two batches of 10,000 orders sent one after the other at 1,000 a second, while investigating [BUG-0353](#bug_0353) |
-| Impact | The viewer uses about a quarter of a core once it has finished starting, for a page that shows at most 10,000 orders, and more of the machine's cache and memory than it needs, which on the development machine slows the order path ([BUG-0353](#bug_0353)) |
-| Description | In the second batch the viewer's main thread used 1.0 seconds, about 100 microseconds an event, and its garbage collector 0.7 seconds. In the first batch the runtime's compiler threads used 3.4 seconds of a total of 5.9, so most of the cost at first is the runtime starting |
-
-In the code, each event costs more than it needs to because:
-
-- `OrderBook.changed` makes a new copy of the order's whole map of fields and whole list of steps for every event of it, so the
-  tenth event of an order copies the nine before it.
-
-`EventDecoder` keeps one reader for each writer schema, made the first time an event with that schema's number is decoded. That
-took the main thread from 1.00 to 1.08 seconds for the second batch to 0.76 to 0.79, in three runs of each, about 77 microseconds an
-event; the whole viewer from 2.35 to 2.71 seconds to 1.95 to 2.30.
-
-**What is wanted.** A profile of the main thread in steady running, to confirm that the copying takes most of what is left. Then
-change the order book to add to an order in place and to copy only for the page, every half second.
 
 ### BUG-0352: A standby matching engine catching up on 2 million records took nearly three minutes, much of it at 1,500 to 3,000 records a second {#bug_0352}
 
@@ -1273,6 +1249,15 @@ spends that timeout before trying another instance, and the venue has no say in 
 refusal is immediate; a black-holed SYN is not, and which one a member sees depends on how the
 instance died.
 
+**Decided by Andrew, 2026-12-29: what the member documentation is to say.** The instances of a gateway are equals, so a member whose
+connection closes, or falls silent and does not answer a TestRequest, tries another instance first and then alternates between them. It
+puts a short limit of its own on each attempt, because a machine that is gone refuses nothing and only leaves the attempt waiting.
+Eurex tells its FIX LF participants the same: after a connection is lost, start with the other gateway, then alternate. The London
+Stock Exchange gives three attempts on each gateway, at least three seconds apart (MIT202, section 3.4).
+
+Heartbeats are how a member notices a connection that has died without closing. The FIX gateway sends them. The binary gateway does not
+([BUG-0405](#bug_0405)), and the FIX gateway lets a member switch them off ([BUG-0406](#bug_0406)).
+
 Related: BUG-0019, where a logon racing the gateway's sequencer links took the five-second
 degraded path. The same class of problem -- the member's timeout budget deciding the outcome.
 
@@ -2082,44 +2067,6 @@ R-0101 in the book's chapter on the shape of recovery.
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
-### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-26 |
-| Recorded | 2026-12-26 |
-| How | [BUG-0361](#bug_0361), batch 1a: a test that kept six raw-bytes connections busy, to see whether the reactor still takes its commands, wrote 23,632 Warnings in 0.6 seconds |
-| Impact | The FIX order gateway and the drop copy gateway take their members' connections as raw bytes. Whenever a gateway's thread falls behind the bytes arriving, the reactor stops and restarts reading the connection over and over, and writes a Warning each time it stops and an Info line each time it restarts. The Quill log then grows by tens of thousands of lines a second, real Warnings are lost among them, and an operator learns to ignore Warnings |
-| Description | Stopping reading a connection whose buffer is three quarters full, and starting again once the application has used enough of it, is how the framework slows a fast sender. It is routine under load, and is logged as if it were a fault, once for every stop |
-
-**What happens now.** `InboundConnectionManager::on_data_ready` stops reading a connection when its buffer is three
-quarters full, and logs "read backpressure engaged on connection N ... EPOLLIN deregistered" at Warning for a
-raw-bytes connection (at Debug for a connection whose limit is on the number of messages waiting).
-`process_commit_raw_bytes` starts reading again once the application has used enough of the buffer, and logs "read
-backpressure released" at Info. In the test, six peers sent 64 KiB at a time as fast as the sockets took them, to a
-thread that used every byte at once, with buffers of 256 KiB: reading stopped 23,632 times and restarted 23,626 times
-in 0.6 seconds. With buffers of 64 MiB it did not stop at all.
-
-**What is wanted.** Count the stops and starts for each connection, and report them at most once a housekeeping tick,
-as sends to a connection that has gone are reported (`sends_to_gone_connections_`), with Debug for each one. A Warning
-is kept for a connection that stays stopped for longer than some limit, which is what would mean a stuck application.
-A test that keeps a connection's buffer filling and checks how many lines are logged.
-
-### BUG-0404: The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters {#bug_0404}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-12-29 |
-| Recorded | 2026-12-29 |
-| How | Reading `InboundConnectionManager::on_data_ready` for [BUG-0381](#bug_0381) |
-| Impact | A heap call can take a lock or ask the operating system for memory, so it can delay the reactor thread, which carries every order, at any read from a member |
-| Description | Each read copies the peer's address and port into a string, although only a line about a failure needs it. A string of up to 15 characters is held without the heap. `127.0.0.1:50000` is exactly 15, so no check on one machine shows it; `192.168.1.10:50001` is 18, so in production every read makes a heap call |
-
-**What is wanted.** The address is used where it is held, not copied. A test in which the peer's address has more than 15 characters, which
-an address such as `127.100.100.100` gives on one machine, counts the reactor thread's heap calls while it reads, and requires none.
-
 ### BUG-0398: After a change of sequencer leader, a FIX member's resend may put reports on the wrong numbers, if the old leader died before forwarding a report the new one wrote again {#bug_0398}
 
 | | |
@@ -2142,6 +2089,99 @@ member that asks for all its messages again. If it is so, the count must pass ov
 for the gateway to remember, for each run of numbers that held reports, the WAL sequence number of the first report in it, so that the
 request names a record and nothing has to be counted across a change of leader.
 
+### BUG-0405: When a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile {#bug_0405}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| How | Reading the binary gateway to see how a member finds out that its gateway has gone ([BUG-0045](#bug_0045)) |
+| Impact | A member that asked for its orders to be cancelled if it disconnects can go on trading for ten minutes after it has gone, at prices it can no longer change. In the other direction, a quiet member is not told that the gateway's machine has gone. A quiet member that is perfectly well is disconnected after ten minutes |
+| Description | The binary protocol has no heartbeats. When a program dies its connection closes and the other side knows at once, but when a machine or a network is lost nothing closes, and only silence shows it. Each side then has nothing to tell a quiet member from one that has gone |
+
+**What happens now.** `binary_session.dsl` and [the binary gateway's document](venue/binary_order_gateway.md) say that heartbeats are not
+needed because the framework's transport detects a dead connection. It detects one that closes. For one that does not, the gateway has
+two limits: a connection that takes nothing sent to it is closed after 30 seconds, but only while something is waiting to be sent; and
+one from which nothing has arrived for 600 seconds is closed (`socket_maximum_inactivity_interval_` in `BinaryOrderGateway.cpp`), whether
+its member has gone or merely has nothing to say. This was found by reading the code, and no scenario shows it.
+
+**What is wanted.** Decided by Andrew, 2026-12-29: heartbeats in both directions in the binary protocol, as the FIX gateway has them
+(R-0199), and as the FIX interfaces of the London Stock Exchange, the London Metal Exchange and Euronext have them. The gateway sends one
+when it has sent a member nothing for the interval, and ends the session of a member from which nothing has arrived for long enough. The
+test clients do the same. First a scenario that shows the fault: a member whose program is stopped with SIGSTOP leaves its connection
+open and silent, as a lost machine does, and its orders must be cancelled within the time the heartbeats allow and the member's grace
+period. Then the requirement, and the two documents corrected.
+
+### BUG-0406: The FIX gateway and the drop copy gateway accept a heartbeat interval of 0, which switches off every check that the member is still there {#bug_0406}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| How | Comparing the FIX gateway's heartbeats with what other exchanges publish, for [BUG-0045](#bug_0045) |
+| Impact | If such a member's machine or network is lost, the gateway notices only after ten minutes of silence, and the member's orders stay in the market meanwhile, even if it asked for them to be cancelled when it disconnects |
+| Description | A member chooses the interval in its Logon (HeartBtInt). With 0 the venue sends no Heartbeat and no TestRequest, so nothing tells either side that the other has gone. The member has to ask for this, which is why it is less serious than [BUG-0405](#bug_0405) |
+
+**What happens now.** `FixSessionLayer` starts the timer for these checks only if the interval is greater than 0.
+
+**What is wanted.** Decided by Andrew, 2026-12-29: a Logon with an interval of 0 is refused, with a Logout that says why, as the London
+Stock Exchange does (MIT202, section 4.2.2). A negative interval, and one that is not a number, are to be refused as well if they are
+not already. A requirement, and a scenario with a client that asks for 0.
+
+### BUG-0407: The test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand {#bug_0407}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| How | Comparing `environments/dev.toml` with `environments/preprod.toml` and `environments/test-1.toml`, when deciding what `reactor_spin_before_block` should be in each environment |
+| Impact | Whoever starts a real environment from one of these files gets settings chosen for an older venue. A missing setting stops the deployment, but one that is present and out of date is used without a word, such as programs left to sleep between orders, which doubled the round trip where it was measured |
+| Description | Work is done in the development environment, so a new or changed setting goes into its file, and the other three get it only if someone remembers. Pre-production has none of the settings of the publishers, the drop copy gateways, the order activity recorders, the secondary matching engine or the second order gateways |
+
+**What was measured.** Of the 311 settings in `preprod.toml`, 186 have the same value as in `dev.toml`, 98 have another value, and 27 are
+not in `dev.toml`. 61 of the 98 are the names, addresses and ports of machines. 414 settings of `dev.toml` are not in `preprod.toml` at
+all. `test-1.toml` is almost the same: 187, 97, 27 and 414. `preprod.toml` also names configuration files that the project does not have,
+such as `matching_engine.toml` and `sequencer.toml`. `prod.toml` was not compared.
+
+**What is wanted.** Decided by Andrew, 2026-12-29: the other environments take their values from development, except where they are known
+to have to differ.
+
+- Each of the other three files names `dev.toml` as the file it starts from, and holds only what differs: its machines and which programs
+  run on each, addresses, directories, sizes and passwords. A setting added to `dev.toml` then reaches every environment by itself.
+- A comment at the top of each says that most of its values come from development, and must be judged again for that environment before it
+  is used.
+- A table in one of these files changes only the settings it names. A list is replaced whole, and so is the `machines` section, so that
+  `localhost` never appears among the machines of another environment. A program that only development runs, such as the FIX test client, is
+  left out by naming it, and naming one that `dev.toml` does not have is an error.
+- `dev.toml` marks the settings that every environment must give for itself, such as passwords, certificates and addresses. Deployment
+  stops, and names them, if another environment has not given its own. Without this, a development password could reach production.
+- One function combines the two files, and every script that reads an environment file uses it. Deployment writes the combined settings to
+  one file in the installation, with the file each value came from.
+- The three files place the programs on machines as [the layout](availability/wal_and_ha.md#ha_machine_layout) says. Decided by Andrew,
+  2026-12-29. Today they give the sequencer and the matching engine a machine each.
+- The layout is checked, at deployment and on every build. In every environment the primary sequencer and the primary matching engine must
+  be on the same machine, and so must the secondary two. In an environment with more than one machine, the two instances of any program
+  must be on different machines, and the witness must share a machine with neither arbiter. Every program must be on exactly one machine. A
+  failure names the program, the machine and the rule, and stops the deployment.
+- The three files remain examples, and deployment goes on refusing them as it does now ([BUG-0003](#bug_0003)): their machine names are
+  invented.
+
+**Tests.** One combines every environment and expands every component's configuration from the result, so a setting that is missing, or
+that an environment had to give and did not, fails the build. Others check that a list is replaced, that a program is left out, and that
+a development password not replaced is refused. For each rule of the layout, one breaks it on purpose and expects the refusal. The book's
+configuration chapter is to describe the arrangement, and the layout and its check are to be a requirement in the book.
+
+**What this makes possible.** Once the check guarantees that the two share a machine, shared memory between the sequencer and the matching
+engine can be considered. Sockets are still needed for when the leaders are on different machines.
+
+**Order.** After the heartbeats ([BUG-0045](#bug_0045), [BUG-0406](#bug_0406) and [BUG-0405](#bug_0405)).
+
+## Closed
+
 ### BUG-0383: No test makes the race happen in which ExpandableSlabAllocator::allocate itself must put the slab it switches away from on the queue of empty slabs {#bug_0383}
 
 | | |
@@ -2150,29 +2190,81 @@ request names a record and nothing has to be counted across a change of leader.
 | Kind | task |
 | Found | 2026-12-26 |
 | Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 |
 | How | [BUG-0361](#bug_0361), batch 1c-ii: a fault that removed the step was caught by no test in three runs, and a fault that relaxed the memory ordering of the same step by none in five under ThreadSanitizer |
 | Impact | Every message the venue sends takes its memory from this allocator, and a change that broke this step would pass every test. Reading the code shows the step is there and correct. Were it lost, each time the race happened one slab, 64 KiB by default, would never be reclaimed; nothing would be corrupted and no message lost |
 | Description | The code that handles this race is believed right, but no test can make the race happen, so a change that broke it would not be noticed |
 
-**What happens now.** Each slab counts one reference for every chunk handed out and not yet given back, and one more
-while it is the slab new chunks come from. Whoever takes the count to zero puts the slab on the queue of empty slabs,
-from which a later allocation reclaims it. When `ExpandableSlabAllocator::allocate` finds the current slab full, it
-makes a new slab current and calls `stop_being_current` on the old one, giving up the old slab's extra reference. On
-the allocating thread alone, the old slab always still has chunks outstanding at that point, because a slab with
-none is started again in place rather than switched away from; so the count does not reach zero and the last thread
-to give a chunk back queues the slab. If another thread gives back the old slab's last chunk after `allocate` has
-found the slab full but before it calls `stop_being_current`, that thread's decrement does not reach zero, and it is
-`stop_being_current` that does: then `allocate` must put the slab on the queue itself, and its exchange must be an
-acquire so that it sees that thread's writes. The window lies inside one call to `allocate`, and no test can make
-another thread act within it on demand; the stress tests have not been seen to do so.
+**Test.** `SlabSwitchRaceTest.cpp`, a program of its own, compiles the allocator with a pause between finding the slab full and
+giving up its hold on it. In the pause another thread gives back the slab's last chunk, so the race happens at each of 1,000 switches. The
+library itself is built without the pause.
 
-**What is wanted.** A test that makes the race happen every time: a point inside `allocate`, between finding the slab
-full and calling `stop_being_current`, at which a test can pause the allocating thread, compiled only into test
-builds, so that the real build is unchanged. The test pauses there, gives back the old slab's last chunk from another
-thread, lets `allocate` continue, and checks that the slab is reclaimed. It should be shown to fail with the step
-removed, and to give a ThreadSanitizer report with the exchange relaxed.
+It failed when the step that queues the slab was removed on purpose. With the ordering of `stop_being_current` relaxed on purpose,
+ThreadSanitizer reported a race in three runs of three, and none in three runs of the real code. The test does not read the slab's count
+after the other thread has finished, because that read would itself make the other thread's work visible and hide the fault.
 
-## Closed
+### BUG-0404: The reactor thread uses the heap each time it reads from a connection it accepted, when the peer's address is longer than 15 characters {#bug_0404}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-29 |
+| Recorded | 2026-12-29 |
+| Fixed | 2026-12-29 |
+| How | Reading `InboundConnectionManager::on_data_ready` for [BUG-0381](#bug_0381) |
+| Impact | A heap call can take a lock or ask the operating system for memory, so it can delay the reactor thread, which carries every order, at any read from a member |
+| Description | Each read copies the peer's address and port into a string, although only a line about a failure needs it. A string of up to 15 characters is held without the heap. `127.0.0.1:50000` is exactly 15, so no check on one machine shows it; `192.168.1.10:50001` is 18, so in production every read makes a heap call |
+
+**Fix.** `InboundConnectionManager::on_data_ready` refers to the connection's own copy of the address.
+
+**Test.** `TimerHeapUseIntegrationTest.ReadingFromAPeerWithALongAddressUsesNoHeapOnTheReactorThread` sends one byte at a time from
+`127.100.100.100` and requires that the reactor thread makes no heap call. It failed with the copy put back on purpose.
+
+### BUG-0381: Each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second {#bug_0381}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-26 |
+| Recorded | 2026-12-26 |
+| Fixed | 2026-12-29 |
+| How | [BUG-0361](#bug_0361), batch 1a: a test that kept six raw-bytes connections busy, to see whether the reactor still takes its commands, wrote 23,632 Warnings in 0.6 seconds |
+| Impact | The FIX order gateway and the drop copy gateway take their members' connections as raw bytes. Whenever a gateway's thread falls behind the bytes arriving, the reactor stops and restarts reading the connection over and over, and writes a Warning each time it stops and an Info line each time it restarts. The Quill log then grows by tens of thousands of lines a second, real Warnings are lost among them, and an operator learns to ignore Warnings |
+| Description | Stopping reading a connection whose buffer is three quarters full, and starting again once the application has used enough of it, is how the framework slows a fast sender. It is routine under load, and is logged as if it were a fault, once for every stop |
+
+**Fix.** Each stop and each start is logged at Debug. `ReadingStops` counts a connection's stops, and
+`InboundConnectionManager::report_reading_stops` writes one Info line for each connection with stops at each housekeeping tick. A
+connection that has stayed stopped for 5 seconds, which means that its application is not using what it was sent, is reported once at
+Warning, and once more at Info, with how long it lasted, when it is read again.
+
+**Tests.** In `RawBytesBackPressureIntegrationTest.cpp`, one test keeps a buffer filling for a second and allows one line a tick and no
+Warning, and another leaves an application stopped and requires exactly one Warning. `ReadingStopsTest.cpp` checks the counting. They
+failed with the Warning put back, and with the long stop reported at every tick, on purpose.
+
+### BUG-0355: The order viewer asks Kafka once for every event when orders arrive steadily, and spends about 77 microseconds of processor time on each event {#bug_0355}
+
+| | |
+|---|---|
+| Severity | low |
+| Found | 2026-12-21 |
+| Recorded | 2026-12-21 |
+| Fixed | 2026-12-29 |
+| How | Counting the processor time of each thread of the order viewer, `com.pubsub.orderevents.OrderViewer`, over two batches of 10,000 orders sent one after the other at 1,000 a second, while investigating [BUG-0353](#bug_0353) |
+| Impact | The viewer uses about a quarter of a core once it has finished starting, for a page that shows at most 10,000 orders, and more of the machine's cache and memory than it needs, which on the development machine slows the order path ([BUG-0353](#bug_0353)) |
+| Description | In the second batch the viewer's main thread used 1.0 seconds, about 100 microseconds an event, and its garbage collector 0.7 seconds. In the first batch the runtime's compiler threads used 3.4 seconds of a total of 5.9, so most of the cost at first is the runtime starting |
+
+**Cause.** Kafka answers a consumer as soon as it has one event for it, unless it is told to wait. With 1,000 events a second
+arriving one by one, the viewer therefore asked once for every event. Against a real Kafka, with events of 222 bytes, asking cost 45 to
+58 microseconds of processor time an event in three runs. When Kafka may gather events for a quarter of a second it cost 2.5 to 2.8,
+with about 124 events in each answer. Copying the order for each event cost about 2 microseconds.
+
+**Fix.** `OrderViewer.consumerProperties` tells Kafka to answer once it has half a megabyte of events or a quarter of a second has
+passed. The page is given new orders every half second, so it is not noticeably later. `OrderBook` adds each event to its order in place,
+and copies for the page only the orders that have changed: for an order with 200 events, 0.9 to 1.0 microseconds an event in place of
+1.6 to 2.9, and a tenth of the memory.
+
+**Tests.** `OrderViewerTest` checks what Kafka is told, and two tests in `OrderBookTest` check that a list already given does not change
+and that only a changed order is copied. Each failed when its part was removed on purpose.
 
 ### BUG-0329: A message definition cannot say how long a list or a string may be, so each program that reads a message checks lengths itself {#bug_0329}
 

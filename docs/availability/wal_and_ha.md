@@ -498,6 +498,31 @@ switch, and ideally a different network segment. If it shared infrastructure wit
 single failure could remove two of the three votes, and the arbiters could not choose an active one
 at exactly the moment it was needed.
 
+### Which programs share a machine {#ha_machine_layout}
+
+| Machine | Programs |
+|---|---|
+| First | The primary sequencer, the primary matching engine and the primary arbiter |
+| Second | The secondary sequencer, the secondary matching engine and the secondary arbiter |
+| Third | The witness |
+
+The order gateways and the other programs run on machines of their own, with the two instances of each on different machines.
+
+**The sequencer and the matching engine share a machine because each order crosses between them twice**: the sequencer sends the
+command to the engine, and the engine sends its report back. On one machine neither message crosses the network. Little safety is given
+up. Trading needs both programs, so the loss of either one's machine means a change of leader whether they share it or not, and one
+machine is less likely to fail than either of two. `ha_test.py` scenario 48 stops every program of one machine together.
+
+**The leaders can still be on different machines.** The sequencers and the engines choose their leaders separately, so after one program
+dies the leading sequencer can be on the first machine and the leading engine on the second. The venue is then correct but slower, and
+the connection between them has to work across the network.
+
+**The leading sequencer always waits for the network once for each record**, until the other sequencer confirms that it holds it. That is
+what protects an order when a machine is lost.
+
+In the development environment every program runs on one machine, so the loss of that machine is the loss of the venue. The files for the
+other environments do not follow this layout, and nothing checks it; [BUG-0407](../bug_list.md#bug_0407) is to do both.
+
 ### Why not a consensus library
 
 Ready-made implementations of Raft and Paxos for C++, such as NuRaft and braft, were considered for

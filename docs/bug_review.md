@@ -8,18 +8,18 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 48 open entries, and each is judged below. The figures:
+There are 47 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 1: BUG-0119; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 4: BUG-0121, BUG-0134, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
-| Decided, and waiting to be built | 1: BUG-0113, the recovery service |
+| Decided, and waiting to be built | 2: BUG-0113, the recovery service; BUG-0407, the environment files |
 | New requirement | 7 |
 | Investigation | 14 |
-| Test or tool | 15 |
-| Defect that breaks no principle | 4: BUG-0309, BUG-0355, BUG-0381, BUG-0404 |
+| Test or tool | 14 |
+| Defect that breaks no principle | 3: BUG-0309, BUG-0405, BUG-0406 |
 
 **The decisions that would unblock the most.**
 
@@ -204,6 +204,8 @@ Nine entries.
 | [BUG-0281](bug_list.md#bug_0281): no alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built | **New requirement**, the main decision made | The sequencer starts each session's cancel-on-disconnect grace period when its gateway is lost, whatever the cause, and cancels the session's day orders when it runs out ([gateway_ha.md](availability/gateway_ha.md)) | The grace period runs whatever the cause (decided 22 November 2026). Left: how the venue detects that no gateway has come back, whether it halts or alerts an operator, and scenarios |
 | [BUG-0089](bug_list.md#bug_0089): a member cannot ask the venue what it is holding | **New requirement** (R-0002) | There are no order status or mass status messages in the dictionary or the code | Order status and mass status requests, answered from the book |
 | [BUG-0045](bug_list.md#bug_0045): a member has no defined way to discover that its gateway instance is down | **New requirement**, an open design question | Nothing in the member documentation says what a member should do | A statement of what a member should do, in the member documentation |
+| [BUG-0405](bug_list.md#bug_0405): when a member's machine or network is lost, the binary gateway takes ten minutes to notice, and the member's orders stay in the market meanwhile | **Defect that breaks no principle** | Read in the code: the binary protocol has no heartbeats, and silence is acted on only after 600 seconds | Heartbeats in both directions, and a scenario with a stopped client |
+| [BUG-0406](bug_list.md#bug_0406): the FIX gateway and the drop copy gateway accept a heartbeat interval of 0, which switches off every check that the member is still there | **Defect that breaks no principle** | Read in the code: the timer is started only for an interval above 0 | The Logon refused, and a scenario |
 | [BUG-0059](bug_list.md#bug_0059): no defence against a member reconnecting in a loop | **New requirement** | The entry sets out the graduated answer; nothing of it is built | Place in the order of work |
 | [BUG-0309](bug_list.md#bug_0309): the FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject | **Defect that breaks no principle** | The gateway logs a warning and sends nothing; FIXT.1.1 asks for a session-level Reject | A general session-level Reject, and a ninth rule in scenario 41 |
 | [BUG-0242](bug_list.md#bug_0242): the venue has no list of the instruments it trades | **New requirement**, needing its own design | Any Symbol up to `fix_order_limits::max_symbol_length`, 35 characters, is accepted; nothing reads SecurityID (48) or SecurityIDSource (22) | A design, discussed with Andrew first: where the list comes from, what identifies an instrument on an order, how the list changes during a day, what options on futures need, and whether one instrument can be halted |
@@ -220,15 +222,12 @@ Sixteen entries.
 |---|---|---|---|
 | [BUG-0283](bug_list.md#bug_0283): parts of the framework library that the venue runs every day are not reached by any test | **Partly done** | Groups 1 to 3 have tests, each made to fail by breaking the code it tests; the coverage baseline records 11,292 of 12,811 lines run | Group 1's reading of `/sys`, which needs a made-up `/sys` tree; then groups 4 and 5, the failures that change what the venue does |
 | [BUG-0361](bug_list.md#bug_0361): no one has checked that each of the framework library's tests fails when the code it tests is broken | **Test or tool** | BUG-0360 was found in a test that passes whether or not the property its name states holds | Batch 1, the reactor, timers, deadline tables, queues and allocators, was finished on 26 December 2026: 208 faults, and a test for each gap found. Left: the rest of the framework's tests, in batches of the same kind |
-| [BUG-0381](bug_list.md#bug_0381): each time a raw-bytes connection's buffer fills, the reactor writes a Warning, so a member sending faster than a gateway parses can write tens of thousands a second | **Defect that breaks no principle** | A test of BUG-0361 batch 1a with six busy connections: 23,632 Warnings in 0.6 seconds | Count the stops and starts, and report them once a housekeeping tick, as sends to a gone connection are; keep a Warning for a connection that stays stopped |
-| [BUG-0404](bug_list.md#bug_0404): the reactor thread uses the heap at each read from a peer whose address is longer than 15 characters | **Defect that breaks no principle** | Read in the code: `on_data_ready` copies the address | Use the address where it is held; a test with a long address |
 | [BUG-0119](bug_list.md#bug_0119): a thread still in a handler when its reactor shuts down uses the destroyed reactor | **Breach** of F8, shutdown is deterministic | Shutdown does not wait for a thread still in a handler, nor refuse to destroy the reactor while one may still run | Decide whether a reactor may ever be destroyed while one of its threads may still run, and make shutdown wait or refuse accordingly |
 | [BUG-0184](bug_list.md#bug_0184): a paused connection sometimes went on delivering | **Investigation**, a **Breach** if the fault is in the reactor | The test fails about one run in four of the coverage build, as the entry records | Find whether pausing fails or the test's timing does, under load |
 | [BUG-0104](bug_list.md#bug_0104): a connection whose reads were paused can stay stalled after they resume | **Investigation** | The kernel's rule for this case is not established | As the entry describes; best done with BUG-0184 |
 | [BUG-0367](bug_list.md#bug_0367): a polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine | **Investigation** | One failure on 24 December 2026, beside 13 other test processes, at about 360 messages a second against about 330,000 alone | Measure how the rate falls as a known load rises, to tell a wait that is too short from threads waiting on each other |
 | [BUG-0280](bug_list.md#bug_0280): huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine | **Investigation** | The development machine has no huge pages reserved, so `FixedSizeMemoryPool`'s `MAP_HUGETLB` path always falls back to ordinary pages there; no measurement shows misses in the cache of address translations to be a real share of the order path's time | Measure those misses under `perf stat` through a load run first; only if they matter, huge pages for the large tables; and the huge-page path exercised by a test on a machine with huge pages reserved |
 | [BUG-0313](bug_list.md#bug_0313): the free list's 16-byte read of its head assumes an order of memory writes that no checker has checked | **Investigation** | `docs/framework/tla/findings.md` says the models assume one order of writes and GenMC cannot check this code, because it reads the head in inline assembly | Compare what the free list needs with what Intel and AMD guarantee, and record the result |
-| [BUG-0383](bug_list.md#bug_0383): no test makes the race happen in which `ExpandableSlabAllocator::allocate` itself must put the slab it switches away from on the queue of empty slabs | **Test or tool** | BUG-0361 batch 1c-ii, 26 December 2026: removing the step was caught by no test; reading the code shows it present and correct | A point in `allocate` at which a test can pause it, compiled only into test builds, and a test that makes the race happen there |
 
 **Recommended order in this area.** BUG-0361 first, the review of the framework's tests, agreed with Andrew on 23
 December 2026. BUG-0119 with the shutdown sequence.
@@ -270,7 +269,7 @@ Twelve entries.
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0245](bug_list.md#bug_0245): in one trading-day run the 99th percentile of the first two phases was higher than in the runs before it | **Investigation** | One run only: 326 and 384 microseconds against 238 to 250 in three earlier runs | A second run, to see whether it repeats |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
-| [BUG-0355](bug_list.md#bug_0355): the order viewer copies the whole of an order's fields and steps for every event of it | **Defect that breaks no principle** | Its threads' processor time over two batches of 10,000 orders: about a fifth of a core once started, most of it the main thread and the garbage collector; one reader for each writer schema took the main thread from 100 to 77 microseconds an event | A profile, then add to an order in place |
+| [BUG-0407](bug_list.md#bug_0407): the test-1, pre-production and production environment files fall behind development's, because each is a separate copy kept up to date by hand | **Decided, and waiting to be built** | `preprod.toml` compared with `dev.toml` on 29 December 2026: 414 of development's settings are missing from it | The three files reduced to what differs, one function that combines them with `dev.toml`, a refusal of development's passwords, and a test that every environment is complete |
 
 **Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists. BUG-0245 needs one run. BUG-0355 is small.
+exists. BUG-0245 needs one run.
