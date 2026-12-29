@@ -40,8 +40,48 @@ public final class OrderBook {
         }
     }
 
+    /** An order as this class keeps it. Each event is added to it in place, so that an event does not copy those before it. */
+    private static final class GatheredOrder {
+        private final String orderId;
+        private final Map<String, String> fields = new LinkedHashMap<>();
+        private final List<Step> steps = new ArrayList<>();
+        private String clOrdId = "";
+        private String state = "";
+        /** The copy other threads are given, or null when the order has changed since it was made. */
+        private Order copy;
+
+        private GatheredOrder(String orderId) {
+            this.orderId = orderId;
+        }
+
+        private void add(String kind, GenericRecord event) {
+            for (final Schema.Field field : event.getSchema().getFields()) {
+                final Object value = event.get(field.pos());
+                if (value != null && !(value instanceof List<?> list && list.isEmpty())) {
+                    fields.put(field.name(), value.toString());
+                }
+            }
+            steps.add(new Step(kind, (Long) event.get("seq_no"), event.get("exec_id").toString(), (Long) event.get("venue_time_ns")));
+            // A cancel that the member asked for has an identifier of its own, and names the order by the original one.
+            final Object original = "Cancelled".equals(kind) ? event.get("orig_cl_ord_id") : null;
+            final Object identifier = original != null ? original : event.get("cl_ord_id");
+            if (identifier != null) {
+                clOrdId = identifier.toString();
+            }
+            state = kind;
+            copy = null;
+        }
+
+        private Order copy() {
+            if (copy == null) {
+                copy = new Order(orderId, clOrdId, state, fields, steps);
+            }
+            return copy;
+        }
+    }
+
     private final int ordersKept;
-    private final LinkedHashMap<String, Order> orders = new LinkedHashMap<>();
+    private final LinkedHashMap<String, GatheredOrder> orders = new LinkedHashMap<>();
     private final Map<String, EventIdentity> lastOfProducer = new LinkedHashMap<>();
     private final Map<String, Long> counts = new LinkedHashMap<>();
     private int tradingDay;
@@ -71,7 +111,10 @@ public final class OrderBook {
         counts.merge(kind, 1L, Long::sum);
         final String orderId = event.get("order_id").toString();
         // Put in again, so that the order that changed last is always at the end.
-        orders.put(orderId, changed(orders.remove(orderId), orderId, kind, event));
+        final GatheredOrder before = orders.remove(orderId);
+        final GatheredOrder order = before == null ? new GatheredOrder(orderId) : before;
+        order.add(kind, event);
+        orders.put(orderId, order);
         if (orders.size() > ordersKept) {
             final Iterator<String> oldest = orders.keySet().iterator();
             oldest.next();
@@ -80,25 +123,15 @@ public final class OrderBook {
         }
     }
 
-    private static Order changed(Order before, String orderId, String kind, GenericRecord event) {
-        final Map<String, String> fields = before == null ? new LinkedHashMap<>() : new LinkedHashMap<>(before.fields());
-        for (final Schema.Field field : event.getSchema().getFields()) {
-            final Object value = event.get(field.pos());
-            if (value != null && !(value instanceof List<?> list && list.isEmpty())) {
-                fields.put(field.name(), value.toString());
-            }
-        }
-        final List<Step> steps = before == null ? new ArrayList<>() : new ArrayList<>(before.steps());
-        steps.add(new Step(kind, (Long) event.get("seq_no"), event.get("exec_id").toString(), (Long) event.get("venue_time_ns")));
-        // A cancel that the member asked for has an identifier of its own, and names the order by the original one.
-        final Object identifier = "Cancelled".equals(kind) && event.get("orig_cl_ord_id") != null ? event.get("orig_cl_ord_id") : event.get("cl_ord_id");
-        final String clOrdId = identifier != null ? identifier.toString() : before == null ? "" : before.clOrdId();
-        return new Order(orderId, clOrdId, kind, fields, steps);
-    }
-
-    /** The orders kept, the one that changed last first. The list does not change when the book does. */
+    /**
+     * The orders kept, the one that changed last first. The list does not change when the book does. Only the orders that have changed
+     * since the last call are copied, so a call costs little when few have.
+     */
     public List<Order> latestFirst() {
-        final List<Order> latest = new ArrayList<>(orders.values());
+        final List<Order> latest = new ArrayList<>(orders.size());
+        for (final GatheredOrder order : orders.values()) {
+            latest.add(order.copy());
+        }
         Collections.reverse(latest);
         return Collections.unmodifiableList(latest);
     }

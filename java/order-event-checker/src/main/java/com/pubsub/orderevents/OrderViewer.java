@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -60,12 +61,26 @@ public final class OrderViewer {
         show();
     }
 
-    /** Reads events until the thread is interrupted. Throws KafkaException if Kafka refuses this program's user. */
-    void run() throws InterruptedException {
-        final Map<String, Object> properties = configuration.kafka().connection();
+    /**
+     * What the consumer is told, given how to connect.
+     *
+     * <p>Kafka keeps its answer until it has a good many events for this program, or a quarter of a second has passed. Otherwise it
+     * answers as soon as it has one event, and when orders arrive steadily this program asks once for each event, which costs more
+     * processor time than everything else it does with the event. The page changes only every half second.
+     */
+    static Map<String, Object> consumerProperties(Map<String, Object> connection) {
+        final Map<String, Object> properties = new HashMap<>(connection);
+        properties.put("fetch.min.bytes", 524_288);
+        properties.put("fetch.max.wait.ms", 250);
         properties.put("enable.auto.commit", "false");
         // If the topic has been emptied, or the events at the position have been removed by age.
         properties.put("auto.offset.reset", "earliest");
+        return properties;
+    }
+
+    /** Reads events until the thread is interrupted. Throws KafkaException if Kafka refuses this program's user. */
+    void run() throws InterruptedException {
+        final Map<String, Object> properties = consumerProperties(configuration.kafka().connection());
         try (KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(properties, new ByteArrayDeserializer(), new ByteArrayDeserializer())) {
             consumer.assign(List.of(partition));
             while (!seekToStart(consumer)) {

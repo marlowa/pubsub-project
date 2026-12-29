@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class OrderBookTest {
 
@@ -44,6 +46,37 @@ class OrderBookTest {
         assertEquals("APM001", order.fields().get("comp_id"));
         assertEquals(List.of("Added", "Cancelled"), order.steps().stream().map(OrderBook.Step::what).toList());
         assertEquals(Map.of("Added", 2L, "Cancelled", 1L), book.counts());
+    }
+
+    /** Another thread shows the list while this one goes on taking events. */
+    @Test
+    void aListAlreadyGivenDoesNotChangeWhenLaterEventsArrive() {
+        accept(TODAY, 1, "Added", "A");
+        accept(TODAY, 2, "Added", "B");
+        final List<OrderBook.Order> given = book.latestFirst();
+        final OrderBook.Order orderA = given.get(1);
+        final Map<String, String> fieldsBefore = Map.copyOf(orderA.fields());
+
+        accept(TODAY, 3, "Cancelled", "A");
+        accept(TODAY, 4, "Added", "C");
+
+        assertEquals(List.of("B", "A"), given.stream().map(OrderBook.Order::orderId).toList());
+        assertEquals("Added", orderA.state());
+        assertEquals(1, orderA.steps().size());
+        assertEquals(fieldsBefore, orderA.fields());
+        assertEquals(2, book.latestFirst().get(1).steps().size());
+    }
+
+    /** Copying every order each time would cost more than the events do, since the page is given a new list every half second. */
+    @Test
+    void onlyAnOrderThatChangedIsCopiedAgain() {
+        accept(TODAY, 1, "Added", "A");
+        accept(TODAY, 2, "Added", "B");
+        final List<OrderBook.Order> first = book.latestFirst();
+        accept(TODAY, 3, "Amended", "A");
+        final List<OrderBook.Order> second = book.latestFirst();
+        assertSame(first.get(0), second.get(1));
+        assertNotSame(first.get(1), second.get(0));
     }
 
     @Test
