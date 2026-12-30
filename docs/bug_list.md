@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 36 (11 defects, 25 tasks) |
-| Closed | 372 |
+| Open | 35 (11 defects, 24 tasks) |
+| Closed | 373 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-1 high, 27 medium, 8 low.
+1 high, 26 medium, 8 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -36,7 +36,6 @@
 | [BUG-0362](#bug_0362) | medium   | task   | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0367](#bug_0367) | medium   | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
 | [BUG-0371](#bug_0371) | medium   | task   | No scenario restarts every instance of a pair together |
-| [BUG-0372](#bug_0372) | medium   | task   | No scenario checks that a leader whose lease runs out while it stays connected stops acting at once |
 | [BUG-0373](#bug_0373) | medium   | task   | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
@@ -1757,26 +1756,6 @@ nothing sent under an earlier generation is accepted. Requirement R-0064 in the 
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
-### BUG-0372: No scenario checks that a leader whose lease runs out while it stays connected stops acting at once {#bug_0372}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-12-25 |
-| Recorded | 2026-12-25 |
-| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
-| Impact | R-0061, that an instance's right to act lapses unless it is renewed, and that an instance whose right has lapsed stops acting at once, is stated and not checked by any scenario the book names |
-| Description | A leader holds its right to lead under a lease that lapses unless renewed. When it lapses, the leader must stop acting at once, even though its connections are still open. The book records no scenario that stops a leader renewing while it stays connected and checks that it stops |
-
-**What is wanted.** A scenario in which a leader stays connected but stops renewing its lease, and the run
-asserts that it stops acting the moment the lease runs out, before any other instance takes over. Scenario 49 produces
-a frozen leader, but its takeover is driven by the peer's heartbeat, not by the lease. Scenario 93 has a matching
-engine's lease run out through a test hook and checks that it stops leading and leads again; check first whether it
-asserts what R-0061 requires, and if it does, name it in the book against R-0061 and close this entry.
-
-The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
-
 ### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
 
 | | |
@@ -1853,6 +1832,31 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0372: No scenario checks that a leader whose lease runs out while it stays connected stops acting at once {#bug_0372}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| Fixed | 2026-12-30 -- scenario 187 leaves nobody to renew the leading matching engine's lease while orders go on reaching it, and requires it to answer none once the lease has run out |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0061, that an instance's right to act lapses unless it is renewed, and that an instance whose right has lapsed stops acting at once, is stated and not checked by any scenario the book names |
+| Description | A leader holds its right to lead under a lease that lapses unless renewed. When it lapses, the leader must stop acting at once, even though its connections are still open. The book records no scenario that stops a leader renewing while it stays connected and checks that it stops |
+
+**How it is tested.** Scenario 187 stops the matching engine that follows and both arbiters with SIGSTOP. They are the voters that could renew
+the leading engine's lease: their connections stay open and they answer nothing. The sequencers renew their own lease with each other, so
+the leading engine goes on being sent every order. It must answer orders until its lease runs out, within a lease period, and none after
+that. It must still be connected, and no other engine may have taken the lead. Once the voters run again, every
+order that waited is answered.
+
+With the engine made to go on leading after its lease, on purpose, the scenario fails because an order is answered 0.25 seconds after the lease
+ran out, which is the first moment it looks. With the engine made never to notice that its lease has run out, it fails because the engine never says so.
+
+Scenario 93 does not check this: it makes an engine lose its lease and have it granted again at once, and checks that the engine
+leads again. For the sequencer, scenario 128 checks that a leader frozen until after its lease has run out acts on none of the orders that waited.
 
 ### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
 

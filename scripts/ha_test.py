@@ -1997,6 +1997,9 @@ class Scenario(NamedTuple):
     # When True, one FIX gateway instance is killed, then the other, then one is started again: an operator must be told of the loss of
     # both, and of the return, and not of the loss of one.
     every_fix_gateway_lost: bool = False
+    # When True, the matching engine that follows and both arbiters are stopped with SIGSTOP while a member goes on sending
+    # orders, so that nobody renews the leading engine's lease: see check_connected_engine_stops_when_its_lease_runs_out.
+    connected_engine_loses_its_lease: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -7151,6 +7154,30 @@ _SCENARIOS: list[Scenario] = [
         binary_gateway=True,
         skip_baseline_orders=True,
         every_fix_gateway_lost=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 187 -- a leading matching engine whose lease nobody renews stops acting, though every connection is up and orders arrive.
+    #
+    # It asserts R-0061 (docs/bug_list.md, BUG-0372). The engine that follows and both arbiters, which are the voters that could renew
+    # the lease, are stopped with SIGSTOP: their connections stay open and they answer nothing. The sequencers renew their own lease
+    # with each other, so they go on sending the leading engine every order. It must answer them until its lease runs
+    # out and none after that, and nobody else can have taken over, because the only other engine is stopped. Once the voters run
+    # again, an engine leads and every order that waited is answered.
+    Scenario(
+        number=187,
+        short_name="connected_engine_loses_its_lease",
+        description="Nobody renews the leading matching engine's lease, while it stays connected and orders go on arriving",
+        expected_outcome=(
+            "the engine answers orders until its lease runs out and none after that, before any other engine leads; once the voters "
+            "are back, an engine leads and every order is answered"
+        ),
+        skip_baseline_orders=True,
+        me_ha=True,
+        recovery_on_primary=True,
+        connected_engine_loses_its_lease=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -12682,6 +12709,13 @@ def check_second_copies_refused(prefix: Path, bin_dir: Path, running: dict[str, 
 # How long after the wait an alarm about the gateways may come, in seconds: the sequencer looks once a second.
 _GATEWAY_OUTAGE_MARGIN = 3.0
 
+# Scenario 187. How long after a lease period the engine may take to say that its lease ran out, and how long before then its last answer to an
+# order may have come; how long a report already sent may take to reach the member; and for how long after the lease ran out no
+# order may be answered, which is less than the orders_held_at_most_seconds after which the gateways refuse orders.
+_LEASE_LAPSE_MARGIN = 0.5
+_LEASE_LAPSE_REPORTS_ON_THEIR_WAY = 0.25
+_LEASE_LAPSE_WATCHED = 3.0
+
 
 def check_every_fix_gateway_lost(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
                                  log_dir: Path) -> None:
@@ -12743,6 +12777,84 @@ def check_every_fix_gateway_lost(prefix: Path, args, proc_by_name: dict, app_pro
         die(f"{what}: {leader} still says that no FIX gateway is up")
     logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what).close()
     log(f"  the return of an instance was reported, after {back.milliseconds_down / 1000:.1f}s with none, and a member can log on again -- OK")
+
+
+def check_connected_engine_stops_when_its_lease_runs_out(prefix: Path, proc_by_name: dict, recovery_timeout: float) -> None:
+    """Scenario 187."""
+    what = "connected engine loses its lease"
+    leader = resolved(ENGINE_LEADING_AT_START)
+    follower = resolved(ENGINE_FOLLOWING_AT_START)
+    voters = (follower, "arbiter_primary", "arbiter_secondary")
+    config = prefix / "etc" / "matching_engine" / f"{leader}.toml"
+    lease_period = int(installed_toml_section_value(config, "lease", "period_milliseconds")) / 1000.0
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    tag = datetime.now().strftime("%H%M%S")
+    sent: list[str] = []
+    answered: set[str] = set()
+
+    def exchange(send: bool) -> bool:
+        """Sends one order if asked to, reads what has arrived for 10 ms, and returns whether an order was answered."""
+        if send:
+            sent.append(f"lapse-{tag}-{len(sent)}")
+            member.new_order_single(sent[-1])
+        reports = {message[11] for message in member.receive(timeout=0.01) if message.get(35) == "8" and message.get(11, "").startswith(f"lapse-{tag}-")}
+        new = reports - answered
+        answered.update(new)
+        return bool(new)
+
+    began = _TEST_EVENTS.mark()
+    try:
+        stopped_at = time.monotonic()
+        for name in voters:
+            os.kill(proc_by_name[name].pid, signal.SIGSTOP)
+            state = stopped_state_within(proc_by_name[name].pid, 1.0)
+            if state != "T":
+                die(f"{what}: {name} is in state {state!r} a second after SIGSTOP, not stopped")
+        log(f"  SIGSTOP -> {', '.join(voters)}: their connections are open, and nobody renews {leader}'s lease")
+
+        last_answer_at = 0.0
+        while not await_expectation(expect_lease(leader, "RanOut"), 0.0, began)[0]:
+            if time.monotonic() - stopped_at > lease_period + _LEASE_LAPSE_MARGIN:
+                die(f"{what}: {leader} did not say that its lease had run out within {lease_period + _LEASE_LAPSE_MARGIN:.1f}s of its voters "
+                    f"stopping, a lease period being {lease_period:.1f}s")
+            if exchange(send=True):
+                last_answer_at = time.monotonic()
+            _TEST_EVENTS.pump(0.0)
+        ran_out_at = time.monotonic()
+        if ran_out_at - last_answer_at > _LEASE_LAPSE_MARGIN:
+            die(f"{what}: {leader} last answered an order {ran_out_at - last_answer_at:.1f}s before its lease ran out, so orders were not "
+                "reaching it and that it stopped would show nothing")
+        log(f"  {leader} answered {len(answered)} of {len(sent)} orders until its lease ran out, {ran_out_at - stopped_at:.1f}s after its voters stopped -- OK")
+
+        # A report the engine sent before the lease ran out may still be on its way through the sequencer and the gateway.
+        while time.monotonic() - ran_out_at < _LEASE_LAPSE_REPORTS_ON_THEIR_WAY:
+            exchange(send=False)
+        sent_before = len(sent)
+        while time.monotonic() - ran_out_at < _LEASE_LAPSE_WATCHED:
+            if exchange(send=True):
+                die(f"{what}: {leader} answered an order {time.monotonic() - ran_out_at:.2f}s after its lease had run out (R-0061)")
+        if not _TEST_EVENTS.settle("sequencer_primary") or not _TEST_EVENTS.settle(leader):
+            die(f"{what}: a component did not answer a checkpoint ({_TEST_EVENTS.failures[-1]})")
+        if await_expectation(expect_connection_lost("sequencer_primary", engine_service(leader)), 0.0, began)[0]:
+            die(f"{what}: sequencer_primary lost its connection to {leader}, so the orders were not reaching it")
+        if not await_expectation(expect_follows(leader), 0.0, began)[0]:
+            die(f"{what}: {leader} did not say that it had stopped leading")
+        for engine in (leader, follower):
+            if await_expectation(expect_leads(engine), 0.0, began)[0]:
+                die(f"{what}: {engine} took the lead while no voter could grant it a lease")
+        log(f"  it answered none of the {len(sent) - sent_before} orders sent after that, still connected, and no other engine had taken over -- OK")
+    finally:
+        for name in voters:
+            os.kill(proc_by_name[name].pid, signal.SIGCONT)
+
+    deadline = time.monotonic() + recovery_timeout
+    while len(answered) < len(sent) and time.monotonic() < deadline:
+        exchange(send=False)
+        _TEST_EVENTS.pump(0.0)
+    member.close()
+    if len(answered) < len(sent):
+        die(f"{what}: {len(sent) - len(answered)} of {len(sent)} orders were not answered within {recovery_timeout:.0f}s of the voters running again")
+    log(f"  the voters run again, and all {len(sent)} orders have been answered -- OK")
 
 
 def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -> None:
@@ -16074,6 +16186,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.every_fix_gateway_lost:
             log("=== Both FIX gateway instances are killed, one after the other ===")
             check_every_fix_gateway_lost(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+
+        # ── A connected engine whose lease runs out (R-0061) ──────────────────
+        if scenario.connected_engine_loses_its_lease:
+            log("=== Nobody renews the leading matching engine's lease, while orders go on arriving ===")
+            check_connected_engine_stops_when_its_lease_runs_out(prefix, proc_by_name, args.recovery_timeout)
 
         # ── A second copy of each program (BUG-0408) ─────────────────────────
         if scenario.second_copies_refused:

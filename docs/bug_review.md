@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 36 open entries, and each is judged below. The figures:
+There are 35 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 36 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
 | Investigation | 10 |
-| Test or tool | 14 |
+| Test or tool | 13 |
 
 **The decisions that would unblock the most.**
 
@@ -233,7 +233,6 @@ Eighteen entries.
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 | [BUG-0371](bug_list.md#bug_0371): no scenario restarts every instance of a pair together | **Test or tool**, a missing scenario | R-0064 is marked as covered by nothing in the book | The scenario, asserting the generation agreed |
-| [BUG-0372](bug_list.md#bug_0372): no scenario checks that a leader whose lease runs out while it stays connected stops acting at once | **Test or tool**, a missing scenario | R-0061 is marked as covered by nothing; scenario 93 may already check it | Read scenario 93 against R-0061, then the scenario if it is still needed |
 | [BUG-0373](bug_list.md#bug_0373): no scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter | **Test or tool**, a missing scenario | R-0059 and R-0060 are marked as covered by nothing | The two scenarios |
 | [BUG-0374](bug_list.md#bug_0374): no scenario separates the two instances of a pair, in both directions or in one | **Test or tool**, a missing scenario | R-0086 and R-0087 are marked as covered by nothing | The two scenarios, and a means of cutting the connection between two processes |
 | [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |

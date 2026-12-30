@@ -188,7 +188,7 @@ those components rather than of members.
   outside, the same as a healthy one. An instance that keeps acting after its
   lease has run out is a second leader the moment a voter grants its peer a
   lease, so stopping is what makes the lease mean anything.}
-  \uncovered{no scenario stops a leader renewing while it stays connected}
+  \covers{ha_test:128, ha_test:187}
 \end{requirement}
 
 \begin{requirement}{R-0099}{Adjusting a machine's clock does not move an entitlement}
