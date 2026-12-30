@@ -37,12 +37,38 @@ What the venue does in a crossing, and the bare programs do not:
 5. The application thread, which was asleep waiting for its queue, is woken and takes the message.
 
 So a message changes thread four times, counting the two programs together, where the bare exchange has each program read and write on
-one thread. Steps 1 and 2 have been measured at 4 to 13 microseconds, and steps 4 and 5 at 2 to 4
-([latency_findings.md](../operations/latency_findings.md), "Most of the transport cost is the hand-off out of a component, not the
-socket"). Those figures were taken with an earlier build and at 100 orders a second, so they show the size of the matter and do
-not add up to the table above.
+one thread. The next section measures each step.
 
 Every figure includes the operating system's networking, and the firewall rules that a VPN client leaves loaded on this machine.
+
+## One crossing in its parts {#a_shorter_round_trip_parts}
+
+Measured on 30 December 2026 on the development machine: three runs, each of 48,000 orders from four binary sessions at 1,048 orders a second,
+with `perf_run.py`. The figures are means, in microseconds, taken over the middle of each run. The three runs differ from one another by
+0.5 at most. In these runs a report reaches its gateway 120 microseconds after the gateway read the order. That is
+less than the 141 above, which was measured under a load of another shape, so the two tables are not to be mixed.
+
+| Part | Metric | Sequencer to matching engine | Matching engine to sequencer | Sequencer to gateway |
+|---|---|---|---|---|
+| The message waits for the sender's reactor thread | `reactor_command_latency_nanoseconds` | 6.4 | 3.2 | 6.4 |
+| The sender's reactor thread writes to its sockets | `reactor_send_path_nanoseconds` | 9.5 | 6.3 | 9.5 |
+| The receiver's reactor thread reads the message | `reactor_receive_path_nanoseconds` | 3.8 | 3.9 | 3.5 |
+| The message waits for the receiver's application thread | `itc_queue_latency_nanoseconds` | 3.7 | 3.3 | 3.4 |
+| Sum of the parts | | 23.4 | 16.7 | 22.8 |
+| **The whole crossing** | `order_path_elapsed_nanoseconds` | **20.1** | **20.2** | **23.8** |
+
+The parts do not add up exactly, for two known reasons. The receiver can begin to read before the sender's write has returned, so
+those two overlap. And each of the first four metrics covers every message its thread handles, not only the ones on this crossing: the
+sequencer's figures, for one, are for its commands to the engines and its reports to the gateways together. They
+are near enough to show where the time goes:
+
+- **Changing thread, the first and fourth parts, takes 7 to 10 microseconds of a crossing.**
+- **The reactor threads' work with the sockets, the second and third parts, takes 10 to 13.** That is more than the 4.2 of the bare exchange. The
+  time for a write runs to the end of all the writes the reactor makes in the same pass, and the sequencer sends each command to two
+  matching engines, so some messages wait while others are written.
+
+The leading sequencer's wait for the other sequencer, which is two crossings and an append to the WAL, takes 34 microseconds, and
+the crossing from the gateway to the sequencer 18.
 
 ## What does not change
 
@@ -79,8 +105,9 @@ the bare exchange does. It could do that for every connection, or only for the f
 others.
 
 - **It helps all six crossings**, on one machine and between machines.
-- **What it could save** is some part of the gap between 23 microseconds and 4.2, six times over. If it saved 5 microseconds from
-  each crossing, that would be 30; if 10, it would be 60. Which is nearer is not known, and is what a trial is for.
+- **What it could save** is at most the 7 to 10 microseconds that changing thread takes in each crossing, which over six crossings is 40 to
+  60. The application thread would then do the reading and writing itself, so the 10 to 13 microseconds of work with the
+  sockets would remain, unless doing it on one thread also makes it cheaper.
 - **What it costs.** This is a change to the heart of the library. The reactor thread protects the application thread: it notices
   connections that stop reading, limits what may wait, times the retries, and goes on doing so while the application thread is busy. Each
   of those has to be kept or moved. A long piece of work on the application thread would also delay its reading.
@@ -95,9 +122,10 @@ threads; part of the gain was lost because a program's two threads share one phy
 [The idea, its questions and the failures to work through](shared_memory_between_programs.md) have a document of their own.
 
 - **It helps two of the six crossings**, which take 50 microseconds.
-- **What it could save.** At most the socket's part of the two crossings, about 8 microseconds, if the threads at each end stay as they
-  are. If the application threads read and wrote the memory themselves, without their reactor threads, it could save most of the 50, and
-  about 35 is a reasonable guess. **So most of what shared memory promises comes from having fewer changes of thread, not from the memory.**
+- **What it could save.** If the application threads write and read the memory themselves, all four parts of the crossing go, and what is
+  left is the time to write a message to memory and to notice it. That could save most of the 40 microseconds the two crossings take, a third
+  of the 120. If the threads at each end stayed as they are, it could save no more than the reactor threads' work with the sockets, 23
+  of the 40. **So both halves matter: the memory, and having fewer changes of thread.**
 - **What it costs.** A second kind of connection, which has to keep every promise that a socket keeps, and a round trip that grows when the
   two leaders are on different machines.
 
@@ -126,9 +154,7 @@ venue recovers from. The two are the parts of the venue that have been examined 
 
 ## Recommended order
 
-1. **Measure one crossing in its parts**, with the present build at 1,050 orders a second: from the application thread to its reactor, to the
-   socket, across, to the other reactor, and to the other application thread. The parts must add up to the 23 microseconds. Every estimate
-   above rests on older measurements, and this replaces them. It is small, and changes no behaviour.
+1. **Measure one crossing in its parts.** Done: [the figures](#a_shorter_round_trip_parts).
 2. **Try fewer changes of thread on one connection**, from the sequencer to the matching engine, in a trial that need not survive a failure.
    It answers the question for all six crossings, and for shared memory as well, because shared memory needs it to be worth building.
 3. **Then try shared memory** on that same connection. [The machine layout is checked](../availability/wal_and_ha.md#ha_machine_layout), so the two
