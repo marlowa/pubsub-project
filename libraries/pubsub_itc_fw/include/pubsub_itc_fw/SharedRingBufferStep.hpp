@@ -12,6 +12,8 @@ namespace pubsub_itc_fw {
  *        thread up there or to damage the memory. Each names what has just been done.
  */
 enum class SharedRingBufferStep : int8_t {
+    /// Before every single use of the shared memory. The others say what has just been done.
+    AboutToUseSharedMemory,
     WriterFoundRoom,
     WriterReservedSlots,
     WriterPublishedPosition,
@@ -28,6 +30,9 @@ enum class SharedRingBufferStep : int8_t {
 /// Does nothing at every step, and so costs nothing. What the venue uses.
 struct NoSharedRingBufferObserver {
     void operator()(SharedRingBufferStep) const {}
+
+    /// Called with each value read from the shared memory.
+    void loaded(uint64_t) const {}
 };
 
 } // namespaces

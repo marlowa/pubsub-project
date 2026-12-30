@@ -89,13 +89,14 @@ class SharedRingBufferSenderPart {
 
     /**
      * @brief The check value of a header. It depends on the position, so that a header left from an earlier message is
-     *        refused, and on the length, so that a damaged length is.
+     *        refused, and on the length, so that a damaged length is. It is not zero for a position and length of zero, so that
+     *        memory never written to is not taken for a header.
      * @param[in] position Where the message starts.
      * @param[in] length Its length in bytes.
      */
     [[nodiscard]] static uint64_t check_value(int64_t position, int64_t length) {
         // Every bit of either number changes about half the bits of the result (the final steps of the SplitMix64 generator).
-        uint64_t mixed = (static_cast<uint64_t>(position) * 0x9e3779b97f4a7c15ULL) ^ static_cast<uint64_t>(length);
+        uint64_t mixed = (static_cast<uint64_t>(position + 1) * 0x9e3779b97f4a7c15ULL) ^ static_cast<uint64_t>(length);
         mixed = (mixed ^ (mixed >> 30U)) * 0xbf58476d1ce4e5b9ULL;
         mixed = (mixed ^ (mixed >> 27U)) * 0x94d049bb133111ebULL;
         return mixed ^ (mixed >> 31U);

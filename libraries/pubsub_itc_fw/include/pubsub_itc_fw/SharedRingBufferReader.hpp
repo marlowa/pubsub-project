@@ -77,13 +77,13 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         if (damage_ != SharedRingBufferDamage::None) {
             return SharedRingBufferTakeOutcome::Damaged;
         }
-        const int64_t mark = marks_[SharedRingBufferSenderPart::slot_of(position_, slot_count_)].load(std::memory_order_acquire);
+        const int64_t mark = load(marks_[SharedRingBufferSenderPart::slot_of(position_, slot_count_)], std::memory_order_acquire);
         if (mark != position_ + 1) {
             return nothing_unless_damaged(mark);
         }
         observer_(SharedRingBufferStep::ReaderFoundMark);
-        const auto length = static_cast<int64_t>(word(0).load(std::memory_order_acquire));
-        const uint64_t check_value = word(1).load(std::memory_order_acquire);
+        const auto length = static_cast<int64_t>(load(word(0), std::memory_order_acquire));
+        const uint64_t check_value = load(word(1), std::memory_order_acquire);
         if (length < 1 || length > longest_message_) {
             return damaged(SharedRingBufferDamage::ImpossibleLength);
         }
@@ -95,15 +95,15 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         // least the one published before that message was written.
         const auto word_count = static_cast<size_t>(length + 7) / 8;
         for (size_t index = 0; index < word_count; ++index) {
-            copy_[index] = word(SharedRingBufferSenderPart::header_words + static_cast<int64_t>(index)).load(std::memory_order_acquire);
+            copy_[index] = load(word(SharedRingBufferSenderPart::header_words + static_cast<int64_t>(index)), std::memory_order_acquire);
         }
         observer_(SharedRingBufferStep::ReaderCopiedMessage);
-        if (sender_part_.published_reserved_position.load(std::memory_order_acquire) > position_ + slot_count_) {
+        if (load(sender_part_.published_reserved_position, std::memory_order_acquire) > position_ + slot_count_) {
             return damaged(SharedRingBufferDamage::ReservedAgainWhileCopying);
         }
         length_ = length;
         position_ += SharedRingBufferSenderPart::slots_for(length);
-        reader_part_.read_position.store(position_, std::memory_order_seq_cst);
+        store(reader_part_.read_position, position_, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::ReaderFreedSlots);
         wake_writers_waiting_for_room();
         return SharedRingBufferTakeOutcome::Message;
@@ -132,9 +132,9 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
      * @return Whether there is still none, so that the thread may sleep. If not, stopped_sleeping has been called.
      */
     [[nodiscard]] bool may_sleep() {
-        reader_part_.reader_sleeps.store(true, std::memory_order_seq_cst);
+        store(reader_part_.reader_sleeps, true, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::SleeperSetFlag);
-        if (marks_[SharedRingBufferSenderPart::slot_of(position_, slot_count_)].load(std::memory_order_seq_cst) <= position_) {
+        if (load(marks_[SharedRingBufferSenderPart::slot_of(position_, slot_count_)], std::memory_order_seq_cst) <= position_) {
             return true;
         }
         stopped_sleeping();
@@ -143,7 +143,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
     /// The thread is awake, so a writer need not wake it.
     void stopped_sleeping() {
-        reader_part_.reader_sleeps.store(false, std::memory_order_seq_cst);
+        store(reader_part_.reader_sleeps, false, std::memory_order_seq_cst);
     }
 
     /**
@@ -157,7 +157,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
      * @return Zero if no slots are reserved for a next message.
      */
     [[nodiscard]] std::chrono::nanoseconds time_waiting_for_reserved_message(std::chrono::steady_clock::time_point now) {
-        if (sender_part_.published_reserved_position.load(std::memory_order_acquire) == position_) {
+        if (load(sender_part_.published_reserved_position, std::memory_order_acquire) == position_) {
             waiting_for_position_ = no_position;
             return std::chrono::nanoseconds::zero();
         }
@@ -170,6 +170,22 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
   private:
     static constexpr int64_t no_position = -1;
+
+    /*
+     * Every use of the shared memory goes through one of these, so that a test can act before each one. check_standards.py refuses
+     * any other.
+     */
+    template <typename Value> [[nodiscard]] Value load(const std::atomic<Value>& shared, std::memory_order order) {
+        observer_(SharedRingBufferStep::AboutToUseSharedMemory);
+        const Value value = shared.load(order);
+        observer_.loaded(static_cast<uint64_t>(value));
+        return value;
+    }
+
+    template <typename Value> void store(std::atomic<Value>& shared, Value value, std::memory_order order) {
+        observer_(SharedRingBufferStep::AboutToUseSharedMemory);
+        shared.store(value, order);
+    }
 
     [[nodiscard]] SharedRingBufferTakeOutcome damaged(SharedRingBufferDamage damage) {
         damage_ = damage;
@@ -184,7 +200,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         if (mark > position_ + 1) {
             return damaged(SharedRingBufferDamage::LaterMark);
         }
-        if (reader_part_.read_position.load(std::memory_order_relaxed) != position_) {
+        if (load(reader_part_.read_position, std::memory_order_relaxed) != position_) {
             return damaged(SharedRingBufferDamage::PublishedReadPositionChanged);
         }
         return SharedRingBufferTakeOutcome::Nothing;
@@ -192,12 +208,13 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
     /// Wakes the writers that wait, once half the slots are free, so that they are not woken for every message.
     void wake_writers_waiting_for_room() {
-        const int64_t reserved = sender_part_.published_reserved_position.load(std::memory_order_seq_cst);
-        if (2 * (reserved - position_) > slot_count_) {
+        const int64_t reserved = load(sender_part_.published_reserved_position, std::memory_order_seq_cst);
+        // Compared with a sum of this program's own numbers, because one made with a hostile program's number could overflow.
+        if (reserved > position_ + slot_count_ / 2) {
             return;
         }
         for (size_t writer = 0; writer < wake_writers_.size(); ++writer) {
-            if (sender_part_.writer_waits_for_room.at(writer).load(std::memory_order_seq_cst)) {
+            if (load(sender_part_.writer_waits_for_room.at(writer), std::memory_order_seq_cst)) {
                 wake_writers_.at(writer)();
             }
         }

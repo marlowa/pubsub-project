@@ -1347,6 +1347,27 @@ def report_unused_permitted_locks() -> list[str]:
 _RAW_THREAD_RE = re.compile(r'\bstd::thread\b(?!\s*::)')
 
 
+# ── Check: uses of the shared memory of a ring buffer ─────────────────────────
+
+_SHARED_MEMORY_USE_RE = re.compile(r'(\w+)\s*(?:\.|->)\s*(?:load|store|exchange|compare_exchange_\w+|fetch_\w+)\s*\(')
+_SHARED_MEMORY_FILES = ('SharedRingBufferReader.hpp', 'SharedRingBufferWriter.hpp')
+
+
+def check_shared_memory_uses(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
+    """Reports a use of a ring buffer's shared memory that no test can act before.
+
+    SharedRingBufferEveryOrderTest tries every order of the uses, by acting before each. It can only do so for the uses that go
+    through the functions load, store and exchange of the class, whose parameter is named shared.
+    """
+    if path.name not in _SHARED_MEMORY_FILES:
+        return []
+    return [Violation(path, number,
+                      "the shared memory is used other than through the class's own load, store or exchange, so "
+                      "SharedRingBufferEveryOrderTest cannot act before it")
+            for number, line in enumerate(stripped, 1)
+            if any(match.group(1) != 'shared' for match in _SHARED_MEMORY_USE_RE.finditer(line)) or re.search(r'[\])]\s*\.\s*(?:load|store)\s*\(', line)]
+
+
 def check_raw_thread(path: Path, _lines: list[str], stripped: list[str]) -> list[Violation]:
     """Flag a raw std::thread in venue code (principle F8): only ThreadWithJoinTimeout can be joined with a
     timeout at shutdown. Threads that third-party libraries create for themselves are not affected."""
@@ -1779,6 +1800,7 @@ _CHECKS = [
     check_doxygen_blank_line,
     check_locks,
     check_raw_thread,
+    check_shared_memory_uses,
     check_wal_reads,
     check_digit_separators,
     check_logging_in_destructor,

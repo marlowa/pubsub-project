@@ -7,7 +7,6 @@
 #include <chrono>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -81,14 +80,19 @@ TEST(SharedRingBufferTest, AMessageGoesOnFromTheLastSlotToTheFirst) {
 TEST(SharedRingBufferTest, AMessageIsNotTakenAtAnyStepBeforeItsMarkIsSet) {
     SharedRingBufferForTest buffer(4);
     auto reader = buffer.reader();
-    std::vector<TakeOutcome> outcomes;
-    auto writer = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step) { outcomes.push_back(reader.take()); });
+    int looks_before_the_mark = 0;
+    bool taken = false;
+    auto writer = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
+        if (step == Step::WriterSetMark) {
+            taken = reader.take() == TakeOutcome::Message;
+        } else if (!taken) {
+            ++looks_before_the_mark;
+            EXPECT_EQ(reader.take(), TakeOutcome::Nothing) << "at look " << looks_before_the_mark;
+        }
+    });
     ASSERT_EQ(writer.send(bytes_of("order")), SendOutcome::Sent);
-    ASSERT_EQ(outcomes.size(), 6U);
-    for (size_t step = 0; step < 5; ++step) {
-        EXPECT_EQ(outcomes.at(step), TakeOutcome::Nothing) << step;
-    }
-    EXPECT_EQ(outcomes.at(5), TakeOutcome::Message);
+    EXPECT_TRUE(taken);
+    EXPECT_GT(looks_before_the_mark, 5);
 }
 
 TEST(SharedRingBufferTest, WhatASecondWriterCompletesWaitsBehindAMessageReservedBeforeIt) {
@@ -256,6 +260,10 @@ TEST(SharedRingBufferTest, AMarkSetByDamageDoesNotPassOffAnOldMessageAsNew) {
     buffer.mark(2).store(3);
     EXPECT_EQ(reader.take(), TakeOutcome::Damaged);
     EXPECT_EQ(reader.damage(), Damage::WrongCheckValue);
+}
+
+TEST(SharedRingBufferTest, MemoryNeverWrittenToDoesNotLookLikeAHeader) {
+    EXPECT_NE(SharedRingBufferSenderPart::check_value(0, 0), 0U);
 }
 
 TEST(SharedRingBufferTest, AMarkForALaterMessageIsRefused) {

@@ -389,6 +389,31 @@ If a check fails, the program says so at Error and closes the connection. "Neede
 - **Two pieces of damage at once.** The checks answer for one overwritten value. With two, the model finds a message handed on that is a mixture of two others: the reader's position is moved on, so that the
   sender writes over a message being copied, and then the published reserved position is moved back, which hides it.
 
+### One of the two programs is hostile {#shared_memory_hostile}
+
+Damage is an accident. An attacker who has taken over the sequencer or the matching engine chooses the worst value at the worst moment, changes several at once, and can work out a check value, which is not a secret.
+None of the checks above is a defence against that by itself.
+
+**Who can reach the memory.** Somebody who reaches the venue only over the network, such as a hostile member, cannot. They choose what is in their orders and how fast they send them, so the matching engine must check every message as it does one from
+a socket, and what is said about [messages arriving faster than they are taken](#shared_memory_backpressure) must hold when it is done on purpose. Somebody who runs programs as the same user as the venue can read and change its
+programs directly, with or without shared memory. The defence against that is to run each program as a user of its own.
+
+**What is promised.** A hostile program gains nothing that a socket would not give it. It can send false messages, or stop. It cannot make the other program read or write outside the shared memory, stop with an error, or go on for ever,
+and it cannot see any other memory of that program. That needs these rules:
+
+| Rule | What it prevents | State |
+|---|---|---|
+| Each value from the other program is read once, into the reader's own memory, and only that copy is checked and used | A value that is right when it is checked, and wrong when it is used | Built and tested |
+| Every length and position is checked against limits of this program's own before it is used, sums included | Reading or writing outside the memory, and a sum too large for its type | Built and tested |
+| Nothing waits for the other program inside a loop | A program that is kept busy for ever | Built and tested |
+| The memory is sealed with `F_SEAL_FUTURE_WRITE` by the program that made it, before it is passed on | The other program mapping for writing what it was given to read | To be built |
+| A program accepts memory only if its size and seals are the ones expected | Memory that is made shorter later, which would kill the program that reads it | To be built |
+| The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | To be built |
+| Nothing is written into the memory but the messages and the values the design names, and slots not yet used are zero | The other program seeing something it was not sent | To be built |
+
+`SharedRingBufferHostileTest` has one program write anything it likes into its own part of the memory, before every use the other makes of it, with check values that are right. It is run with the compiler's checks for memory used
+wrongly and for sums that overflow.
+
 ### The memory cannot be set up
 
 It could fail because there is not enough memory, because the socket's file cannot be made, or because the two programs are from different builds and do not
@@ -421,7 +446,7 @@ for a small number of threads, slots and messages. Each model has also been give
 |---|---|---|
 | `RingBuffer` | Two or three writers and a reader, messages of one to three slots, the sending program dying at any step | Every message is received whole, once and in order, and every message complete before a death is still read |
 | `RingBufferSleep` | Threads sleeping and waking, writes seen late as on an x86 processor, either program dying at any step | No thread sleeps for ever with something to do, and every thread learns that the other program has died |
-| `RingBufferAdversary` | Both of those together, with messages completed out of order, threads woken for no reason, and a writer that closes the connection when the ring buffer is full | The same, all at once |
+| `RingBufferAdversary` | Both of those together, with messages completed out of order, threads woken for no reason, a writer that closes the connection when the ring buffer is full, and one value overwritten with any other | The same, all at once, and a connection is never closed as damaged when nothing is |
 | `RingBufferReconnect` | Connections closed at any step, with the news arriving late and in either order, and a sender frozen in the middle of a copy | Each command is applied once and in order, and no memory is used after it has been released |
 | `RingBufferDamage` | One value in the memory overwritten with any other at any step | Every message handed on is the next one, whole, and the connection never stops without anyone noticing |
 | `RingBufferBothWays` | Commands one way and reports the other, at any speeds, during a catch-up and after it | The two directions never wait for one another for ever, and a catch-up never closes the connection |
@@ -438,7 +463,9 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferSleep` | 3 | 2 messages | 3 | 21,542,703 |
 | `RingBufferSleep` | 3 | 2 messages | 2 | 5,039,715 |
 | `RingBufferSleep` | 2 | 4 messages | 6 | 1,783,524 |
-| `RingBufferAdversary` | 2 | 2 messages | 3 | 1,868,461 |
+| `RingBufferAdversary`, nothing damaged | 2 | 2 messages | 2 | 967,016 |
+| `RingBufferAdversary`, one value damaged | 1 | 2 messages | 3 | 264,076 |
+| `RingBufferAdversary`, one value damaged | 2 | 2 messages | 1 | 596,997 |
 | `RingBufferDamage` | 1 | 4 slots, messages of up to 2 | 4 | 125,752 |
 | `RingBufferReconnect` | 1 | not limited | 4 commands, over 4 connections | 46,083 |
 | `RingBufferBothWays` | 2 for commands, 1 for reports | 8 commands and 13 reports | 80 commands, each with up to 6 reports | 55,253 |
@@ -446,14 +473,15 @@ for a small number of threads, slots and messages. Each model has also been give
 The venue needs two writers.
 
 **What the models and the tests found.** Five parts of the design above come from them, or from trying to break the design while writing them: the check value in the header, the reading of the reserved position after a copy, the sender's
-own copy of that position, holding the memory from the moment the connection is made, and the reader's look at the position it published. The last was found by a test of the code, in a case the model had left out, and the model now has it.
+own copy of that position, holding the memory from the moment the connection is made, and the reader's look at the position it published. The last was found by a test of the code, in a case no model had: a value damaged while a writer waits for room. The models have it, and `RingBufferAdversary` has damage together with every other failure of a single connection.
 
 **What no model checks:**
 
 - **The C++.** A model checks the method and not the code. The [tests](#shared_memory_stage_one) check the code.
 - **Larger sizes than those above.** A fault that needs more threads, slots or messages would not be found.
 - **That the C++ asks the processor for the right ordering.** `RingBufferSleep` and `RingBufferAdversary` show which orderings are needed on an x86 processor. Processors that reorder one write with another are not covered.
-- **Everything at once with damage, with reconnecting, or with messages going both ways.** Those are separate models. Damage with two writers is not covered, so the tests of the code must cover it.
+- **Everything at once with reconnecting, or with messages going both ways.** Those are separate models.
+- **A hostile program**, which may change several values together. The [tests of the code](#shared_memory_hostile) have one.
 - **Speed, and how long anything takes.** A time limit in a model passes at any moment it is allowed to.
 
 ## How the code is to be checked
@@ -463,11 +491,15 @@ own copy of that position, holding the memory from the moment the connection is 
 The code is `SharedRingBufferWriter` and `SharedRingBufferReader`, with the two parts of the memory in `SharedRingBufferSenderPart` and `SharedRingBufferReaderPart`. It is tested with both ends in one program:
 
 - **Each rule by itself** (`SharedRingBufferTest.cpp`). A test can act between any two steps of a thread, so each race and each kind of damage is made to happen on every run.
+- **In every order** (`SharedRingBufferEveryOrderTest.cpp`). Two writers and a reader run the real code, one at a time, and the test chooses which goes on before every single use of the shared memory. It tries every choice, as TLC does for a model.
+  Threads are stopped at most three times in one run when nothing goes wrong, twice when the sending program dies at any point, and once when any single value is damaged at any point, for four mixtures of short and long messages. That is
+  about 8 million runs, in about a minute. `check_standards.py` refuses a use of the shared memory that the test could not act before.
+- **Against a hostile program** (`SharedRingBufferHostileTest.cpp`), described [above](#shared_memory_hostile).
 - **As hard as it can be run** (`SharedRingBufferStressTest.cpp`), with a few slots, so that it is nearly always full or empty, and every thread held up at random between its steps: two writers and a reader that sleep and wake one another;
   commands and reports going opposite ways; and two writers while one value chosen at random is damaged.
 - **ThreadSanitizer** finds nothing. Everything in the shared memory is atomic, so the test also passes ordinary memory from each writer to the reader, and ThreadSanitizer does report a race on that when the orderings are weakened on purpose.
 
-Fifteen faults have been put into the code on purpose, among them each ordering weakened and each needed check taken away, and the tests catch every one.
+Fifteen faults have been put into the code on purpose, among them each ordering weakened and each needed check taken away, and the tests catch every one. The every-order test shows nothing about the orderings asked of the processor, because in it every step is seen by all at once. The stress tests and ThreadSanitizer are for those.
 
 **How long a message takes.** With both ends in one program, both awake, and each on a core of its own, a message of 400 bytes takes 0.22 microseconds from one thread to the other, and 0.28 at the 99th percentile. That is the ring buffer
 alone. It leaves out everything a program does before and after, and is not the time the venue would take.
@@ -492,6 +524,20 @@ Each is made to fail on purpose:
 | An engine is kept a little too slow all the time | Alarms are raised, memory does not grow, and no order is lost |
 | The ring buffer is the smallest the program accepts, under a full load with cancels of many orders | It fills over and over, neither direction waits for the other for ever, and every order is answered |
 | Sequencers and engines are killed and frozen at random moments, over and over under load | Every accepted order is answered once, and both WALs agree. The random choices are recorded, so that a failure can be repeated |
+
+## What must be true before it replaces a socket {#shared_memory_conditions}
+
+Speed is not enough. Shared memory is adopted for programs on one machine only when all of these are true:
+
+1. **Every combination of failure has an answer.** A table lists each thing that can fail, each way it can fail, and what the other threads are doing at the time. Each entry names the model and the test that cover it, and what must happen.
+   A script refuses an empty entry in every build. The entries come from the code where they can, so that a new value in the memory cannot be added without one.
+2. **Each protection has been taken away on purpose, and something failed.**
+3. **Every rule against a [hostile program](#shared_memory_hostile) is built and tested**, with two real programs.
+4. **Random killing, freezing and damage, for hours, finds nothing.** If it finds something, the table was incomplete, and the table is corrected as well as the code.
+5. **Every scenario of the venue passes with it**, and with a socket in its place.
+6. **The saving has been measured in the venue**, and is worth having.
+
+That the compiler, the processor and the operating system do what their documentation says is assumed. What is lost if two things fail at once is covered only for the pairs the table lists.
 
 ## What is least certain {#shared_memory_least_certain}
 

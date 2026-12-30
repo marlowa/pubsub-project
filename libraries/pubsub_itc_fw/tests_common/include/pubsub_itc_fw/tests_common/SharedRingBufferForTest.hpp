@@ -23,7 +23,27 @@ namespace pubsub_itc_fw::tests_common {
 /// A ring buffer in ordinary memory, with both its ends in one program, and a function called at each step.
 class SharedRingBufferForTest {
   public:
-    using Observer = std::function<void(SharedRingBufferStep)>;
+    /// Calls the test's functions at each step, and with each value read from the shared memory.
+    class Observer {
+      public:
+        ~Observer() = default;
+
+        template <typename Reached>
+        Observer(Reached reached, std::function<void(uint64_t)> loaded = nothing_loaded) : reached_(std::move(reached)), loaded_(std::move(loaded)) {}
+
+        void operator()(SharedRingBufferStep step) const {
+            reached_(step);
+        }
+
+        void loaded(uint64_t value) const {
+            loaded_(value);
+        }
+
+      private:
+        std::function<void(SharedRingBufferStep)> reached_;
+        std::function<void(uint64_t)> loaded_;
+    };
+
     using Writer = SharedRingBufferWriter<Observer>;
     using Reader = SharedRingBufferReader<Observer>;
 
@@ -72,6 +92,12 @@ class SharedRingBufferForTest {
 
     static void nothing_to_wake() {}
     static void nothing_to_observe(SharedRingBufferStep) {}
+    static void nothing_loaded(uint64_t) {}
+
+    /// The position up to which slots are reserved, which the writers keep in their own memory.
+    [[nodiscard]] int64_t reserved_position() const {
+        return reserved_position_.load();
+    }
 
   private:
     struct alignas(64) Block {

@@ -64,6 +64,12 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryNoSecondLook.cfg RingBufferAdversary.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryWritesSeenLate.cfg RingBufferAdversary.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryMarkSeenEarly.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryDamage.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryDamageTwoWriters.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryDamageNoHeaderCheck.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryDamageOwnPositionNotChecked.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryDamageNoTimeLimit.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryDamageNeverWakesByItself.cfg RingBufferAdversary.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnect.cfg RingBufferReconnect.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectShareWhenTold.cfg RingBufferReconnect.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectReleaseAtClose.cfg RingBufferReconnect.tla
@@ -493,19 +499,21 @@ processors that also reorder one write with another, and it does not check that 
 
 **The code.** `SharedRingBufferWriter.hpp`, `SharedRingBufferReader.hpp`, `SharedRingBufferSenderPart.hpp` and `SharedRingBufferReaderPart.hpp`. Section 6 has no sleeping and no delayed writes, and section 7 counts messages without saying which they are. This specification has both, for messages of
 one slot. Any thread may be held up for ever between two steps, messages may be completed in another order than their slots were reserved, writes may be seen late, threads may be woken for no reason,
-either program may die at any step, and a writer that may not wait closes the connection when the ring buffer is full. Of the two writers one waits and one does not, as in the sequencer.
+either program may die at any step, and a writer that may not wait closes the connection when the ring buffer is full.
+In the configurations whose names contain `Damage`, one value in the memory may also be overwritten with any other at any step: a mark, the position in a header, the published reserved position, the reader's position, or a flag. Of the two writers one waits and one does not, as in the sequencer.
 
 **The properties.** `InOrderAndWhole`, `NothingCompleteLeftBehind`, `ReaderNeverForgotten` and `WriterNeverForgotten` mean what they mean in sections 6 and 7. `EveryMessageTaken`: every message is taken in the end,
 unless the connection ends. `EndIsNoticed`: when it ends, every thread still running stops.
+`NeverClosedForNothing`: a connection is closed as damaged only when there has been damage.
 
 **As designed:** every property holds.
 
 | Configuration | Messages from each writer | Distinct states | Result |
 |---|---|---|---|
-| `RingBufferAdversary.cfg` | 2 | 280,498 | holds |
-| `RingBufferAdversaryWokenForNothing.cfg`, which leaves out the two properties about the end | 2 | 296,192 | holds |
-| The first, with both writers waiting | 2 | 621,157 | holds |
-| The first, without the two properties about the end | 3 | 1,868,461 | holds |
+| `RingBufferAdversary.cfg` | 2 | 967,016 | holds |
+| `RingBufferAdversaryWokenForNothing.cfg`, which leaves out the two properties about the end | 2 | 995,204 | holds |
+| `RingBufferAdversaryDamage.cfg`, with one writer | 3 | 264,076 | holds |
+| `RingBufferAdversaryDamageTwoWriters.cfg` | 1 | 596,997 | holds |
 
 **Made to fail.**
 
@@ -513,7 +521,13 @@ unless the connection ends. `EndIsNoticed`: when it ends, every thread still run
 |---|---|
 | A thread sleeps without looking again (`RingBufferAdversaryNoSecondLook.cfg`) | `ReaderNeverForgotten` |
 | A thread looks before its own write can be seen (`RingBufferAdversaryWritesSeenLate.cfg`) | `ReaderNeverForgotten` |
-| A mark may be seen before the message it marks (`RingBufferAdversaryMarkSeenEarly.cfg`) | `InOrderAndWhole` |
+| A mark may be seen before the message it marks (`RingBufferAdversaryMarkSeenEarly.cfg`) | `NeverClosedForNothing`: the check on the header refuses the message, and closes a healthy connection |
+| The header's check value is not looked at (`RingBufferAdversaryDamageNoHeaderCheck.cfg`) | `InOrderAndWhole` |
+| The reader does not look whether the position it published is still its own (`RingBufferAdversaryDamageOwnPositionNotChecked.cfg`) | `EveryMessageTaken` |
+| A reserved message is waited for without limit (`RingBufferAdversaryDamageNoTimeLimit.cfg`) | `EveryMessageTaken` |
+| A sleeping thread never wakes by itself (`RingBufferAdversaryDamageNeverWakesByItself.cfg`) | `EveryMessageTaken` |
+
+Without the look at the reserved position after a copy, every property still holds here, because a message takes one step to copy. Section 10 has the case that needs it.
 
 ---
 

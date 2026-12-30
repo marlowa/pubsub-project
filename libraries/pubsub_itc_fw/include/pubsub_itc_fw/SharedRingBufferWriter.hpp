@@ -89,12 +89,12 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         observer_(SharedRingBufferStep::WriterPublishedPosition);
         copy_in(position, message);
         observer_(SharedRingBufferStep::WriterCopiedMessage);
-        word(position, 0).store(static_cast<uint64_t>(length), std::memory_order_release);
-        word(position, 1).store(SharedRingBufferSenderPart::check_value(position, length), std::memory_order_release);
+        store(word(position, 0), static_cast<uint64_t>(length), std::memory_order_release);
+        store(word(position, 1), SharedRingBufferSenderPart::check_value(position, length), std::memory_order_release);
         observer_(SharedRingBufferStep::WriterWroteHeader);
-        marks_[SharedRingBufferSenderPart::slot_of(position, slot_count_)].store(position + 1, std::memory_order_seq_cst);
+        store(marks_[SharedRingBufferSenderPart::slot_of(position, slot_count_)], position + 1, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::WriterSetMark);
-        if (reader_part_.reader_sleeps.load(std::memory_order_seq_cst)) {
+        if (load(reader_part_.reader_sleeps, std::memory_order_seq_cst)) {
             wake_reader_();
         }
         return SharedRingBufferSendOutcome::Sent;
@@ -112,10 +112,13 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
      */
     [[nodiscard]] bool may_wait_for_room(int64_t message_bytes) {
         const int64_t slots = slots_checked(message_bytes);
-        waiting_flag().store(true, std::memory_order_seq_cst);
+        store(waiting_flag(), true, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::SleeperSetFlag);
-        const int64_t read = reader_part_.read_position.load(std::memory_order_seq_cst);
-        if (reserved_position_.load(std::memory_order_seq_cst) + slots > read + slot_count_) {
+        const int64_t read = load(reader_part_.read_position, std::memory_order_seq_cst);
+        const int64_t reserved = load(reserved_position_, std::memory_order_seq_cst);
+        // A position that cannot be right is not used in a sum, which it could overflow, nor slept on. The next send refuses it.
+        const bool believable = read >= last_read_position_ && read <= reserved;
+        if (believable && reserved + slots > read + slot_count_) {
             return true;
         }
         stopped_waiting_for_room();
@@ -124,10 +127,34 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
     /// The thread is no longer waiting for room, so the reader need not wake it.
     void stopped_waiting_for_room() {
-        waiting_flag().store(false, std::memory_order_seq_cst);
+        store(waiting_flag(), false, std::memory_order_seq_cst);
     }
 
   private:
+    /*
+     * Every use of the shared memory goes through one of these, so that a test can act before each one. check_standards.py refuses
+     * any other.
+     */
+    template <typename Value> [[nodiscard]] Value load(const std::atomic<Value>& shared, std::memory_order order) {
+        observer_(SharedRingBufferStep::AboutToUseSharedMemory);
+        const Value value = shared.load(order);
+        observer_.loaded(static_cast<uint64_t>(value));
+        return value;
+    }
+
+    template <typename Value> void store(std::atomic<Value>& shared, Value value, std::memory_order order) {
+        observer_(SharedRingBufferStep::AboutToUseSharedMemory);
+        shared.store(value, order);
+    }
+
+    [[nodiscard]] bool exchange(std::atomic<int64_t>& shared, int64_t& expected, int64_t value, std::memory_order order) {
+        observer_(SharedRingBufferStep::AboutToUseSharedMemory);
+        const bool exchanged = shared.compare_exchange_strong(expected, value, order);
+        observer_.loaded(exchanged ? 1 : 0);
+        observer_.loaded(static_cast<uint64_t>(expected));
+        return exchanged;
+    }
+
     [[nodiscard]] int64_t slots_checked(int64_t length) const {
         if (length < 1 || length > SharedRingBufferSenderPart::longest_message(slot_count_)) {
             throw PreconditionAssertion("SharedRingBufferWriter: the message is empty, or longer than the ring buffer can hold", __FILE__, __LINE__);
@@ -139,8 +166,8 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         while (true) {
             // In this order. The reader cannot have read past what was reserved when it did, so a position reserved that is read
             // afterwards is never less than the one it has read, unless the memory is damaged.
-            const int64_t read = reader_part_.read_position.load(std::memory_order_acquire);
-            int64_t reserved = reserved_position_.load(std::memory_order_acquire);
+            const int64_t read = load(reader_part_.read_position, std::memory_order_acquire);
+            int64_t reserved = load(reserved_position_, std::memory_order_acquire);
             if (read < last_read_position_ || read > reserved) {
                 return SharedRingBufferSendOutcome::ReaderPositionDamaged;
             }
@@ -149,7 +176,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
                 return SharedRingBufferSendOutcome::Full;
             }
             observer_(SharedRingBufferStep::WriterFoundRoom);
-            if (reserved_position_.compare_exchange_strong(reserved, reserved + slots, std::memory_order_acq_rel)) {
+            if (exchange(reserved_position_, reserved, reserved + slots, std::memory_order_acq_rel)) {
                 position = reserved;
                 return SharedRingBufferSendOutcome::Sent;
             }
@@ -158,8 +185,8 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
     /// Raises the published position to at least this. Another writer may have reserved later slots and published them already.
     void publish(int64_t end) {
-        int64_t published = sender_part_.published_reserved_position.load(std::memory_order_relaxed);
-        while (published < end && !sender_part_.published_reserved_position.compare_exchange_weak(published, end, std::memory_order_seq_cst)) {}
+        int64_t published = load(sender_part_.published_reserved_position, std::memory_order_relaxed);
+        while (published < end && !exchange(sender_part_.published_reserved_position, published, end, std::memory_order_seq_cst)) {}
     }
 
     void copy_in(int64_t position, SimpleSpan<const uint8_t> message) {
@@ -167,13 +194,13 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         for (size_t index = 0; index < whole_words; ++index) {
             uint64_t value = 0;
             std::memcpy(&value, message.data() + index * 8, 8);
-            word(position, SharedRingBufferSenderPart::header_words + static_cast<int64_t>(index)).store(value, std::memory_order_release);
+            store(word(position, SharedRingBufferSenderPart::header_words + static_cast<int64_t>(index)), value, std::memory_order_release);
         }
         const size_t bytes_left = message.size() % 8;
         if (bytes_left != 0) {
             uint64_t value = 0;
             std::memcpy(&value, message.data() + whole_words * 8, bytes_left);
-            word(position, SharedRingBufferSenderPart::header_words + static_cast<int64_t>(whole_words)).store(value, std::memory_order_release);
+            store(word(position, SharedRingBufferSenderPart::header_words + static_cast<int64_t>(whole_words)), value, std::memory_order_release);
         }
     }
 

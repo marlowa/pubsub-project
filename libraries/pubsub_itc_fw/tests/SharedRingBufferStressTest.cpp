@@ -76,7 +76,11 @@ class Signal {
 
 /// Holds the calling thread up at random steps: mostly not at all, sometimes by giving up the processor, rarely by sleeping.
 SharedRingBufferForTest::Observer held_up_at_random(uint64_t seed) {
-    return [random = std::mt19937_64(seed)](SharedRingBufferStep) mutable {
+    return [random = std::mt19937_64(seed)](SharedRingBufferStep step) mutable {
+        // Not before every use of the memory: SharedRingBufferEveryOrderTest does that, and here it would leave time for far fewer messages.
+        if (step == SharedRingBufferStep::AboutToUseSharedMemory) {
+            return;
+        }
         const uint64_t choice = random() % 512;
         if (choice == 0) {
             std::this_thread::sleep_for(microseconds(random() % 100));
