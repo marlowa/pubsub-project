@@ -90,9 +90,10 @@ class EngineCatchUp {
 
     /// What became of a WalFollowCaughtUp.
     enum class Answer : uint8_t {
-        other_request, ///< it answers an earlier request, and is ignored
-        incomplete,    ///< the tally does not account for every record sent; asked for again on the next tick
-        complete       ///< the catch-up is complete
+        other_request,   ///< it answers an earlier request, and is ignored
+        incomplete,      ///< a record arrived twice, or the WAL ends before the position; asked for again on the next tick
+        records_missing, ///< a record sent never arrived, so the book lacks a command: the thread is to stop the process
+        complete         ///< the catch-up is complete
     };
 
     /**
@@ -305,6 +306,8 @@ class EngineCatchUp {
 
     // Accounts for the records of the answer to the latest request, and is set again when that answer starts.
     pubsub_itc_fw::CatchUpTally tally_{0};
+    // Set once a record of an answer never arrived. The process is then stopping, and no later answer is taken as complete.
+    bool records_missing_{false};
     // For the present catch-up: ticks of the retry timer.
     int attempts_{0};
     // The connection the answer to the latest request started on, or none until it has.

@@ -343,8 +343,11 @@ every record after that one, and then says how many it sent and the last sequenc
 (`WalFollowCaughtUp`); a sequencer that does not lead declines
 (`WalFollowDeclined`) and tells the engine when it takes the lead (`WalLeaderChanged`), so that the engine
 asks again at once. The engine applies each record, and checks that
-it has received every record the sequencer said it sent, before it acts (R-0101). If any are missing
-it asks again; it does not act on an incomplete catch-up. Each report it sends while catching up is
+it has received every record the sequencer said it sent, before it acts (R-0101). If any is missing, it
+stops with a failure status and marks its order book region unusable, so that, started again, it rebuilds
+its book from the first record of the day. Asking again would not bring the missing record: the engine is
+told how many records were sent and not which one it lacks, and its book already holds commands that came
+after it. Each report it sends while catching up is
 marked as a possible repeat, because an earlier engine may already have sent the same report (R-0122).
 
 **Why the order matters.** A follower may lack the last few records still on their way to it when the

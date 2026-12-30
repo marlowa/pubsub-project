@@ -472,3 +472,15 @@ message GatewayOutageEnded (id=257, version=1)
     i16 protocol # which protocol, from fix_common/GatewayIds.hpp
     i64 milliseconds_down # how long none was up
 end
+
+# ------------------------------------------------------------
+#  258 -- RecordCannotBeServed
+#  A record in the WAL cannot be read, so the component asking to be
+#  caught up is not sent it or anything after it, and is not told that it
+#  has caught up (docs/availability/following_the_wal.md, section 3.2).
+#  Sent each time a component asks and is refused.
+# ------------------------------------------------------------
+message RecordCannotBeServed (id=258, version=1)
+    i64  seq_no        # the record's number
+    bool said_as_error # true the first time a component of this kind is refused at this record, which is written to the Quill log as an Error; false after that
+end

@@ -2254,6 +2254,11 @@ void MatchingEngineThread::handle_caught_up(const pubsub_itc_fw::EventMessage& m
         case EngineCatchUp::Answer::incomplete:
             report_catch_up(pubsub_itc_fw_app::CatchUpStage::Incomplete, ack.last_seq_no, ack.records_sent);
             return;
+        case EngineCatchUp::Answer::records_missing:
+            order_book_.mark_unusable();
+            report_catch_up(pubsub_itc_fw_app::CatchUpStage::RecordMissing, ack.last_seq_no, ack.records_sent);
+            get_reactor().shutdown_for_a_failure("a record the sequencer sent this matching engine never arrived, so its book lacks a command");
+            return;
         case EngineCatchUp::Answer::complete:
             break;
     }

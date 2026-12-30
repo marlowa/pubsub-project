@@ -60,9 +60,10 @@ end
 # ------------------------------------------------------------
 enum CatchUpStage : i8 {
     Started = 1             # it began catching up: it asked the sequencer for every record after the one it holds
-    Incomplete = 2          # the sequencer said it had sent everything, and what arrived does not account for it: the engine asks again
+    Incomplete = 2          # every record the sequencer sent arrived, but one arrived twice or the WAL ends before the engine's position: the engine asks again
     Completed = 3           # every record the sequencer sent arrived, once each and in order (R-0101)
     CurrentAndWaiting = 4   # caught up at startup, and waiting to be told whether it may lead
+    RecordMissing = 5       # a record the sequencer sent never arrived: the engine stops, and rebuilds its book when it is started again
 }
 
 # ------------------------------------------------------------

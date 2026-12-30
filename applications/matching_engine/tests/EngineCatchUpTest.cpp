@@ -180,13 +180,28 @@ TEST_F(EngineCatchUpTest, ACatchUpIsCompleteOnlyWhenTheTallyAccountsForEveryReco
     catch_up_->record_offered(11);
     catch_up_->record_offered(12);
     EXPECT_EQ(catch_up_->caught_up(first_, caught_up(2, 2, 12), 0), EngineCatchUp::Answer::other_request);
-    EXPECT_EQ(catch_up_->caught_up(first_, caught_up(1, 3, 13), 0), EngineCatchUp::Answer::incomplete);
+    EXPECT_EQ(catch_up_->caught_up(first_, caught_up(1, 1, 12), 0), EngineCatchUp::Answer::incomplete) << "more arrived than were sent";
     EXPECT_TRUE(links_.retry_timer_running) << "left running, to ask again";
     EXPECT_EQ(catch_up_->caught_up(first_, caught_up(1, 2, 12), 0), EngineCatchUp::Answer::complete);
     EXPECT_FALSE(links_.retry_timer_running);
     EXPECT_EQ(catch_up_->position(), 12);
     EXPECT_TRUE(catch_up_->has_position());
     EXPECT_EQ(catch_up_->last_records_sent(), 2);
+}
+
+// The book holds commands after the missing one, so an answer to a later request, which asks only for what follows them,
+// would account for every record it sent and still leave the book without that command (BUG-0409).
+TEST_F(EngineCatchUpTest, OnceARecordNeverArrivedNoAnswerIsTakenAsComplete) {
+    connections_ = {first_};
+    ASSERT_TRUE(catch_up_->begin(context()));
+    ASSERT_TRUE(catch_up_->started(first_, started(1, 10), true));
+    catch_up_->record_offered(11);
+    catch_up_->record_offered(13);
+    EXPECT_EQ(catch_up_->caught_up(first_, caught_up(1, 3, 13), 0), EngineCatchUp::Answer::records_missing);
+    EXPECT_FALSE(links_.retry_timer_running) << "asking again would not bring the record";
+    ASSERT_TRUE(catch_up_->send_request(context(false, 13)));
+    ASSERT_TRUE(catch_up_->started(first_, started(2, 13), true));
+    EXPECT_EQ(catch_up_->caught_up(first_, caught_up(2, 0, 13), 0), EngineCatchUp::Answer::records_missing);
 }
 
 TEST_F(EngineCatchUpTest, TheRetryTimerAsksAgainOnlyWhenNothingHasArrived) {

@@ -96,6 +96,18 @@ class CatchUpTally {
     }
 
     /**
+     * @brief Whether a record the authority sent never arrived, or arrived too late to be counted: behind one numbered after it.
+     *
+     * Asking again from the last record accepted does not bring such a record, because it can lie before others that were
+     * accepted. Any other shortfall, such as a record that arrived twice, leaves nothing missing.
+     *
+     * @param[in] records_sent How many records the authority says it streamed.
+     */
+    [[nodiscard]] bool records_missing(int64_t records_sent) const {
+        return received_ < records_sent;
+    }
+
+    /**
      * @brief Why the catch-up was not complete, in terms a person reading a log can act on.
      *
      * Returns an empty string when it was complete. The wording names the numbers rather than

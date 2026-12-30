@@ -90,10 +90,14 @@ struct RecordingLinks : public ServingWalFollowersLinksInterface {
     }
     void request_answered(const pubsub_itc_fw::ConnectionID& /*connection*/, uint64_t /*answer_id*/, int64_t /*records_sent*/,
                           int64_t /*last_seq_no*/) override {}
+    void record_cannot_be_served(int64_t seq_no, bool said_as_error) override {
+        refused_at.emplace_back(seq_no, said_as_error);
+    }
     void set_damaged_record_gauge(int64_t seq_no) override {
         gauge = seq_no;
     }
 
+    std::vector<std::pair<int64_t, bool>> refused_at;
     std::vector<pubsub_itc_fw::WalReadingCommand> commands;
     std::vector<int> declined;
     std::vector<int> caught_up;
@@ -310,6 +314,7 @@ TEST_F(ServingWalFollowersTest, ADamagedRecordIsSaidAtErrorOnceForEachKindOfFoll
     ASSERT_TRUE(serving_->on_inter_thread_message(damaged(engine, 12, 2)));
     EXPECT_EQ(count_logged("(asked again, and refused again)"), 1);
     EXPECT_EQ(count_logged("ERROR"), 1) << "said at Error the first time only";
+    EXPECT_EQ(links_.refused_at, (std::vector<std::pair<int64_t, bool>>{{12, true}, {12, false}})) << "a test is told of each refusal";
     EXPECT_EQ(links_.pause_ends, 2);
 
     serving_->publisher_asks(publisher, request(15), pubsub_itc_fw::Leading::Leads);

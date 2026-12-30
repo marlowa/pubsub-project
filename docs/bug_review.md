@@ -8,17 +8,17 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 32 open entries, and each is judged below. The figures:
+There are 31 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 1: BUG-0119; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 2: BUG-0119, BUG-0410; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 3: BUG-0121, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
 | Investigation | 10 |
-| Test or tool | 10 |
+| Test or tool | 8 |
 
 **The decisions that would unblock the most.**
 
@@ -90,6 +90,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 |---|---|
 | [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
 | [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
+| [BUG-0410](bug_list.md#bug_0410) | It needs a record to be lost between the sequencer and the engine, which only a fault in the venue's own programs could cause; none is known |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
@@ -105,7 +106,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
-| [BUG-0296](bug_list.md#bug_0296), [BUG-0173](bug_list.md#bug_0173), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
+| [BUG-0296](bug_list.md#bug_0296), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
 | [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
 | [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
 
@@ -142,10 +143,11 @@ review recommends working on them.
 
 ## 1. Leadership, leases and the arbiters
 
-Four entries.
+Five entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0410](bug_list.md#bug_0410): an engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing | **Breach** of V8, every report the matching engine produces reaches the member | Read in `FullyReportedThrough.hpp` and `MatchingEngineThread::EngineOutputs::send_report`; not seen in a run, and possible only after a record is lost by a fault in the venue's own programs | Hold the reports of a catch-up until its count of the records agrees, or have the next process send them all again, as the entry describes |
 | [BUG-0121](bug_list.md#bug_0121): a restarted sequencer takes longer to start than its peer's lease | **Partly done** | The record of command identifiers is built in the background (`LoggedCommandIdentifiersBuilder`). `ReplicatedWal::open` still reads the whole WAL, because the table of epochs needs every record's epoch and the check for a gap needs every record's number. So a supervised restart late in a busy day is not back within the lease, and rule 6's promise that a restarted leader keeps the lead does not hold then | The decided change, not yet designed: keep the table of epochs in a small file written when the epoch changes, and check for gaps only after the last snapshot |
 | [BUG-0222](bug_list.md#bug_0222): no operator procedure lets the follower lead after the old leader's machine is lost while it ran alone | **New requirement** (R-0161, R-0162) | Not built; [a_follower_behind_does_not_lead.md](availability/a_follower_behind_does_not_lead.md), section 4.4, says so | The operator's tool and the procedure for telling members, designed together |
 | [BUG-0314](bug_list.md#bug_0314): nothing checks that a leading matching engine whose follower has died goes on acting on commands | **Test or tool**, a missing model check | `FollowerBehindHA.cfg` lists invariants and no properties; the only progress property for leadership is in `EngineStallLiveHA.cfg` | A progress property in `FollowerBehindHA.tla`, under the fairness the findings already state |
@@ -228,14 +230,12 @@ Eighteen entries.
 |---|---|---|---|
 | [BUG-0362](bug_list.md#bug_0362): the release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only | **Test or tool** | `scripts/release_check.py --list`, read on 23 December 2026: no instrumented stage, and the HA stage runs `ha_test.py --scenario all` alone | Two stages: the unit and integration tests under AddressSanitizer, and the secondary-first HA suite. The ThreadSanitizer stage, and the record of a full release check that a release needs, were added on 24 December 2026 |
 | [BUG-0296](bug_list.md#bug_0296): a test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads | **Investigation** | Once in one full `mvn verify` on 29 November 2026; five runs of the test on its own passed | Run it in a loop under load, with the subscriber's connections logged |
-| [BUG-0173](bug_list.md#bug_0173): no scenario withholds a record during a real catch-up | **Test or tool**, a missing scenario | No scenario does it | As the entry describes |
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 | [BUG-0373](bug_list.md#bug_0373): no scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter | **Test or tool**, a missing scenario | R-0059 and R-0060 are marked as covered by nothing | The two scenarios |
 | [BUG-0374](bug_list.md#bug_0374): no scenario separates the two instances of a pair, in both directions or in one | **Test or tool**, a missing scenario | R-0086 and R-0087 are marked as covered by nothing | The two scenarios, and a means of cutting the connection between two processes |
 | [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |
-| [BUG-0376](bug_list.md#bug_0376): no scenario withholds a record from a component catching up | **Test or tool**, a missing scenario | R-0101 is checked by unit tests only | The scenario, with a test hook that withholds a record |
 
 **Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at

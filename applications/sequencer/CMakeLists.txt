@@ -168,6 +168,7 @@ add_executable(sequencer_tests
         tests/PublisherRecordFromWalTest.cpp
         tests/WalRecordEncodingTest.cpp
         tests/FullyReportedThroughTest.cpp
+        tests/WithholdFromCatchUpTest.cpp
         tests/VoidFromWalTest.cpp
         tests/TradingHaltStateTest.cpp
         tests/WalDiskRoomTest.cpp

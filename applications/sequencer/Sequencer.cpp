@@ -9,6 +9,7 @@
 #include "SequencerConfiguration.hpp"
 #include "SequencerConfigurationLoader.hpp"
 #include "SequencerThread.hpp"
+#include "WithholdFromCatchUp.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -183,6 +184,14 @@ Sequencer::Sequencer(SequencerConfiguration config, std::unique_ptr<pubsub_itc_f
         });
     // A matching engine publisher is sent every record, as the WalRecord envelope the WAL holds.
     converters.emplace_back(make_publisher_converter(64 * 1024));
+    if (!config_.test_events.withhold_from_catch_up_cl_ord_id.empty()) {
+        // Only when a test asked for it: the order named is lost once, on its way to an engine that catches up.
+        const WithholdFromCatchUp withholding(config_.test_events.withhold_from_catch_up_cl_ord_id);
+        for (const int converter : {SequencerThread::engine_converter, SequencerThread::publisher_converter}) {
+            pubsub_itc_fw::WalRecordConverter& wrapped = converters[static_cast<size_t>(converter)];
+            wrapped = withholding.wrap(std::move(wrapped));
+        }
+    }
     pubsub_itc_fw::QueueConfiguration queue_configuration{};
     queue_configuration.low_watermark = 1;
     queue_configuration.high_watermark = 64;

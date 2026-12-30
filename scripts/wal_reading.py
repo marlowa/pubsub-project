@@ -158,6 +158,35 @@ def wal_entries(wal_dir: Path):
             offset = payload_at + size + 4
 
 
+def overwrite_record(wal_dir: Path, seq_no: int, contents: bytes) -> bytes:
+    """Overwrites the contents of record seq_no of the write-ahead log in wal_dir, where it lies, and returns what they were.
+
+    The entry's own header, and the wall-clock time, epoch and message type its contents begin with, are kept, and the entry is
+    given the right checksum, so that what reads the log finds a whole entry whose contents are these. contents must be as long
+    as what they replace, which is any length for a caller that writes back what this returned. Raises ValueError if the log
+    does not hold the record, or the length differs.
+    """
+    for segment_path in sorted(wal_dir.glob("wal_*.log")):
+        data = wal_segment_bytes(segment_path)
+        offset = 0
+        while offset + WAL_ENTRY_HEADER.size <= len(data):
+            magic, size, record_id, _ = WAL_ENTRY_HEADER.unpack_from(data, offset)
+            if magic != WAL_ENTRY_MAGIC:
+                break
+            contents_at = offset + WAL_ENTRY_HEADER.size + WAL_CONTENTS_HEADER.size
+            checksum_at = offset + WAL_ENTRY_HEADER.size + size
+            if record_id == seq_no:
+                if len(contents) != checksum_at - contents_at:
+                    raise ValueError(f"record {seq_no} holds {checksum_at - contents_at} bytes, and {len(contents)} were given to replace them")
+                entry = data[offset:contents_at] + contents
+                with open(segment_path, "r+b") as segment:
+                    segment.seek(contents_at)
+                    segment.write(contents + struct.pack("<I", crc32c(entry)))
+                return data[contents_at:checksum_at]
+            offset = checksum_at + 4
+    raise ValueError(f"{wal_dir} holds no record {seq_no}")
+
+
 def _crc32c_table() -> list[int]:
     """The 256 entries of the table for computing CRC-32C a byte at a time (the Castagnoli polynomial, reflected)."""
     table = []

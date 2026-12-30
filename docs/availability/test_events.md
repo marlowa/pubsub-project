@@ -486,7 +486,8 @@ refuses or cancels, and does not change the round trip.
 
 **The event.** `matching_engine_test_events.dsl` gains `CatchUp` (message id 171), sent at each stage of the engine
 catching up from the sequencer's WAL: when it begins (entering reconciling); when the sequencer says it has sent
-everything and what arrived does not account for it, so the engine asks again; when every record sent has arrived,
+everything and a record arrived twice, so the engine asks again; when a record the sequencer sent never arrived, so the
+engine stops; when every record sent has arrived,
 once each and in order (R-0101); and, after a catch-up at startup, when the engine is current and waiting to be told
 whether it may lead. It carries the record reached, the records applied, the records the sequencer said it sent, the
 reports sent to members, and the size of the book. A catch-up happens at a start or a change of leader, not for each

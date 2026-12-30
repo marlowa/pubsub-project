@@ -231,7 +231,7 @@ import devenv
 import operator_requests
 from fix_raw_client import FixRawClient, utc_timestamp
 from toml_parser import read_toml
-from wal_reading import (NANOSECONDS_PER_SECOND, numbering_goes_backwards, reports_a_replay_produces, session_cancels_pending, use_checksum_library,
+from wal_reading import (NANOSECONDS_PER_SECOND, numbering_goes_backwards, overwrite_record, reports_a_replay_produces, session_cancels_pending, use_checksum_library,
                          wal_end_position, wal_entries, wal_problems, wal_record_ids, wal_records_after)
 from kafka_administration import KafkaError
 from recorder_kafka import CANNOT_STORE_ALARM_AFTER, RECORDER_END_OF_DAY_WAIT, RECORDERS, RecorderKafka, missing_variables
@@ -2003,6 +2003,12 @@ class Scenario(NamedTuple):
     # When True, every instance of every pair, and the witness, are killed at the same moment and started again: see
     # check_epochs_outlive_every_instance.
     every_pair_restarted_at_once: bool = False
+    # When True, a matching engine that was down while orders were placed is started again, and one of the orders is lost on its
+    # way to it: see check_engine_missing_a_record_does_not_act.
+    record_lost_in_a_catch_up: bool = False
+    # When True, the same engine is started again while one of those orders' records in the WAL cannot be read: see
+    # check_engine_is_not_caught_up_past_a_damaged_record.
+    record_damaged_in_the_wal: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -7207,6 +7213,55 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 189 -- a record is lost on its way to a matching engine that is catching up.
+    #
+    # It asserts R-0101 (docs/bug_list.md, BUG-0409). The following matching engine is killed, a member places three
+    # orders, and the engine is started again. The leading sequencer counts all three among the records it sends the engine,
+    # but the middle one is lost on the way: a test setting has it sent so that the engine drops it. The engine must say that
+    # a record never arrived and stop with a failure status, never having followed or led. Started again, it rebuilds its book from the
+    # WAL. The leading engine is then killed, and the rebuilt one must hold all three orders: each is cancelled by the member.
+    Scenario(
+        number=189,
+        short_name="record_lost_in_a_catch_up",
+        description="An order is lost on its way to a matching engine that is catching up, and the engine does not act without it",
+        expected_outcome=(
+            "the engine says that a record never arrived and stops; started again, it rebuilds its book, takes the lead when its peer "
+            "dies, and holds every order, the lost one included"
+        ),
+        me_ha=True,
+        recovery_on_primary=True,
+        skip_baseline_orders=True,
+        record_lost_in_a_catch_up=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 190 -- a record in the WAL cannot be read when a matching engine catches up.
+    #
+    # It asserts that an engine is never told it has caught up past such a record (docs/bug_list.md, BUG-0173;
+    # docs/availability/following_the_wal.md, section 3.2). As in scenario 189, the following engine is down while three orders are
+    # placed. The contents of the middle one's record in the leading sequencer's WAL are then overwritten, with a checksum
+    # that is right for them, so that the record is whole and does not decode. The engine, started again, asks again and again, and is
+    # refused each time; the sequencer writes one Error, not one for each. The leading engine goes on answering orders. Then the
+    # record is put back as it was, and the engine catches up and follows.
+    Scenario(
+        number=190,
+        short_name="record_damaged_in_the_wal",
+        description="A record in the WAL cannot be read when a matching engine catches up, and the engine is not caught up past it",
+        expected_outcome=(
+            "the engine is refused each time it asks, and neither follows nor leads; the sequencer writes one Error; trading goes on; once "
+            "the record can be read, the engine catches up and follows"
+        ),
+        me_ha=True,
+        recovery_on_primary=True,
+        skip_baseline_orders=True,
+        record_damaged_in_the_wal=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 180 -- a disk slow to take the last-state files holds up nothing.
     #
     # docs/bug_list.md, BUG-0399. Every component that follows the trading phases writes its last-state file at each change
@@ -9957,6 +10012,16 @@ _STOP_APPLYING_CL_ORD_ID = "stop-applying-1"
 _KEPT_THROUGH_RESTART_CL_ORD_ID = "kept-through-restart-stop"
 _KEPT_THROUGH_RESTART_HELD = ("kept-through-restart-1", "kept-through-restart-2", "kept-through-restart-3")
 _STOP_APPLYING_NOW: dict[str, str] = {}
+# The orders scenarios 189 and 190 place while the following matching engine is down, the middle one being the one that does not
+# reach it; and the ClOrdID of the order the sequencers launched now lose once on its way to an engine catching up ([test_events]
+# withhold_from_catch_up_cl_ord_id), or empty.
+_ORDERS_WHILE_ENGINE_DOWN = ("while-down-1", "while-down-2", "while-down-3")
+_WITHHELD_FROM_CATCH_UP_NOW = ""
+# How long the matching engines launched now wait before they ask again to be caught up, or 0 for the time in their configuration
+# files, which is 15 seconds. Scenario 190 waits for an engine to ask several times.
+_CATCH_UP_RETRY_SECONDS_NOW = 0
+# How many times scenario 190 waits for the engine to be refused, so that it sees the engine ask again and be refused again.
+_REFUSALS_TO_SEE = 3
 # The same for the engine that is to stop sending its reports ([test_events] stop_sending_reports_after_cl_ord_id).
 _STOP_SENDING_NOW: dict[str, str] = {}
 # The matching engines being restarted with [test_events] hold_sequencer_connections_until_role_decided, by a restart step
@@ -10005,7 +10070,8 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
                             delay_statement_writes_ms: int = 0, stop_applying_after: str | None = None,
                             stop_sending_reports_after: str | None = None, members_most_connected: int = 0,
                             lease_tick_not_checked_between_messages: bool = False, send_every_report: bool = False,
-                            unanswered_limit: int = 0, recorder_backlog_alarm_after: int = 0) -> Path:
+                            unanswered_limit: int = 0, recorder_backlog_alarm_after: int = 0,
+                            withhold_from_catch_up: str = "", catch_up_retry_seconds: int = 0) -> Path:
     """A copy of a component's configuration with a [test_events] section naming the listener, and the name this test
     knows the component by, which its threads give when they introduce themselves. report_orders_of lists the comp ids
     whose orders a matching engine reports the outcome of. comp_ids_without_session lists the comp ids whose reports a
@@ -10024,6 +10090,8 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
     recorder_backlog_alarm_after, for a matching engine publisher, which is the one component with a [recorder_backlog] section, is how
     many seconds an execution report may wait for the order activity recorder before the publisher reports it; 0 switches the
     measurement off.
+    catch_up_retry_seconds, for a matching engine, replaces how long it waits before it asks again to be caught up.
+    withhold_from_catch_up, for a sequencer, is the ClOrdID of a new order that is lost once on its way to a matching engine catching up.
     hold_sequencer_connections, for a matching engine, makes it hold each sequencer's order connection until it knows
     whether it leads or follows. read_reports_slowly_us, for a sequencer, is how long it spends on each report from an
     engine, with its connections for reports limited; pace_reports false, for a matching engine, stops it pausing the
@@ -10049,6 +10117,8 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
         text += f"stop_applying_after_cl_ord_id = \"{stop_applying_after}\"\n"
     if stop_sending_reports_after is not None:
         text += f"stop_sending_reports_after_cl_ord_id = \"{stop_sending_reports_after}\"\n"
+    if withhold_from_catch_up:
+        text += f"withhold_from_catch_up_cl_ord_id = \"{withhold_from_catch_up}\"\n"
     if hold_sequencer_connections:
         text += "hold_sequencer_connections_until_role_decided = true\n"
     if read_reports_slowly_us > 0:
@@ -10063,6 +10133,10 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
         text, replaced = re.subn(r"^send_every_report\s*=\s*(false|true)$", "send_every_report = true", text, flags=re.M)
         if replaced != 1:
             die(f"config_with_test_events: {config} has {replaced} send_every_report settings, not one")
+    if catch_up_retry_seconds > 0:
+        text, replaced = re.subn(r"^catch_up_retry_seconds\s*=\s*\d+$", f"catch_up_retry_seconds = {catch_up_retry_seconds}", text, flags=re.M)
+        if replaced != 1:
+            die(f"config_with_test_events: {config} has {replaced} catch_up_retry_seconds settings, not one")
     if members_most_connected > 0:
         text, replaced = re.subn(r"^most_connected\s*=\s*\d+$", f"most_connected = {members_most_connected}", text, flags=re.M)
         if replaced != 1:
@@ -10134,7 +10208,9 @@ def launch_app(name: str, bin_name: str, config: Path,
                                          lease_tick_not_checked_between_messages=_LEASE_TICK_NOT_CHECKED_NOW if bin_name == "sequencer" else False,
                                          send_every_report=_SEND_EVERY_REPORT_NOW if bin_name == "sequencer" else False,
                                          unanswered_limit=_FIX_UNANSWERED_LIMIT_NOW if bin_name == "fix_order_gateway" else 0,
-                                         recorder_backlog_alarm_after=_RECORDER_BACKLOG_ALARM_AFTER_NOW)
+                                         recorder_backlog_alarm_after=_RECORDER_BACKLOG_ALARM_AFTER_NOW,
+                                         withhold_from_catch_up=_WITHHELD_FROM_CATCH_UP_NOW if bin_name == "sequencer" else "",
+                                         catch_up_retry_seconds=_CATCH_UP_RETRY_SECONDS_NOW if bin_name == "matching_engine" else 0)
     # Run each process from its config directory (etc/<component>), matching
     # devenv's per-component workdir.  Config-relative paths — notably the
     # gateway's fix_gateway.crt — resolve against this dir.  Log and config are
@@ -12885,6 +12961,130 @@ def check_connected_engine_stops_when_its_lease_runs_out(prefix: Path, proc_by_n
     log(f"  the voters run again, and all {len(sent)} orders have been answered -- OK")
 
 
+def start_component_again(name: str, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path, log_dir: Path) -> int:
+    """Starts the component @p name again, which must have stopped. Returns the mark from which its events are its own."""
+    _, bin_name, config = next(entry for entry in launch_table if entry[0] == name)
+    started_from = _TEST_EVENTS.mark()
+    proc_by_name[name] = launch_app(name, bin_name, config, bin_dir, log_dir)
+    app_procs[[entry[0] for entry in app_procs].index(name)] = (name, proc_by_name[name])
+    return started_from
+
+
+def place_orders_while_following_engine_is_down(prefix: Path, proc_by_name: dict, what: str):
+    """Kills the matching engine that follows, and places _ORDERS_WHILE_ENGINE_DOWN, each of which must be accepted. Returns the member."""
+    killed_and_confirmed_dead(resolved(ENGINE_FOLLOWING_AT_START), proc_by_name, what)
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    answers = place_new_orders(member, list(_ORDERS_WHILE_ENGINE_DOWN), _RAW_REPLY_TIMEOUT, what)
+    if any(answers[order].get(39) != "0" for order in _ORDERS_WHILE_ENGINE_DOWN):
+        die(f"{what}: an order placed while the following engine was down was refused: {answers}")
+    log(f"  the leading engine accepts {', '.join(_ORDERS_WHILE_ENGINE_DOWN)} while the following one is down -- OK")
+    return member
+
+
+def engine_has_acted(engine: str, since: int) -> bool:
+    """Whether @p engine has said, since then, that it has caught up, that it follows, or that it leads."""
+    return any(await_expectation(expectation, 0.0, since)[0]
+               for expectation in (expect_catch_up(engine, "Completed"), expect_follows(engine), expect_leads(engine)))
+
+
+def check_engine_missing_a_record_does_not_act(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                               log_dir: Path) -> None:
+    """Scenario 189."""
+    what = "record lost in a catch-up"
+    leader, follower = resolved(ENGINE_LEADING_AT_START), resolved(ENGINE_FOLLOWING_AT_START)
+    member = place_orders_while_following_engine_is_down(prefix, proc_by_name, what)
+    try:
+        started_from = start_component_again(follower, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+        if not await_expectation(expect_catch_up(follower, "RecordMissing"), _ME_READY_TIMEOUT, started_from)[0]:
+            die(f"{what}: {follower}, sent every order but {_ORDERS_WHILE_ENGINE_DOWN[1]}, never said that a record is missing")
+        log(f"  {follower} says that a record never arrived -- OK")
+        deadline = time.monotonic() + args.recovery_timeout
+        while proc_by_name[follower].poll() is None and time.monotonic() < deadline:
+            _TEST_EVENTS.pump(0.05)
+        if engine_has_acted(follower, started_from):
+            die(f"{what}: {follower} went on to act though {_ORDERS_WHILE_ENGINE_DOWN[1]} never reached it (R-0101)")
+        if proc_by_name[follower].poll() is None:
+            die(f"{what}: {follower} was still running {args.recovery_timeout:.0f}s after a record was lost on its way to it")
+        if proc_by_name[follower].returncode == 0:
+            die(f"{what}: {follower} stopped, but said it had succeeded, so nothing would start it again")
+        log(f"  {follower} stopped with status {proc_by_name[follower].returncode}, having neither followed nor led -- OK")
+
+        started_from = start_component_again(follower, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+        rebuilt = expect_message(follower, "book rebuilt from the WAL", "RegionRebuilt", "matching_engine_test_events")
+        for expectation in (rebuilt, expect_follows(follower)):
+            if not await_expectation(expectation, _ME_READY_TIMEOUT, started_from)[0]:
+                die(f"{what}: {follower}, started again, never said: {expectation.what}")
+        log(f"  started again, {follower} rebuilt its book from the WAL and follows -- OK")
+
+        killed_at = _TEST_EVENTS.mark()
+        killed_and_confirmed_dead(leader, proc_by_name, what)
+        if not await_expectation(expect_leads(follower), args.failover_timeout, killed_at)[0]:
+            die(f"{what}: {follower} did not take the lead when {leader} was killed")
+        for order in _ORDERS_WHILE_ENGINE_DOWN:
+            member.order_cancel_request(f"cancel-{order}", order)
+        cancelled: set[str] = set()
+        deadline = time.monotonic() + args.recovery_timeout
+        while len(cancelled) < len(_ORDERS_WHILE_ENGINE_DOWN) and time.monotonic() < deadline:
+            cancelled |= {message.get(41) for message in member.receive(timeout=0.5) if message.get(35) == "8" and message.get(39) == "4"}
+        if cancelled != set(_ORDERS_WHILE_ENGINE_DOWN):
+            die(f"{what}: {follower}, leading, cancelled {sorted(cancelled)} of {_ORDERS_WHILE_ENGINE_DOWN}, so its book was not the venue's")
+        log(f"  {follower}, leading, holds every order, and cancels each when the member asks -- OK")
+    finally:
+        member.close()
+
+
+def check_engine_is_not_caught_up_past_a_damaged_record(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                                        log_dir: Path) -> None:
+    """Scenario 190."""
+    what = "record damaged in the WAL"
+    follower = resolved(ENGINE_FOLLOWING_AT_START)
+    member = place_orders_while_following_engine_is_down(prefix, proc_by_name, what)
+    try:
+        venue_messages, _ = operator_requests.load_messages(prefix)
+        config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
+        leader_wal = config.parent / installed_toml_section_value(config, "wal", "directory")
+        lost_order = _ORDERS_WHILE_ENGINE_DOWN[1].encode()
+        damaged, size = next((seq_no, len(contents)) for seq_no, _, contents in wal_entries(leader_wal)
+                             if lost_order in contents and venue_messages.WalRecord.decode(contents)[0].pdu_id != _EXECUTION_REPORT_PDU_ID)
+        as_it_was = overwrite_record(leader_wal, damaged, b"\xff" * size)
+        log(f"  record {damaged} of the leading sequencer's WAL, {_ORDERS_WHILE_ENGINE_DOWN[1]}, can no longer be read")
+        try:
+            started_from = start_component_again(follower, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+            sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+
+            def refusals() -> list:
+                return [event.message for event in _TEST_EVENTS.events[started_from:] if event.component == "sequencer_primary"
+                        and isinstance(event.message, sequencer_events.RecordCannotBeServed)]
+
+            deadline = time.monotonic() + args.recovery_timeout
+            while len(refusals()) < _REFUSALS_TO_SEE and time.monotonic() < deadline:
+                _TEST_EVENTS.pump(0.05)
+            refused = refusals()
+            if len(refused) < _REFUSALS_TO_SEE:
+                die(f"{what}: the leading sequencer said {len(refused)} time(s) that it cannot serve a record, not the {_REFUSALS_TO_SEE} expected "
+                    f"of an engine that goes on asking")
+            if any(refusal.seq_no != damaged for refusal in refused):
+                die(f"{what}: the leading sequencer refused at records {[refusal.seq_no for refusal in refused]}, not at the damaged one, {damaged}")
+            if [refusal.said_as_error for refusal in refused] != [True] + [False] * (len(refused) - 1):
+                die(f"{what}: the leading sequencer was to write an Error the first time only, and said {[refusal.said_as_error for refusal in refused]}")
+            if engine_has_acted(follower, started_from):
+                die(f"{what}: {follower} went on to act though the sequencer could not send it record {damaged} (R-0101)")
+            log(f"  {follower} was refused {len(refused)} times at record {damaged}, with one Error, and neither follows nor leads -- OK")
+            answers = place_new_orders(member, ["while-damaged"], _RAW_REPLY_TIMEOUT, what)
+            if answers["while-damaged"].get(39) != "0":
+                die(f"{what}: the leading engine refused an order while its peer could not catch up: {answers}")
+            log("  the leading engine goes on answering orders -- OK")
+        finally:
+            restored_from = _TEST_EVENTS.mark()
+            overwrite_record(leader_wal, damaged, as_it_was)
+        for expectation in (expect_catch_up(follower, "Completed"), expect_follows(follower)):
+            if not await_expectation(expectation, _ME_READY_TIMEOUT, restored_from)[0]:
+                die(f"{what}: with the record put back, {follower} never said: {expectation.what}")
+        log(f"  with the record put back, {follower} catches up and follows -- OK")
+    finally:
+        member.close()
+
+
 def check_epochs_outlive_every_instance(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
                                         log_dir: Path) -> None:
     """Scenario 188."""
@@ -13480,7 +13680,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         global _TEST_EVENTS, _REPORT_ORDERS_NOW, _INSTALL_PREFIX, _ANNOUNCEMENT_DELAY_MS_NOW, _DIE_APPLYING_NOW
         global _LEASE_LOST_AND_REGAINED_NOW, _STATEMENT_WRITE_DELAY_MS_NOW, _STOP_APPLYING_NOW, _STOP_SENDING_NOW
         global _MEMBERS_MOST_CONNECTED_NOW, _LEASE_TICK_NOT_CHECKED_NOW, _SEND_EVERY_REPORT_NOW
-        global _FIX_UNANSWERED_LIMIT_NOW
+        global _FIX_UNANSWERED_LIMIT_NOW, _WITHHELD_FROM_CATCH_UP_NOW, _CATCH_UP_RETRY_SECONDS_NOW
         global _READ_REPORTS_SLOWLY_US_NOW, _RECORDER_BACKLOG_ALARM_AFTER_NOW
         _INSTALL_PREFIX = prefix
         _ANNOUNCEMENT_DELAY_MS_NOW = scenario.delay_session_announcements_ms
@@ -13504,6 +13704,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # With high availability off the one engine runs as matching_engine; with it on, the engine leading at the start,
         # and, when both are to stop, the other one after it.
         stops_working = dies_first if scenario.me_ha else "matching_engine"
+        _WITHHELD_FROM_CATCH_UP_NOW = _ORDERS_WHILE_ENGINE_DOWN[1] if scenario.record_lost_in_a_catch_up else ""
+        _CATCH_UP_RETRY_SECONDS_NOW = 1 if scenario.record_damaged_in_the_wal else 0
         _STOP_APPLYING_NOW = {}
         _STOP_SENDING_NOW = {}
         _READ_REPORTS_SLOWLY_US_NOW = scenario.sequencer_reads_reports_slowly_us
@@ -16311,6 +16513,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.every_pair_restarted_at_once:
             log("=== Every instance of every pair, and the witness, die at the same moment ===")
             check_epochs_outlive_every_instance(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+
+        # ── A record that does not reach an engine catching up (R-0101) ───────
+        if scenario.record_lost_in_a_catch_up:
+            log("=== An order is lost on its way to a matching engine that is catching up ===")
+            check_engine_missing_a_record_does_not_act(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+        if scenario.record_damaged_in_the_wal:
+            log("=== A record in the WAL cannot be read when a matching engine catches up ===")
+            check_engine_is_not_caught_up_past_a_damaged_record(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
 
         # ── A second copy of each program (BUG-0408) ─────────────────────────
         if scenario.second_copies_refused:
@@ -21659,6 +21869,8 @@ def run_scenario(scenario: Scenario, args) -> bool:
     _STOP_APPLYING_NOW = {}
     _STOP_SENDING_NOW = {}
     _READ_REPORTS_SLOWLY_US_NOW = 0
+    _WITHHELD_FROM_CATCH_UP_NOW = ""
+    _CATCH_UP_RETRY_SECONDS_NOW = 0
     if result_pass:
         try:
             # Each sequencer's log must hold every record once, numbered one after another, and be undamaged. The leader

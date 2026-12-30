@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 408 |
-| Open | 32 (11 defects, 21 tasks) |
-| Closed | 376 |
-| Next id | BUG-0409 |
+| Bugs recorded | 410 |
+| Open | 31 (12 defects, 19 tasks) |
+| Closed | 379 |
+| Next id | BUG-0411 |
 
 ## Open bugs by severity
 
-1 high, 24 medium, 7 low.
+1 high, 23 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -21,7 +21,6 @@
 | [BUG-0113](#bug_0113) | medium   | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
 | [BUG-0119](#bug_0119) | medium   | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium   | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
-| [BUG-0173](#bug_0173) | medium   | task   | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium   | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0242](#bug_0242) | medium   | task   | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0283](#bug_0283) | medium   | task   | Parts of the framework library that the venue runs every day are not reached by any test |
@@ -37,7 +36,7 @@
 | [BUG-0373](#bug_0373) | medium   | task   | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
-| [BUG-0376](#bug_0376) | medium   | task   | No scenario withholds a record from a component catching up, to check that it refuses to act |
+| [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1071,48 +1070,6 @@ book, and the gateway holds the session. That decision is the same one R-0103 le
 
 Related: R-0002 in `docs/book` and the gap beneath it, [BUG-0088](#bug_0088).
 
-### BUG-0173: No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests {#bug_0173}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-10-17 |
-| Recorded | 2026-10-17 |
-| How | Reviewing step 3 of phase 5 against the book's high availability chapter, which marks R-0101 as not covered by any scenario |
-| Impact | Two checks that stop a matching engine acting on an incomplete book are known to work only inside the library and the engine's own tests. Nothing shows that they still work when the real sequencer, the real engine and the real connections between them are running, which is where a fault would actually happen |
-| Description | Two checks stop a matching engine acting on an incomplete order book after catching up: the engine counts the records it was sent, and the sequencer refuses to send past a damaged record. Both are tested only inside the library and the engine's own unit tests; no scenario makes a record go missing while the real programs are running |
-
-**What is there now.** Two checks guard a matching engine's catch-up:
-
-1. **The engine's count check (R-0101, `CatchUpTally`).** When the sequencer says the catch-up is finished, it
-   says how many records it sent. The engine counts the records it received, and checks that each was
-   numbered after the one before. If the count differs, or a record arrived twice or out of order, the engine
-   does not act on what it holds and asks again.
-2. **The sequencer's refusal past a damaged record.** A record in the WAL that the reading thread cannot
-   decode stops the follower being handed over: the sequencer never tells the engine it has caught up, and
-   writes an Error naming the record.
-
-Both are tested, but only with test threads or in isolation: `CatchUpTallyTest`, the service's unit tests,
-`engine_catch_up_from_wal`'s test, and the integration test of the reading thread with a damaged record.
-The book says so for R-0101: "no scenario withholds a record during a catch-up".
-
-**What is wanted.** Scenarios in `scripts/ha_test.py` that run the real components and show each check
-working:
-
-- a catch-up in which one record sent to the engine does not arrive, after which the engine must not act,
-  must say why, and must catch up completely when it asks again;
-- a catch-up past a record in the WAL whose checksum is right but whose contents do not decode, after
-  which the engine must never be told it has caught up and the sequencer must write the Error once.
-
-Withholding a record needs a way to inject the fault into a running component, such as a setting read only
-by tests that makes the sequencer leave out one record of a catch-up. How that is done is part of the task,
-and it must not be possible to switch on in production. Each scenario is made to fail on purpose before it
-is relied on, by switching the check off. When both pass, the book's note on R-0101 is changed to say the
-check is covered.
-
-**Principles.** V2.
-
 ### BUG-0184: A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five {#bug_0184}
 
 | | |
@@ -1748,6 +1705,59 @@ Requirement R-0085 in the book's section on losing a machine.
 
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
+### BUG-0410: A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing {#bug_0410}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-30 |
+| Recorded | 2026-12-30 |
+| How | Reading how reports are sent again, while fixing BUG-0409 |
+| Impact | A member's order can be open in the venue without the member having been told that it was accepted |
+| Description | An engine that finds a record missing from its catch-up stops, and rebuilds its book when it is started again. If it had already sent reports of later commands, the rebuilding engine takes it that the member was told of everything before them, and says nothing of the command that was missing |
+
+**What happens.** A catch-up that ends with the engine leading sends its reports as it applies the commands, before the count of the records is
+checked. Suppose commands 1, 2 and 3 are sent to such an engine and 2 is lost. The engine sends the reports of 1 and 3, finds that a record is
+missing, and stops. The WAL now holds a report produced by command 3, from which the sequencer concludes that it holds every report of every
+command before 3 (`applications/sequencer/FullyReportedThrough.hpp`). The engine, rebuilding its book, leaves out the reports of command 2.
+
+**When it can happen.** Only when a catch-up loses a record, which needs a fault in the venue's own programs (BUG-0409), and only in a
+catch-up that sends reports: that of an engine taking the lead, or of a single engine with high availability off. An engine that is starting,
+with high availability on, sends no report until it knows whether it leads, so scenario 189 does not show this.
+
+**What could be done.** Either the engine holds the reports of a catch-up until its count of the records agrees, which is bounded by the
+number of reports an engine may hold; or it records, for its next process, the command its incomplete catch-up started after, and that
+process sends again every report after it, marked as a possible repeat.
+
+## Closed
+
+### BUG-0409: A matching engine that missed a record in the middle of a catch-up asked again only for what came after it, and then followed or led without it {#bug_0409}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-30 |
+| Recorded | 2026-12-30 |
+| Fixed | 2026-12-30 -- an engine that a record never reached stops with a failure status and marks its region unusable, so that its next process rebuilds the book from the WAL |
+| How | Writing scenario 189 for BUG-0173 and BUG-0376 |
+| Impact | The engine's book lacked an order the member had been told was accepted, and the engine reported its catch-up complete. It became the standby, and would have led with that book: a cancel of the order would have been refused, and the order would never have traded |
+| Description | An engine that catches up counts the records it receives. When one was missing it noticed, and asked again, but only for the records after the last one it had applied. The missing record came before that, so it was never sent, the second count agreed, and the engine carried on without the order |
+
+**What happened.** A catch-up request names the last command the engine applied. That is right when a catch-up is cut short by the loss of a
+connection, because a connection delivers in order and nothing is missing before that command. It is wrong when a record was lost and later
+ones arrived. In scenario 189, before the fix, the engine was sent six records of which five arrived, asked again from the last of them,
+was sent the two that followed, and said its catch-up had accounted for every record, with two of the member's three orders on its book.
+The comparison of the two engines' reports did not catch it either, because the WAL already held every report of the missing order.
+
+**What is done.** `CatchUpTally::records_missing` tells a record that never arrived from one that arrived twice. For the first, the engine cannot
+put its book right by itself: it is told how many records were sent and not which one is missing, and its book already holds commands that
+came after it. So it stops, and started again it rebuilds the book from the first record of the day, as it does when its region is damaged
+(R-0123). For the second, every record arrived, and the engine asks again as before. The connections deliver in order and lose nothing, so a
+record goes missing only through a fault in the venue's own programs; no such fault is known.
+
+**How it is tested.** `EngineCatchUpTest` and `CatchUpTallyTest` check the decision, and scenario 189 checks the whole of it with the real
+programs. Scenario 189 fails with the engine as it was.
+
 ### BUG-0376: No scenario withholds a record from a component catching up, to check that it refuses to act {#bug_0376}
 
 | | |
@@ -1756,17 +1766,37 @@ The scenario must assert what the requirement states, not merely name it: a scen
 | Kind | task |
 | Found | 2026-12-25 |
 | Recorded | 2026-12-25 |
+| Fixed | 2026-12-30 -- scenario 189, described under BUG-0173, loses a record on its way to a matching engine that is catching up |
 | How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
 | Impact | R-0101, that a component establishes that its catch-up was complete before it acts, is checked only by unit tests. A component that silently misses a record would be wrong and believe itself current, and no run of the venue tests the check against a real stream |
 | Description | A component catching up on the day's records must make sure every record arrived, once and in order, before it starts acting. The check exists and has unit tests, but no scenario withholds a record from a real stream to show that a component then refuses to act |
 
-**What is wanted.** A scenario in which a record is withheld from a component while it catches up, for example by
-a test hook in the sender, and the run asserts that the component does not begin acting and says why. Requirement
-R-0101 in the book's chapter on the shape of recovery.
+**How it is tested.** Scenario 189 asserts what R-0101 states: the matching engine, sent every record but one, does not begin acting, and
+says that a record is missing. The entry for BUG-0173 describes the scenario. It found BUG-0409.
 
-The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
+### BUG-0173: No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests {#bug_0173}
 
-## Closed
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-10-17 |
+| Recorded | 2026-10-17 |
+| Fixed | 2026-12-30 -- scenario 189 loses an order on its way to a matching engine that is catching up, and scenario 190 damages a record in the WAL the engine catches up from |
+| How | Reviewing step 3 of phase 5 against the book's high availability chapter, which marks R-0101 as not covered by any scenario |
+| Impact | Two checks that stop a matching engine acting on an incomplete book are known to work only inside the library and the engine's own tests. Nothing shows that they still work when the real sequencer, the real engine and the real connections between them are running, which is where a fault would actually happen |
+| Description | Two checks stop a matching engine acting on an incomplete order book after catching up: the engine counts the records it was sent, and the sequencer refuses to send past a damaged record. Both are tested only inside the library and the engine's own unit tests; no scenario makes a record go missing while the real programs are running |
+
+**How the count check is tested.** In scenario 189 the following matching engine is killed, a member places three orders, and the engine is
+started again. The test setting `[test_events] withhold_from_catch_up_cl_ord_id` has the leading sequencer count the middle order among the
+records it sends the engine, and send it so that the engine drops it. The engine must say that a record is missing and stop with a failure
+status, without having followed or led. Started again, it must rebuild its book from the WAL, and, once the leading engine is killed, it must
+lead with all three orders on its book. The scenario found BUG-0409.
+
+**How the refusal is tested.** In scenario 190 the engine is down for the same three orders, and the middle one's record in the leading
+sequencer's WAL is overwritten with bytes that do not decode, under a checksum that is right for them. The engine asks again and again. Each
+time the sequencer must refuse it at that record, writing an Error the first time only, and the engine must neither follow nor lead, while
+the leading engine goes on answering orders. Once the record is put back, the engine must catch up and follow.
 
 ### BUG-0371: No scenario restarts every instance of a pair together {#bug_0371}
 

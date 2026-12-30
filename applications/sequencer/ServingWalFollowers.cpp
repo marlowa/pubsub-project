@@ -336,6 +336,7 @@ void ServingWalFollowers::cannot_be_served(const pubsub_itc_fw::ConnectionID& fo
                "ServingWalFollowers: record {} in the write-ahead log cannot be read, so {} on connection {} is not caught up past it and is not handed "
                "over -- it does not act on what it holds until a person deals with the record{}",
                damaged_seq_no, which_follower, follower.get_value(), first_time ? "" : " (asked again, and refused again)");
+    links_.record_cannot_be_served(damaged_seq_no, first_time);
 }
 
 void ServingWalFollowers::handed_over_through(int64_t through) {

@@ -57,6 +57,9 @@ class ServingWalFollowersLinksInterface : public pubsub_itc_fw::WalFollowerLinks
     virtual void engine_caught_up_to_lead(const pubsub_itc_fw::ConnectionID& connection) = 0;
     /// Sets the gauge of the damaged record that stops a follower being caught up, 0 when there is none.
     virtual void set_damaged_record_gauge(int64_t seq_no) = 0;
+    /// The test event RecordCannotBeServed: a follower was refused at the damaged record @p seq_no. @p said_as_error says
+    /// whether this was written to the Quill log as an Error, as it is the first time.
+    virtual void record_cannot_be_served(int64_t seq_no, bool said_as_error) = 0;
     /// The reading thread has answered request @p answer_id on @p connection with @p records_sent records, the last
     /// @p last_seq_no (a member's resend, or its undelivered reports).
     virtual void request_answered(const pubsub_itc_fw::ConnectionID& connection, uint64_t answer_id, int64_t records_sent, int64_t last_seq_no) = 0;

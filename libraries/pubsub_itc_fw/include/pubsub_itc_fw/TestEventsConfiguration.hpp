@@ -105,6 +105,12 @@ struct TestEventsConfiguration {
     /// the leading sequencer must notice (docs/availability/a_matching_engine_that_stops_working.md, section 8).
     std::string stop_sending_reports_after_cl_ord_id;
 
+    /// The ClOrdID of a new order that is lost once on its way to a matching engine catching up, from the optional
+    /// `withhold_from_catch_up_cl_ord_id` key; empty, for none, when it is absent. Read by the sequencer. The first time its
+    /// reading thread sends a new order with this ClOrdID, it counts the record as sent, but sends it so that the engine
+    /// drops it. It lets a test show that an engine a record did not reach does not act (R-0101).
+    std::string withhold_from_catch_up_cl_ord_id;
+
     /// Whether the matching engine holds back each sequencer's order connection until it knows whether it leads or
     /// follows, from the optional `hold_sequencer_connections_until_role_decided` key; false when it is absent. Read by
     /// the matching engine, with high availability on. While the engine is starting, it stops reading from each order
@@ -224,6 +230,9 @@ class TestEventsConfigurationLoader {
         }
         if (toml.has_key("test_events.stop_sending_reports_after_cl_ord_id")) {
             toml.get_required_except("test_events.stop_sending_reports_after_cl_ord_id", configuration.stop_sending_reports_after_cl_ord_id);
+        }
+        if (toml.has_key("test_events.withhold_from_catch_up_cl_ord_id")) {
+            toml.get_required_except("test_events.withhold_from_catch_up_cl_ord_id", configuration.withhold_from_catch_up_cl_ord_id);
         }
         if (toml.has_key("test_events.hold_sequencer_connections_until_role_decided")) {
             toml.get_required_except("test_events.hold_sequencer_connections_until_role_decided", configuration.hold_sequencer_connections_until_role_decided);

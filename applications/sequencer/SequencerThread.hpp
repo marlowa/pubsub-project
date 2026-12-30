@@ -392,6 +392,7 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
         void engine_handed_over(const pubsub_itc_fw::ConnectionID& connection, int64_t through, int64_t records_sent, bool answers_catch_up_request) override;
         void engine_caught_up_to_lead(const pubsub_itc_fw::ConnectionID& connection) override;
         void set_damaged_record_gauge(int64_t seq_no) override;
+        void record_cannot_be_served(int64_t seq_no, bool said_as_error) override;
         void request_answered(const pubsub_itc_fw::ConnectionID& connection, uint64_t answer_id, int64_t records_sent, int64_t last_seq_no) override;
 
       private:

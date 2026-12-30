@@ -1626,6 +1626,13 @@ void SequencerThread::ServingLinks::set_damaged_record_gauge(int64_t seq_no) {
     owner_.damaged_record_gauge_.set(static_cast<double>(seq_no));
 }
 
+void SequencerThread::ServingLinks::record_cannot_be_served(int64_t seq_no, bool said_as_error) {
+    if (owner_.test_events_.has_value()) {
+        owner_.test_events_->send_event(pubsub_itc_fw_app::RecordCannotBeServed::message_pdu_id,
+                                        pubsub_itc_fw_app::RecordCannotBeServed{seq_no, said_as_error});
+    }
+}
+
 // Leader-follower state machine helpers
 
 pubsub_itc_fw::ConnectionID SequencerThread::peer_active_connection() const {

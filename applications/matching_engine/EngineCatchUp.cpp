@@ -58,8 +58,9 @@ pubsub_itc_fw::WalFollowRequest EngineCatchUp::request(const std::string& follow
     // an engine that never held any of it.
     //
     // The position is the last command this instance has applied, however it applied it: from the leader's copy of the
-    // book, by a catch-up, complete or not, or live. A catch-up cut short applied a run of records with none missing in
-    // the middle, because a connection delivers in order, so the records after the last one applied are exactly those
+    // book, by a catch-up, complete or not, or live. A catch-up cut short by the loss of its connection applied a run of
+    // records with none missing in the middle, because a connection delivers in order. One that ran to its end with a
+    // record missing stops the engine (caught_up). So the records after the last one applied are exactly those
     // still needed, and none is applied twice (BUG-0212).
     request.last_seq_no = has_position_ ? std::max(position_found_, context.highest_applied) : -1;
     request.request_number = request_number_;
@@ -147,6 +148,9 @@ bool EngineCatchUp::started(const pubsub_itc_fw::ConnectionID& connection, const
 
 EngineCatchUp::Answer EngineCatchUp::caught_up(const pubsub_itc_fw::ConnectionID& connection, const pubsub_itc_fw::WalFollowCaughtUpView& ack,
                                                size_t book_size) {
+    if (records_missing_) {
+        return Answer::records_missing; // the process is stopping already
+    }
     if (ack.request_number != request_number_) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
                    "EngineCatchUp: the sequencer on connection {} has finished answering catch-up request {}, not the latest, {} -- ignored",
@@ -158,14 +162,30 @@ EngineCatchUp::Answer EngineCatchUp::caught_up(const pubsub_itc_fw::ConnectionID
     // stream is filtered and the gaps between the numbers that arrive are ordinary. See CatchUpTally, which says what
     // that does and does not establish.
     //
-    // Nothing is promoted, reconciled or cancelled on a catch-up that cannot be accounted for. The retry timer is
+    // Nothing is promoted, reconciled or cancelled on a catch-up that cannot be accounted for.
+    //
+    // Where a record never arrived, asking again does not bring it. The request names the last command applied, and the missing
+    // record can lie before it; the engine cannot tell which one is missing, because it is told only how many were sent. The
+    // book already holds commands that came after the missing one, so it cannot be put right by applying that one late
+    // either. The engine must stop, and its next process must rebuild the book from the first record (BUG-0409).
+    if (tally_.records_missing(ack.records_sent)) {
+        records_missing_ = true;
+        links_.stop_retry_timer();
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Critical,
+                   "EngineCatchUp: a record the sequencer sent never arrived -- {}. This book lacks a command, and asking again would not bring it, so "
+                   "this instance neither follows nor leads. It stops with a failure status and marks its region unusable, so that, started again, it "
+                   "rebuilds its book from the WAL (R-0101)",
+                   tally_.describe_shortfall(ack.records_sent, ack.last_seq_no));
+        return Answer::records_missing;
+    }
+    // Otherwise every record arrived, and something else is wrong, such as one arriving twice. The retry timer is
     // deliberately left running: the next tick finds that nothing has arrived since the last ask and repeats the
     // request, so an incomplete stream is retried rather than becoming a state the engine sits in. The request names the
     // last command applied, and a command at or below it is passed over, so nothing is applied twice.
     if (!tally_.complete_with(ack.records_sent, ack.last_seq_no)) {
         PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
                    "EngineCatchUp: catch-up was not complete -- {}. Not acting on it, and asking again (R-0101). {} record(s) were applied and are kept, "
-                   "because what arrived was not wrong, only incomplete",
+                   "because every record sent arrived",
                    tally_.describe_shortfall(ack.records_sent, ack.last_seq_no), records_seen_);
         return Answer::incomplete;
     }

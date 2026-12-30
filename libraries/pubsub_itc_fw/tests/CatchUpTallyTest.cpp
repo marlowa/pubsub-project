@@ -138,6 +138,26 @@ TEST(CatchUpTallyTest, TheFirstDiscrepancyIsTheOneReported) {
     EXPECT_NE(why.find("seq_no 101 arrived after seq_no 105"), std::string::npos) << why;
 }
 
+TEST(CatchUpTallyTest, ARecordThatNeverArrivedOrCameTooLateIsMissingAndOneThatCameTwiceIsNot) {
+    CatchUpTally never(100);
+    ASSERT_TRUE(never.offer(101));
+    ASSERT_TRUE(never.offer(103));
+    EXPECT_TRUE(never.records_missing(3));
+
+    CatchUpTally late(100);
+    ASSERT_TRUE(late.offer(101));
+    ASSERT_TRUE(late.offer(103));
+    ASSERT_FALSE(late.offer(102));
+    EXPECT_TRUE(late.records_missing(3));
+
+    CatchUpTally twice(100);
+    ASSERT_TRUE(twice.offer(101));
+    ASSERT_FALSE(twice.offer(101));
+    ASSERT_TRUE(twice.offer(102));
+    EXPECT_FALSE(twice.complete_with(2, 102));
+    EXPECT_FALSE(twice.records_missing(2));
+}
+
 TEST(CatchUpTallyTest, ACompleteCatchUpReportsHowMuchItApplied) {
     // "Applied nothing" and "never ran" look identical in a log otherwise.
     CatchUpTally tally(1000);

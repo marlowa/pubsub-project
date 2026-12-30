@@ -91,9 +91,16 @@ and still be sent the messages themselves is set by that count.
   duplication. \textbf{It does not catch the authority sending the wrong set},
   because a component cannot establish that it received a record it was never told
   about. This paragraph states that limit, because the requirement otherwise reads
-  as a stronger guarantee than the venue provides.}
-  \uncovered{no scenario withholds a record during a catch-up, so the check is
-  exercised only by its unit tests and never against a real stream}
+  as a stronger guarantee than the venue provides.
+
+  \textbf{A matching engine that a record never reached stops.} It knows how many
+  records were sent and not which one it lacks, and its book already holds commands
+  that came after the missing one, so asking again from the last command it applied
+  would not bring the record. It stops with a failure status, and its next process
+  rebuilds the book from the first record of the day. A record in the log that
+  cannot be read is a different case: the sequencer does not send the engine anything past
+  it, and never tells the engine that it has caught up.}
+  \covers{ha_test:189} \covers{ha_test:190}
 \end{requirement}
 
 \textbf{Three components depart from this shape.} A gateway and an authentication

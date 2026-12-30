@@ -111,3 +111,20 @@ def test_the_cancels_still_to_come_and_when_the_last_is_due(tmp_path: Path, monk
     assert pending_after(*two_ended, (150, withdrawn, 0), (190, cancelled, 0)) == (0, 190 * second)
     assert pending_after(*two_ended, (150, phase_change, 6)) == (2, 190 * second)
     assert pending_after(*two_ended, (150, phase_change, 7)) == (0, 190 * second)
+
+
+def test_a_record_overwritten_is_still_whole_and_can_be_put_back(tmp_path: Path) -> None:
+    """Overwriting a record changes its contents and nothing else: the log is still whole, with right checksums, and writing back
+    what was there gives the log byte for byte as it was. A record the log does not hold, or contents of another length, is refused."""
+    segment = tmp_path / "wal_000000.log"
+    before = _wal_entry(1, 10, b"first") + _wal_entry(2, 20, b"second") + _wal_entry(3, 30, b"third")
+    segment.write_bytes(before)
+    assert wal_reading.overwrite_record(tmp_path, 2, b"\xff" * 6) == b"second"
+    assert list(wal_reading.wal_entries(tmp_path)) == [(1, 10, b"first"), (2, 20, b"\xff" * 6), (3, 30, b"third")]
+    assert wal_reading.wal_entry_size_if_valid(segment.read_bytes(), len(_wal_entry(1, 10, b"first"))) == len(_wal_entry(2, 20, b"second"))
+    wal_reading.overwrite_record(tmp_path, 2, b"second")
+    assert segment.read_bytes() == before
+    with pytest.raises(ValueError):
+        wal_reading.overwrite_record(tmp_path, 4, b"")
+    with pytest.raises(ValueError):
+        wal_reading.overwrite_record(tmp_path, 2, b"short")
