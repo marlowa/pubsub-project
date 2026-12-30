@@ -5,8 +5,8 @@ on it, a design for it, and what that design does in each failure. The answers c
 operating system does. They have not been tested in the venue.
 
 **In short:** every failure studied has an answer, and most of the answers are the same one. When anything about the memory is in
-doubt, the connection is closed, and the venue already recovers from a closed connection between a sequencer and an engine. Three
-[decisions](#shared_memory_decisions) are Andrew's.
+doubt, the connection is closed, and the venue already recovers from a closed connection between a sequencer and an engine. Andrew's
+[decisions](#shared_memory_decisions) are recorded below.
 
 ## The idea
 
@@ -88,7 +88,7 @@ with it: a leader that stops renewing its lease loses the lead.
 
 ## The design {#shared_memory_design}
 
-Everything below is recommended, not agreed.
+Recommended, except where the [decisions](#shared_memory_decisions) settle it.
 
 **The memory.**
 
@@ -243,7 +243,8 @@ done before the message was sent.
 ### The memory cannot be set up
 
 It could fail because there is not enough memory, because the socket's file cannot be made, or because the two programs are from different builds and do not
-agree on the layout, which each checks before using it. See [decision 1](#shared_memory_decisions).
+agree on the layout, which each checks before using it. The program then uses a socket and raises an alarm
+([decision 1](#shared_memory_decisions)).
 
 ## What else the change affects
 
@@ -283,19 +284,19 @@ against the rules of C++, as for the framework's other lock-free code, and by Th
 | The follower engine is frozen under load | The ring fills, the connection is closed, orders are not held up, and the engine catches up |
 | A program is killed part of the way through a message | The other never takes that message |
 | A damaged length is put in the ring | The connection is closed with an Error, and trading goes on |
-| The memory cannot be made | What decision 1 says |
+| The memory cannot be made | An alarm is raised, and orders are answered by way of a socket |
 | The two leaders are on different machines | Orders travel by the socket, and are answered |
 
-## Decisions for Andrew {#shared_memory_decisions}
+## Decisions {#shared_memory_decisions}
 
-These are three separate questions.
+Made by Andrew, 30 December 2026.
 
-1. **If the memory cannot be set up, should the program use a socket or refuse to start?** Recommended: use a socket, raise an alarm, and go on trading. The
-   venue is then correct and slower. A program that refused would turn a loss of speed into a loss of service.
-2. **May the application threads of the sequencer and the engine be kept awake, as their reactor threads are?** If the thread that reads the ring is
-   asleep, each message has to wake it, and part of the saving is lost. Kept awake, each uses a core: one more for the leading
-   sequencer and one more for the leading engine, on the same machine. Recommended: measure the trial both ways, and decide with the figures.
-3. **Is the ring allowed two writers**, as recommended above? It is the part most easily got wrong, and the reason for the first model.
+1. **If the memory cannot be set up, the program uses a socket, raises an alarm, and goes on trading.** The venue is then correct and slower. A
+   program that refused to start would turn a loss of speed into a loss of service.
+2. **The trial is measured with the application threads of the sequencer and the engine kept awake, and with them allowed to sleep.** If the
+   thread that reads the ring is asleep, each message has to wake it, and part of the saving is lost. Kept awake, each uses a core: one more for the
+   leading sequencer and one more for the leading engine, on the same machine. Andrew leans towards keeping them awake, and decides with the figures.
+3. **The ring may have two writers**, without a lock, as described above.
 
 ## What it could save
 
