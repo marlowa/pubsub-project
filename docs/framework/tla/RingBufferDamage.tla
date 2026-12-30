@@ -17,6 +17,8 @@ CONSTANTS Slots, Messages, MostSlots, Damages,
     CheckAfterCopy,   \* after copying a message out, the reader refuses it if its slots have been reserved again
     CheckPosition,    \* the sender refuses a reader's position that goes back or is past what it has reserved
     OwnPosition,      \* the sender reserves from a position in its own memory, and only publishes a copy
+    WriterWaits,      \* a writer that finds the ring buffer full waits for room. FALSE: it closes the connection
+    CheckOwnPosition, \* the reader, finding no message, looks whether the position it published is still its own
     TimeLimit         \* the reader closes when a reserved message is still not complete after a time
 Max == Messages * MostSlots + 1
 I == 0..(Slots - 1)
@@ -40,6 +42,7 @@ WBegin ==
 Base == IF OwnPosition THEN own ELSE published
 WRoom ==
     /\ ~closed /\ wpc = "room"
+    /\ (WriterWaits /\ Base + size > readTo + Slots) => (CheckPosition /\ (readTo < lastRead \/ readTo > Base))
     /\ IF (CheckPosition /\ (readTo < lastRead \/ readTo > Base)) \/ Base + size > readTo + Slots
        THEN closed' = TRUE /\ UNCHANGED <<wpc, lastRead, own, published, pos>>
        ELSE wpc' = "body" /\ lastRead' = readTo /\ pos' = Base /\ own' = Base + size /\ published' = Base + size /\ UNCHANGED closed
@@ -59,6 +62,7 @@ RLook ==
     /\ ~closed /\ rpc = "look"
     /\ \/ mark[Idx(next)] = next + 1 /\ rpc' = "header" /\ UNCHANGED closed
        \/ mark[Idx(next)] > next + 1 /\ CheckLaterMark /\ closed' = TRUE /\ UNCHANGED rpc
+       \/ mark[Idx(next)] # next + 1 /\ CheckOwnPosition /\ readTo # next /\ closed' = TRUE /\ UNCHANGED rpc
     /\ UNCHANGED <<memory, published, readTo, writer, next, count, len, first, impossible, wrong, left>>
 \* A limit far longer than a copy takes, so it never passes while the sender is part-way through a message.
 RTimeLimit ==

@@ -79,7 +79,7 @@ MODELS = [
     Model('RingBufferAdversaryWokenForNothing', 'RingBufferAdversary', _FRAMEWORK, states=296_192),
     Model('RingBufferAdversary', 'RingBufferAdversary', _FRAMEWORK, states=280_498),
     Model('RingBufferSleep', 'RingBufferSleep', _FRAMEWORK, states=269_798),
-    Model('RingBufferDamage', 'RingBufferDamage', _FRAMEWORK, states=126_793),
+    Model('RingBufferDamage', 'RingBufferDamage', _FRAMEWORK, states=125_752),
     Model('RingBufferReconnect', 'RingBufferReconnect', _FRAMEWORK, states=46_083),
     Model('RingBufferBothWays', 'RingBufferBothWays', _FRAMEWORK, states=836),
     Model('SlabReclaimBeforeBug0157', 'SlabReclaim', _FRAMEWORK, broken='NoUseAfterFree'),
@@ -112,6 +112,7 @@ MODELS = [
     Model('RingBufferBothWaysTooSmall', 'RingBufferBothWays', _FRAMEWORK, broken='ReportsAlwaysHaveRoom'),
     # The limit of the design, not a fault: its checks answer for one overwritten value.
     Model('RingBufferDamageTwice', 'RingBufferDamage', _FRAMEWORK, broken='EveryMessageNextAndWhole'),
+    Model('RingBufferDamageOwnPositionNotChecked', 'RingBufferDamage', _FRAMEWORK, broken='NeverStopsUnnoticed'),
     Model('RingBufferDamageNoTimeLimit', 'RingBufferDamage', _FRAMEWORK, broken='NeverStopsUnnoticed'),
 ]
 

@@ -1,7 +1,7 @@
 # Shared Memory Between Programs on One Machine {#shared_memory_between_programs}
 
-**Nothing here is built, and nothing here is decided except where it says so.** This document holds an idea, what is known that bears
-on it, a design for it, and what that design does in each failure. The answers come from reading the code and from a small test of what the
+**Only the ring buffer itself is built, and the venue does not use it.** This document holds an idea, what is known that bears
+on it, a design for it, and what that design does in each failure. The answers come from reading the code, from models, from [tests of the ring buffer](#shared_memory_stage_one) and from a small test of what the
 operating system does. They have not been tested in the venue.
 
 **In short:** every failure studied has an answer, and most of the answers are the same one. When anything about the memory is in
@@ -375,7 +375,10 @@ nothing else.
 | After a copy, the reader looks whether the slots have been reserved again | A message overwritten while it was being copied, because the reader's own position was damaged | Yes |
 | The sender reserves from a position in its own memory, and only publishes a copy | A published position that has gone back, which would make the sender overwrite messages not yet read | Yes |
 | The [time limit](#shared_memory_time_limit) | A damaged mark, or a reserved position that is too high, either of which makes the reader wait for a message that never comes | Yes |
+| The reader, finding no message, looks whether the position it published is still the one it wrote | A position that has gone back a little, to one a writer can believe. A writer that waits then finds the ring buffer full, the reader finds it empty, and both wait for ever | Yes |
 | The length is possible; the mark is not later than the one expected; the reader's position has not gone back or past what was reserved | The same damage, sooner | No, but they cost almost nothing and say what is wrong |
+
+**A thread that sleeps also wakes by itself once a second and looks again.** If the flag by which it says that it sleeps were damaged, nobody would wake it.
 
 If a check fails, the program says so at Error and closes the connection. "Needed" means that the model finds a message lost, or a connection stopped for ever, when that check is taken away.
 
@@ -436,18 +439,18 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferSleep` | 3 | 2 messages | 2 | 5,039,715 |
 | `RingBufferSleep` | 2 | 4 messages | 6 | 1,783,524 |
 | `RingBufferAdversary` | 2 | 2 messages | 3 | 1,868,461 |
-| `RingBufferDamage` | 1 | 4 slots, messages of up to 2 | 4 | 126,793 |
+| `RingBufferDamage` | 1 | 4 slots, messages of up to 2 | 4 | 125,752 |
 | `RingBufferReconnect` | 1 | not limited | 4 commands, over 4 connections | 46,083 |
 | `RingBufferBothWays` | 2 for commands, 1 for reports | 8 commands and 13 reports | 80 commands, each with up to 6 reports | 55,253 |
 
 The venue needs two writers.
 
-**What the models found.** Four parts of the design above come from them, or from trying to break the design while writing them: the check value in the header, the reading of the reserved position after a copy, the sender's
-own copy of that position, and holding the memory from the moment the connection is made.
+**What the models and the tests found.** Five parts of the design above come from them, or from trying to break the design while writing them: the check value in the header, the reading of the reserved position after a copy, the sender's
+own copy of that position, holding the memory from the moment the connection is made, and the reader's look at the position it published. The last was found by a test of the code, in a case the model had left out, and the model now has it.
 
 **What no model checks:**
 
-- **The C++.** None is written. A model checks the method and not the code.
+- **The C++.** A model checks the method and not the code. The [tests](#shared_memory_stage_one) check the code.
 - **Larger sizes than those above.** A fault that needs more threads, slots or messages would not be found.
 - **That the C++ asks the processor for the right ordering.** `RingBufferSleep` and `RingBufferAdversary` show which orderings are needed on an x86 processor. Processors that reorder one write with another are not covered.
 - **Everything at once with damage, with reconnecting, or with messages going both ways.** Those are separate models. Damage with two writers is not covered, so the tests of the code must cover it.
@@ -455,10 +458,23 @@ own copy of that position, and holding the memory from the moment the connection
 
 ## How the code is to be checked
 
-**The ring buffer by itself**, with both ends in one program: unit tests, ThreadSanitizer, and a long run with writers and reader going as fast as they can on a ring buffer of a few slots,
-so that it is nearly always full or empty, with threads held up at random between any two steps. The same is done with two ring buffers going opposite ways, both kept nearly full, and with two writers while values are damaged. The orderings are checked by hand against the rules of C++, as for the framework's other lock-free code.
+### The ring buffer by itself {#shared_memory_stage_one}
 
-**The venue, by scenarios.** Each is made to fail on purpose:
+The code is `SharedRingBufferWriter` and `SharedRingBufferReader`, with the two parts of the memory in `SharedRingBufferSenderPart` and `SharedRingBufferReaderPart`. It is tested with both ends in one program:
+
+- **Each rule by itself** (`SharedRingBufferTest.cpp`). A test can act between any two steps of a thread, so each race and each kind of damage is made to happen on every run.
+- **As hard as it can be run** (`SharedRingBufferStressTest.cpp`), with a few slots, so that it is nearly always full or empty, and every thread held up at random between its steps: two writers and a reader that sleep and wake one another;
+  commands and reports going opposite ways; and two writers while one value chosen at random is damaged.
+- **ThreadSanitizer** finds nothing. Everything in the shared memory is atomic, so the test also passes ordinary memory from each writer to the reader, and ThreadSanitizer does report a race on that when the orderings are weakened on purpose.
+
+Fifteen faults have been put into the code on purpose, among them each ordering weakened and each needed check taken away, and the tests catch every one.
+
+**How long a message takes.** With both ends in one program, both awake, and each on a core of its own, a message of 400 bytes takes 0.22 microseconds from one thread to the other, and 0.28 at the 99th percentile. That is the ring buffer
+alone. It leaves out everything a program does before and after, and is not the time the venue would take.
+
+### The venue, by scenarios
+
+Each is made to fail on purpose:
 
 | Scenario | What it must show |
 |---|---|

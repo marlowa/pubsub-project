@@ -74,6 +74,7 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoCheckAfterCopy.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamagePositionShared.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoTimeLimit.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageOwnPositionNotChecked.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageTwice.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWays.cfg RingBufferBothWays.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysSequencerWaits.cfg RingBufferBothWays.tla
@@ -410,7 +411,7 @@ Back to [the framework](../README.md).
 
 ## 6. A ring buffer in memory shared by two programs: RingBuffer.tla {#ring_buffer}
 
-**The code.** None yet. The design is in [shared_memory_between_programs.md](../shared_memory_between_programs.md): two threads of one program
+**The code.** `SharedRingBufferWriter.hpp`, `SharedRingBufferReader.hpp`, `SharedRingBufferSenderPart.hpp` and `SharedRingBufferReaderPart.hpp`. The design is in [shared_memory_between_programs.md](../shared_memory_between_programs.md): two threads of one program
 send messages to one thread of another through a ring buffer in memory that both can see. A writer reserves room with a compare-and-swap, copies its
 message in, and last of all marks it complete. The sending program may die at any step.
 
@@ -449,7 +450,7 @@ In the committed configuration all six messages can be received, over ten slots 
 
 ## 7. Sleeping and waking at the ends of the ring buffer: RingBufferSleep.tla {#ring_buffer_sleep}
 
-**The code.** None yet. The design is the one of section 6. A thread about to sleep sets a flag, looks once more, and sleeps only if there is still nothing for
+**The code.** `SharedRingBufferWriter.hpp`, `SharedRingBufferReader.hpp`, `SharedRingBufferSenderPart.hpp` and `SharedRingBufferReaderPart.hpp`. The design is the one of section 6. A thread about to sleep sets a flag, looks once more, and sleeps only if there is still nothing for
 it to do. The other end looks at the flag after each message, and signals. Each program can only read what the other writes, so a flag is
 cleared by the thread that set it. The sleeping thread's wake-up once a second is left out, so the result does not depend on it.
 
@@ -490,7 +491,7 @@ processors that also reorder one write with another, and it does not check that 
 
 ## 8. Everything that can go wrong at once: RingBufferAdversary.tla {#ring_buffer_adversary}
 
-**The code.** None yet. Section 6 has no sleeping and no delayed writes, and section 7 counts messages without saying which they are. This specification has both, for messages of
+**The code.** `SharedRingBufferWriter.hpp`, `SharedRingBufferReader.hpp`, `SharedRingBufferSenderPart.hpp` and `SharedRingBufferReaderPart.hpp`. Section 6 has no sleeping and no delayed writes, and section 7 counts messages without saying which they are. This specification has both, for messages of
 one slot. Any thread may be held up for ever between two steps, messages may be completed in another order than their slots were reserved, writes may be seen late, threads may be woken for no reason,
 either program may die at any step, and a writer that may not wait closes the connection when the ring buffer is full. Of the two writers one waits and one does not, as in the sequencer.
 
@@ -545,7 +546,7 @@ step, and the next may be made, and closed, before either program's thread has b
 
 ## 10. Damage to the memory: RingBufferDamage.tla {#ring_buffer_damage}
 
-**The code.** None yet. One writer sends messages of one or two slots, and at any step one value in the memory may be overwritten with any other: a mark, a length, a check value, the published reserved position,
+**The code.** `SharedRingBufferWriter.hpp`, `SharedRingBufferReader.hpp`, `SharedRingBufferSenderPart.hpp` and `SharedRingBufferReaderPart.hpp`. One writer sends messages of one or two slots, and at any step one value in the memory may be overwritten with any other: a mark, a length, a check value, the published reserved position,
 or the reader's position. Damage to the content of a message is not modelled, because the ring buffer does not look at the content.
 
 **The properties.**
@@ -556,7 +557,7 @@ or the reader's position. Damage to the content of a message is not modelled, be
 | `EveryMessageNextAndWhole` | Every message handed on is the next one, and all of it is from that one message |
 | `NeverStopsUnnoticed` | In the end every message has been received, or the connection has been closed |
 
-**As designed** (`RingBufferDamage.cfg`, four slots and four messages): every property holds, over 126,793 distinct states.
+**As designed** (`RingBufferDamage.cfg`, four slots and four messages): every property holds, over 125,752 distinct states. The writer waits when the ring buffer is full. With a writer that closes the connection instead, every property holds over 129,549.
 
 **Made to fail.**
 
@@ -566,10 +567,11 @@ or the reader's position. Damage to the content of a message is not modelled, be
 | The reader does not look, after a copy, whether the slots were reserved again (`RingBufferDamageNoCheckAfterCopy.cfg`) | `EveryMessageNextAndWhole` |
 | The sender reserves from the position in the shared memory (`RingBufferDamagePositionShared.cfg`) | `EveryMessageNextAndWhole` |
 | The reader waits for ever for a reserved message (`RingBufferDamageNoTimeLimit.cfg`) | `NeverStopsUnnoticed` |
+| The reader does not look whether the position it published is still its own (`RingBufferDamageOwnPositionNotChecked.cfg`) | `NeverStopsUnnoticed`: the position goes back a little, a waiting writer finds the ring buffer full, and the reader finds it empty |
 
 **The limit of the design.** With two values overwritten (`RingBufferDamageTwice.cfg`), TLC finds a message handed on that is not whole.
 
-**Checks that are not needed.** With any one of `CheckLength`, `CheckLaterMark` and `CheckPosition` turned off, every property still holds, over 71,075, 69,415 and 82,241 distinct states, because the others
+**Checks that are not needed.** With any one of `CheckLength`, `CheckLaterMark` and `CheckPosition` turned off, every property still holds, over 125,752, 123,289 and 135,636 distinct states, because the others
 catch the same damage. They find it sooner and say what is wrong.
 
 ---
