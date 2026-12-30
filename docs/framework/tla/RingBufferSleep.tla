@@ -1,18 +1,20 @@
---------------------------- MODULE SharedRingSleep ---------------------------
+--------------------------- MODULE RingBufferSleep ---------------------------
 (***************************************************************************)
-(* A specification of how the two ends of the ring in shared memory sleep  *)
-(* and wake one another, as docs/framework/shared_memory_between_          *)
-(* programs.md describes, written before any code. SharedRing.tla checks   *)
-(* how the messages themselves are passed.                                 *)
+(* A specification of how the two ends of the ring buffer in shared memory *)
+(* sleep and wake one another, as                                          *)
+(* docs/framework/shared_memory_between_programs.md describes, written     *)
+(* before any code. RingBuffer.tla checks how the messages themselves are  *)
+(* passed.                                                                 *)
 (*                                                                         *)
 (* The reader, finding no message, sets a flag to say it is going to       *)
 (* sleep, looks once more, and sleeps only if there is still none. A       *)
 (* writer, after completing a message, looks at that flag, and if it is    *)
-(* set signals the reader's eventfd. A writer that finds the ring full,    *)
-(* and can wait, does the same the other way: it sets a flag of its own,   *)
-(* looks once more, and sleeps only if there is still no room. The reader, *)
-(* once it has taken a message and the ring is no more than half full,     *)
-(* looks at each writer's flag, and signals that writer if it is set.      *)
+(* set signals the reader's eventfd. A writer that finds the ring buffer   *)
+(* full, and can wait, does the same the other way: it sets a flag of its  *)
+(* own, looks once more, and sleeps only if there is still no room. The    *)
+(* reader, once it has taken a message and the ring buffer is no more than *)
+(* half full, looks at each writer's flag, and signals that writer if it   *)
+(* is set.                                                                 *)
 (*                                                                         *)
 (* Each program may only read the memory the other writes, so a flag is    *)
 (* cleared by the thread that set it, when it wakes, and never by the one  *)
@@ -27,11 +29,20 @@
 (* x86 processors do. InOrder = TRUE is what memory_order_seq_cst gives.   *)
 (* It says nothing about processors that also reorder writes with writes.  *)
 (*                                                                         *)
+(* Either program may die at any step, which stops its threads at once.    *)
+(* The other program's reactor thread then learns that the socket has      *)
+(* closed, puts that on the queue of each thread that uses the ring        *)
+(* buffer, and signals the same eventfd. A thread looks at its queue       *)
+(* before it looks at the ring buffer. The reader, once told, stops when   *)
+(* it finds no message; a writer, once told, stops.                        *)
+(*                                                                         *)
 (* Each of these constants has a configuration in which TLC must find the  *)
 (* fault its other value makes:                                            *)
 (*   LookAgain = FALSE: a thread sleeps without looking again after        *)
 (*     setting its flag.                                                   *)
 (*   InOrder = FALSE: a thread looks before its own write can be seen.     *)
+(*   CloseSignals = FALSE: the close is put on a thread's queue without    *)
+(*     signalling it.                                                      *)
 (*                                                                         *)
 (* Sleeping threads also wake by themselves once a second in the code.     *)
 (* That is left out, so that the specification does not depend on it.      *)
@@ -40,9 +51,9 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
     Writers,    \* the threads that send
-    Room,       \* the messages the ring holds
+    Room,       \* the messages the ring buffer holds
     Messages,   \* the messages each writer sends
-    LookAgain, InOrder
+    LookAgain, InOrder, CloseSignals
 
 Reader == "reader"
 Threads == Writers \cup {Reader}
@@ -54,9 +65,12 @@ VARIABLES
     signal,  \* each thread's eventfd has been signalled
     held,    \* the room each writer has reserved and not yet completed
     pc,
-    tell     \* the writers whose flags the reader has still to look at
+    tell,    \* the writers whose flags the reader has still to look at
+    died,    \* which program has died: "none", "writers" or "reader"
+    told     \* each thread has taken from its queue that the connection is closed
 
-vars == <<done, flag, buffer, signal, held, pc, tell>>
+vars == <<done, flag, buffer, signal, held, pc, tell, died, told>>
+lifeVars == <<died, told>>
 
 RECURSIVE Sum(_, _)
 Sum(f, S) == IF S = {} THEN 0 ELSE LET x == CHOOSE y \in S : TRUE IN f[x] + Sum(f, S \ {x})
@@ -96,10 +110,30 @@ Init ==
     /\ buffer = [t \in Threads |-> <<>>]
     /\ signal = [t \in Threads |-> FALSE]
     /\ held = [w \in Writers |-> 0]
-    /\ pc = [t \in Threads |-> "look"]
+    /\ pc = [t \in Threads |-> "queue"]
     /\ tell = {}
+    /\ died = "none"
+    /\ told = [t \in Threads |-> FALSE]
 
 Go(t, step) == pc' = [pc EXCEPT ![t] = step]
+
+\* A thread of the program that has died takes no step.
+Alive(t) == ~(died = "reader" /\ t = Reader) /\ ~(died = "writers" /\ t \in Writers)
+
+\* What a dying program had written is seen before its socket is seen to close.
+Die(who) ==
+    /\ died = "none"
+    /\ LET dead == IF who = "reader" THEN {Reader} ELSE Writers IN
+       /\ \A t \in dead : buffer[t] = <<>>
+       /\ signal' = [t \in Threads |-> signal[t] \/ (CloseSignals /\ t \notin dead)]
+    /\ died' = who
+    /\ UNCHANGED <<done, flag, buffer, held, pc, tell, told>>
+
+LookAtQueue(t) ==
+    /\ pc[t] = "queue"
+    /\ told' = [told EXCEPT ![t] = died # "none"]
+    /\ Go(t, IF t \in Writers /\ died # "none" THEN "stopped" ELSE "look")
+    /\ UNCHANGED <<done, flag, buffer, signal, held, tell, died>>
 
 (***************************************************************************)
 (* A writer.                                                               *)
@@ -120,7 +154,7 @@ Complete(w) ==
 SeeReadersFlag(w) ==
     /\ pc[w] = "see_flag"
     /\ signal' = IF flag[Reader] THEN [signal EXCEPT ![Reader] = TRUE] ELSE signal
-    /\ Go(w, "look")
+    /\ Go(w, "queue")
     /\ UNCHANGED <<done, flag, buffer, held, tell>>
 
 WriterLookAgain(w) ==
@@ -133,7 +167,7 @@ WriterLookAgain(w) ==
 (***************************************************************************)
 ReaderLook ==
     /\ pc[Reader] = "look"
-    /\ Go(Reader, IF Waiting > 0 THEN "take" ELSE "set_flag")
+    /\ Go(Reader, IF Waiting > 0 THEN "take" ELSE IF told[Reader] THEN "stopped" ELSE "set_flag")
     /\ UNCHANGED <<done, flag, buffer, signal, held, tell>>
 
 Take ==
@@ -151,7 +185,7 @@ SeeUsed ==
 SeeWritersFlags ==
     /\ pc[Reader] = "see_flags"
     /\ IF tell = {}
-       THEN Go(Reader, "look") /\ UNCHANGED <<tell, signal>>
+       THEN Go(Reader, "queue") /\ UNCHANGED <<tell, signal>>
        ELSE \E w \in tell :
                 /\ tell' = tell \ {w}
                 /\ signal' = IF flag[w] THEN [signal EXCEPT ![w] = TRUE] ELSE signal
@@ -181,18 +215,21 @@ Wake(t) ==
 ClearFlag(t) ==
     /\ pc[t] = "clear_flag"
     /\ Write(t, "flag", FALSE)
-    /\ Go(t, "look")
+    /\ Go(t, "queue")
     /\ UNCHANGED <<signal, held, tell>>
 
-Step(t) ==
+Work(t) ==
     \/ SetFlag(t) \/ Wake(t) \/ ClearFlag(t)
     \/ t = Reader /\ (ReaderLook \/ Take \/ SeeUsed \/ SeeWritersFlags \/ ReaderLookAgain)
     \/ t \in Writers /\ (WriterLook(t) \/ Complete(t) \/ SeeReadersFlag(t) \/ WriterLookAgain(t))
 
-Next == \E t \in Threads : Step(t) \/ BecomeVisible(t)
+Step(t) == Alive(t) /\ ((Work(t) /\ UNCHANGED lifeVars) \/ LookAtQueue(t))
+Seen(t) == BecomeVisible(t) /\ UNCHANGED lifeVars
 
-\* Every thread that can go on does, and every write is seen in the end.
-Spec == Init /\ [][Next]_vars /\ \A t \in Threads : WF_vars(Step(t)) /\ WF_vars(BecomeVisible(t))
+Next == (\E t \in Threads : Step(t) \/ Seen(t)) \/ Die("reader") \/ Die("writers")
+
+\* Every thread that can go on does, and every write is seen in the end. Nothing makes a program die.
+Spec == Init /\ [][Next]_vars /\ \A t \in Threads : WF_vars(Step(t)) /\ WF_vars(Seen(t))
 
 (***************************************************************************)
 (* What must hold.                                                         *)
@@ -206,7 +243,8 @@ TypeOK ==
 
 NeverTooMany == Taken <= Room /\ Waiting >= 0
 
-Settled(t) == pc[t] = "asleep" /\ ~signal[t] /\ buffer[t] = <<>>
+\* The properties about sleeping are for while both programs live. What follows a death is checked further down.
+Settled(t) == died = "none" /\ pc[t] = "asleep" /\ ~signal[t] /\ buffer[t] = <<>>
 
 \* The reader is never asleep, with no signal, while a message waits, unless a writer is just about to look at its flag.
 ReaderNeverForgotten ==
@@ -219,7 +257,17 @@ WriterNeverForgotten ==
     ~(/\ Settled(Reader) /\ \E w \in Writers : Settled(w)
       /\ \A w \in Writers : held[w] = 0 /\ pc[w] # "see_flag" /\ buffer[w] = <<>>)
 
-\* Every message sent is taken in the end.
-EveryMessageTaken == <>(done[Reader] = Cardinality(Writers) * Messages)
+\* A reader that has stopped has taken every message completed.
+NothingLeftBehind == pc[Reader] = "stopped" => Own(Reader) = Sum(done, Writers)
+
+\* Every message sent is taken in the end, unless a program dies.
+EveryMessageTaken == <>(died # "none" \/ done[Reader] = Cardinality(Writers) * Messages)
+
+\* When one program dies, every thread of the other that uses the ring buffer stops in the end, asleep or not. A writer with nothing more
+\* to send, waiting at its queue or its next message, is counted as stopped.
+Finished(t) == pc[t] = "stopped" \/ (t \in Writers /\ pc[t] = "look" /\ Own(t) = Messages)
+DeathIsNoticed ==
+    /\ (died = "writers") ~> Finished(Reader)
+    /\ (died = "reader") ~> \A w \in Writers : Finished(w)
 
 =============================================================================

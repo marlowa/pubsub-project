@@ -48,16 +48,33 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainHandOutBeforeLink.cfg PoolChain.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainPlainStore.cfg PoolChain.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainBeyondNeed.cfg PoolChain.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRing.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingNoCompareAndSwap.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingNoRoomCheck.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingMarkFirst.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingMarkWithoutPosition.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingMarksAmongMessages.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingStopAtClose.cfg SharedRing.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingSleep.cfg SharedRingSleep.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingSleepNoSecondLook.cfg SharedRingSleep.tla
-mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingSleepWritesSeenLate.cfg SharedRingSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBuffer.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferNoCompareAndSwap.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferNoRoomCheck.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferMarkFirst.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferMarkWithoutPosition.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferMarksAmongMessages.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferStopAtClose.cfg RingBuffer.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSleep.cfg RingBufferSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSleepNoSecondLook.cfg RingBufferSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSleepWritesSeenLate.cfg RingBufferSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSleepCloseUnsignalled.cfg RingBufferSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversary.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryWokenForNothing.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryNoSecondLook.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryWritesSeenLate.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferAdversaryMarkSeenEarly.cfg RingBufferAdversary.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnect.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectShareWhenTold.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectReleaseAtClose.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectSameMemory.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectReadsBoth.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamage.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoHeaderCheck.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoCheckAfterCopy.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamagePositionShared.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoTimeLimit.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageTwice.cfg RingBufferDamage.tla
 ```
 
 The install step runs every configuration in this directory, through `scripts/check_tla_models.py`, and fails unless each gives the
@@ -388,10 +405,10 @@ Back to [the framework](../README.md).
 
 ---
 
-## 6. A ring in memory shared by two programs: SharedRing.tla {#shared_ring}
+## 6. A ring buffer in memory shared by two programs: RingBuffer.tla {#ring_buffer}
 
 **The code.** None yet. The design is in [shared_memory_between_programs.md](../shared_memory_between_programs.md): two threads of one program
-send messages to one thread of another through a ring in memory that both can see. A writer reserves room with a compare-and-swap, copies its
+send messages to one thread of another through a ring buffer in memory that both can see. A writer reserves room with a compare-and-swap, copies its
 message in, and last of all marks it complete. The sending program may die at any step.
 
 **The properties.**
@@ -401,29 +418,33 @@ message in, and last of all marks it complete. The sending program may die at an
 | `ReceivedInOrderAndWhole` | Each message received is whole, and is the next in the order the room was reserved: none is lost, repeated, mixed with another, or read before it was complete |
 | `NothingCompleteLeftBehind` | A reader told that the connection has closed still receives every message that was complete at that moment, up to the first that was not |
 
-**As designed** (`SharedRing.cfg`): every property holds.
+**As designed** (`RingBuffer.cfg`): every property holds.
 
-| Cells | Messages from each of two writers | Cells a message takes | Distinct states | Time on 28 workers | Result |
-|---|---|---|---|---|---|
-| 3 | 3 | 1 or 2 | 1,293,778 | 2 s | holds (the configuration as committed) |
-| 4 | 4 | 1 or 2 | 29,221,030 | 63 s | holds |
+| Slots | Writers | Messages from each | Slots a message takes | Distinct states | Time on 28 workers | Result |
+|---|---|---|---|---|---|---|
+| 3 | 2 | 3 | 1 or 2 | 1,293,778 | 2 s | holds (the configuration as committed) |
+| 4 | 2 | 4 | 1 or 2 | 29,221,030 | 63 s | holds |
+| 3 | 2 | 5 | 1 or 2 | 277,306,062 | 10 min 29 s | holds |
+| 5 | 2 | 3 | 1 to 3 | 18,473,180 | 37 s | holds |
+| 3 | 3 | 2 | 1 or 2 | 22,645,181 | 47 s | holds |
+| 5 | 3 | 2 | 1 or 2 | 40,281,302 | 81 s | holds |
 
-In the committed configuration all six messages can be received, over ten cells or more, so the ring is gone round at least three times.
+In the committed configuration all six messages can be received, over ten slots or more, so the ring buffer is gone round at least three times.
 
 **Made to fail**, each by a configuration of its own:
 
 | Change | Configuration | Property TLC found violated |
 |---|---|---|
-| Room is reserved by a read and then a write | `SharedRingNoCompareAndSwap.cfg` | `ReceivedInOrderAndWhole` |
-| A writer does not look whether there is room | `SharedRingNoRoomCheck.cfg` | `ReceivedInOrderAndWhole` |
-| A message is marked complete before it is copied in | `SharedRingMarkFirst.cfg` | `ReceivedInOrderAndWhole` |
-| A mark says only "complete", and not for which position | `SharedRingMarkWithoutPosition.cfg` | `ReceivedInOrderAndWhole` |
-| The marks are kept among the messages' bytes | `SharedRingMarksAmongMessages.cfg` | `ReceivedInOrderAndWhole` |
-| The reader stops as soon as it is told of the close | `SharedRingStopAtClose.cfg` | `NothingCompleteLeftBehind` |
+| Room is reserved by a read and then a write | `RingBufferNoCompareAndSwap.cfg` | `ReceivedInOrderAndWhole` |
+| A writer does not look whether there is room | `RingBufferNoRoomCheck.cfg` | `ReceivedInOrderAndWhole` |
+| A message is marked complete before it is copied in | `RingBufferMarkFirst.cfg` | `ReceivedInOrderAndWhole` |
+| A mark says only "complete", and not for which position | `RingBufferMarkWithoutPosition.cfg` | `ReceivedInOrderAndWhole` |
+| The marks are kept among the messages' bytes | `RingBufferMarksAmongMessages.cfg` | `ReceivedInOrderAndWhole` |
+| The reader stops as soon as it is told of the close | `RingBufferStopAtClose.cfg` | `NothingCompleteLeftBehind` |
 
 ---
 
-## 7. Sleeping and waking at the ends of the ring: SharedRingSleep.tla {#shared_ring_sleep}
+## 7. Sleeping and waking at the ends of the ring buffer: RingBufferSleep.tla {#ring_buffer_sleep}
 
 **The code.** None yet. The design is the one of section 6. A thread about to sleep sets a flag, looks once more, and sleeps only if there is still nothing for
 it to do. The other end looks at the flag after each message, and signals. Each program can only read what the other writes, so a flag is
@@ -437,23 +458,113 @@ processors that also reorder one write with another, and it does not check that 
 
 | Property | Meaning |
 |---|---|
-| `NeverTooMany` | No more messages are in the ring than it has room for |
+| `NeverTooMany` | No more messages are in the ring buffer than it has room for |
 | `ReaderNeverForgotten` | The reader is not asleep, unsignalled, with a message waiting, unless a writer is about to look at its flag |
 | `WriterNeverForgotten` | No writer is asleep, unsignalled, while the reader is asleep too, unless another writer is about to wake the reader |
-| `EveryMessageTaken` | Every message sent is taken in the end |
+| `NothingLeftBehind` | A reader that has stopped because the other program died has taken every message completed before |
+| `EveryMessageTaken` | Every message sent is taken in the end, unless a program dies |
+| `DeathIsNoticed` | When a program dies, every thread of the other stops in the end |
 
-**As designed** (`SharedRingSleep.cfg`): every property holds.
+**As designed** (`RingBufferSleep.cfg`): every property holds.
 
-| Writers | Messages the ring holds | Messages from each writer | Distinct states | Result |
+| Writers | Messages the ring buffer holds | Messages from each writer | Distinct states | Result |
 |---|---|---|---|---|
-| 2 | 2 | 3 | 58,361 | holds (the configuration as committed) |
-| 2 | 1 | 3 | 50,530 | holds |
-| 2 | 3 | 4 | 125,227 | holds |
-| 3 | 1 | 2 | 842,729 | holds |
+| 2 | 2 | 3 | 269,798 | holds (the configuration as committed) |
+| 2 | 1 | 3 | 217,984 | holds |
+| 2 | 4 | 6 | 1,783,524 | holds |
+| 3 | 2 | 2 | 5,039,715 | holds |
+| 3 | 2 | 3 | 21,542,703 | holds, in 25 minutes |
 
 **Made to fail.**
 
 | Change | Property TLC found violated |
 |---|---|
-| A thread sleeps without looking again (`SharedRingSleepNoSecondLook.cfg`) | `ReaderNeverForgotten`; each checked alone, `WriterNeverForgotten` and `EveryMessageTaken` |
-| A thread looks before its own write can be seen (`SharedRingSleepWritesSeenLate.cfg`) | `ReaderNeverForgotten`; each checked alone, `WriterNeverForgotten` and `EveryMessageTaken` |
+| A thread sleeps without looking again (`RingBufferSleepNoSecondLook.cfg`) | `ReaderNeverForgotten`; each checked alone, `WriterNeverForgotten` and `EveryMessageTaken` |
+| A thread looks before its own write can be seen (`RingBufferSleepWritesSeenLate.cfg`) | `ReaderNeverForgotten`; each checked alone, `WriterNeverForgotten` and `EveryMessageTaken` |
+| The close is put on a thread's queue without signalling it (`RingBufferSleepCloseUnsignalled.cfg`) | `DeathIsNoticed` |
+
+---
+
+## 8. Everything that can go wrong at once: RingBufferAdversary.tla {#ring_buffer_adversary}
+
+**The code.** None yet. Section 6 has no sleeping and no delayed writes, and section 7 counts messages without saying which they are. This specification has both, for messages of
+one slot. Any thread may be held up for ever between two steps, messages may be completed in another order than their slots were reserved, writes may be seen late, threads may be woken for no reason,
+either program may die at any step, and a writer that may not wait closes the connection when the ring buffer is full. Of the two writers one waits and one does not, as in the sequencer.
+
+**The properties.** `InOrderAndWhole`, `NothingCompleteLeftBehind`, `ReaderNeverForgotten` and `WriterNeverForgotten` mean what they mean in sections 6 and 7. `EveryMessageTaken`: every message is taken in the end,
+unless the connection ends. `EndIsNoticed`: when it ends, every thread still running stops.
+
+**As designed:** every property holds.
+
+| Configuration | Messages from each writer | Distinct states | Result |
+|---|---|---|---|
+| `RingBufferAdversary.cfg` | 2 | 280,498 | holds |
+| `RingBufferAdversaryWokenForNothing.cfg`, which leaves out the two properties about the end | 2 | 296,192 | holds |
+| The first, with both writers waiting | 2 | 621,157 | holds |
+| The first, without the two properties about the end | 3 | 1,868,461 | holds |
+
+**Made to fail.**
+
+| Change | Property TLC found violated |
+|---|---|
+| A thread sleeps without looking again (`RingBufferAdversaryNoSecondLook.cfg`) | `ReaderNeverForgotten` |
+| A thread looks before its own write can be seen (`RingBufferAdversaryWritesSeenLate.cfg`) | `ReaderNeverForgotten` |
+| A mark may be seen before the message it marks (`RingBufferAdversaryMarkSeenEarly.cfg`) | `InOrderAndWhole` |
+
+---
+
+## 9. Losing a connection and making another: RingBufferReconnect.tla {#ring_buffer_reconnect}
+
+**The code.** None yet. A sender sends the records of its WAL, and a receiver applies them. On each new connection the receiver asks for those after the last it applied. A connection may close at any
+step, and the next may be made, and closed, before either program's thread has been told of the first. The sender may be held up in the middle of copying a record while all of that happens.
+
+**The properties.**
+
+| Property | Meaning |
+|---|---|
+| `EachRecordOnceInOrder` | The receiver applies record 1, then 2, and so on: none twice, none missed |
+| `NeverUsedAfterRelease` | No thread reads or writes memory that has been released |
+| `AllAppliedInTheEnd` | Once connections stop being lost, every record is applied |
+| `OldMemoryGoes` | The memory of every closed connection is released in the end |
+
+**As designed** (`RingBufferReconnect.cfg`, four records and four connections): every property holds, over 46,083 distinct states.
+
+**Made to fail.**
+
+| Change | Property TLC found violated |
+|---|---|
+| A program holds the memory only once its thread is told of the connection (`RingBufferReconnectShareWhenTold.cfg`) | `NeverUsedAfterRelease` |
+| The memory is released as soon as the connection closes (`RingBufferReconnectReleaseAtClose.cfg`) | `NeverUsedAfterRelease` |
+| A new connection uses the memory of the old one again (`RingBufferReconnectSameMemory.cfg`) | `EachRecordOnceInOrder` |
+| A receiver told of a new connection goes on reading the old one (`RingBufferReconnectReadsBoth.cfg`) | `EachRecordOnceInOrder` |
+
+---
+
+## 10. Damage to the memory: RingBufferDamage.tla {#ring_buffer_damage}
+
+**The code.** None yet. One writer sends messages of one or two slots, and at any step one value in the memory may be overwritten with any other: a mark, a length, a check value, the published reserved position,
+or the reader's position. Damage to the content of a message is not modelled, because the ring buffer does not look at the content.
+
+**The properties.**
+
+| Property | Meaning |
+|---|---|
+| `NothingImpossibleUsed` | No impossible length is used |
+| `EveryMessageNextAndWhole` | Every message handed on is the next one, and all of it is from that one message |
+| `NeverStopsUnnoticed` | In the end every message has been received, or the connection has been closed |
+
+**As designed** (`RingBufferDamage.cfg`, four slots and four messages): every property holds, over 126,793 distinct states.
+
+**Made to fail.**
+
+| Change | Property TLC found violated |
+|---|---|
+| A header's check value is not looked at (`RingBufferDamageNoHeaderCheck.cfg`) | `EveryMessageNextAndWhole` |
+| The reader does not look, after a copy, whether the slots were reserved again (`RingBufferDamageNoCheckAfterCopy.cfg`) | `EveryMessageNextAndWhole` |
+| The sender reserves from the position in the shared memory (`RingBufferDamagePositionShared.cfg`) | `EveryMessageNextAndWhole` |
+| The reader waits for ever for a reserved message (`RingBufferDamageNoTimeLimit.cfg`) | `NeverStopsUnnoticed` |
+
+**The limit of the design.** With two values overwritten (`RingBufferDamageTwice.cfg`), TLC finds a message handed on that is not whole.
+
+**Checks that are not needed.** With any one of `CheckLength`, `CheckLaterMark` and `CheckPosition` turned off, every property still holds, over 71,075, 69,415 and 82,241 distinct states, because the others
+catch the same damage. They find it sooner and say what is wrong.

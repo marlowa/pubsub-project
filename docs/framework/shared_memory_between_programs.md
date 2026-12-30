@@ -5,8 +5,26 @@ on it, a design for it, and what that design does in each failure. The answers c
 operating system does. They have not been tested in the venue.
 
 **In short:** every failure studied has an answer, and most of the answers are the same one. When anything about the memory is in
-doubt, the connection is closed, and the venue already recovers from a closed connection between a sequencer and an engine. Andrew's
-[decisions](#shared_memory_decisions) are recorded below.
+doubt, the connection is closed, and the venue already recovers from a closed connection between a sequencer and an engine. The design has
+been checked by [five models](#shared_memory_models), which found faults in it that are now corrected. Andrew's
+[decisions](#shared_memory_decisions) are recorded below, and so is [what is least certain](#shared_memory_least_certain).
+
+## The parts of the venue this concerns
+
+Enough to read this document by itself:
+
+- **The sequencer** receives every order, cancel and amend from the gateways, gives each a number, and writes it into its write-ahead log (the WAL),
+  which is the venue's record of the day.
+- **The matching engine** receives those commands from the sequencer in the order of their numbers, applies them to the order book, and sends back
+  execution reports, which the sequencer passes to the gateways.
+- **There are two of each**, a leader and a follower, on two machines. A program leads only while it holds a lease, which it renews all the
+  time and which two of three voters must grant. The third voter is the arbiter.
+- **Principle V5** of the [design principles](../design_principles.md): a matching engine never acts on a command that the other sequencer does
+  not hold yet, unless that sequencer has been barred from leading.
+- **An application thread** does a program's own work. **A reactor thread** reads and writes that program's sockets, and passes messages to and from
+  the application threads through queues.
+- **To catch up** is to be sent, from the WAL, the commands missed. An engine that connects says which command it applied last, and is sent every
+  one after it. So a lost connection costs time and loses nothing.
 
 ## The idea
 
@@ -75,7 +93,7 @@ operating system for nothing. They are the next section.
 | A message arriving wakes a reader that is asleep | A write to memory wakes nobody |
 | A faulty program can send a bad message, but cannot change the other's memory | A faulty program can damage whatever both can write to |
 
-**Recommended: keep a socket open beside the shared memory, which answers the first and the third.** The technique is known to work. The two programs connect by socket as now. The
+**Recommended: keep a socket open beside the shared memory, which answers the first and the third.** The technique is known to work. The
 messages go through memory made for that connection alone, and the socket carries none of them. When a program dies, its socket closes
 and the other is told, exactly as today; when it returns, a new connection has new memory.
 
@@ -90,43 +108,145 @@ with it: a leader that stops renewing its lease loses the lead.
 
 Recommended, except where the [decisions](#shared_memory_decisions) settle it.
 
-**The memory.**
+### Ring buffers, and the words used for them {#shared_memory_words}
+
+A **ring buffer** is a fixed piece of memory used again and again: when the writing reaches the end, it goes on from the beginning, over
+messages that have been read. It is divided into **slots**, all of one size. A message takes as many slots, one after another, as it needs.
+
+With a ring buffer of five slots:
+
+| Step | Slot 1 | Slot 2 | Slot 3 | Slot 4 | Slot 5 |
+|---|---|---|---|---|---|
+| Message A is written, and needs two slots | A | A | | | |
+| Message B is written, and needs one | A | A | B | | |
+| The reader takes A, so its two slots can be used again | | | B | | |
+| Message C is written, and needs three, so it goes on from the end to the beginning | C | | B | C | C |
+
+A message D that needs two slots must now wait until B has been read: only slot 2 is free.
+
+| Word | What it means here |
+|---|---|
+| Writer | A thread that puts messages in. There may be two, both in the sending program |
+| Reader | The one thread, in the other program, that takes messages out |
+| Position | A count of slots from the start of the connection. It only goes up. In the example C starts at position 3 and the next message at position 6, although there are only five slots |
+| To reserve | To claim the slots for a message before copying it in, so that no other writer uses them |
+| Mark | A number, one for each slot, by which a writer says that the message starting there is complete. Other descriptions of such queues call it the slot's sequence number. It is not called that here, because a sequence number in this venue is a command's place in the WAL |
+| Header | What stands in front of each message: its length, and a check value |
+| Full | There are not enough free slots for the next message |
+
+### The memory
 
 - **Each connection has memory of its own**, made when the connection is made and never used for another. It has no name: it is
-  made with `memfd_create`, which the library uses already (`MirroredBuffer`), and is passed to the other program over the companion socket.
-- **There are two pieces, one written by each program.** A program's piece holds the messages it sends, their marks, the flags it sets, and a number saying how far it has
-  read the other's. The other program maps it for reading only.
-- **It is a ring of fixed size**, set in the configuration. The whole of it is allocated when it is made, and sealed so that neither
+  made with `memfd_create`, which the library uses already (`MirroredBuffer`), and is passed to the other program over the socket.
+- **There are two pieces, one written by each program.** A program's piece holds a ring buffer for the messages it sends, their marks, the
+  reserved position, the flags it sets, and the position up to which it has read the other's ring buffer. The other program maps it for reading only.
+- **Its size is fixed**, and set in the configuration. The whole of it is allocated when it is made, and sealed so that neither
   program can shrink it. Without that, a shortage of memory, or a shortened file, would kill a program later, at the moment it touched
   the missing part.
+- **Both programs hold the memory from the moment the connection is made**, not from when the thread that uses it is told. Otherwise a program that
+  is quick to lose the connection could release the memory before the other program's thread had begun to use it.
 
-**The companion socket** is a Unix domain socket. An ordinary TCP connection cannot pass the memory across, and a Unix domain socket cannot
-reach another machine, so a mistake in the configuration cannot join two programs that do not share one.
+**The socket kept open beside the memory** is a Unix domain socket, the kind that joins two programs on one machine. An ordinary TCP connection cannot pass
+the memory across, and a Unix domain socket cannot reach another machine, so a mistake in the configuration cannot join two programs that do not share one.
 
-**Sending a message.** The writer reserves room in the ring, copies the message in, and last of all marks it as complete. The reader
-looks only at the next message in order, and takes it only when it is marked. It copies the message out before using it.
+### Sending and receiving a message
 
-**The marks are kept apart from the messages.** The ring is used again and again, and the reader cannot clear what it has read, because it may not
+The writer:
+
+1. Works out how many slots the message needs, and looks how far the reader has read. If there are not enough free slots, the ring buffer is
+   [full](#shared_memory_backpressure).
+2. Reserves the slots with a compare-and-swap: one processor instruction that moves the reserved position on only if no other writer has moved it since it was
+   read. If another has, it starts again. The true reserved position is in the sending program's own memory, and a copy is
+   published in the shared memory before anything is written into the slots.
+3. Copies the message in, then its header, and last of all sets the mark.
+4. Looks whether the reader is asleep, and wakes it if so.
+
+The reader:
+
+1. Looks at the mark of the next position. If the mark does not hold that position, the next message is not complete, and there is nothing to take.
+2. Reads the header once, and refuses it if the length is impossible or the check value is wrong.
+3. Copies the message into its own memory, and then looks at the published reserved position. If those slots have been reserved again meanwhile, what it copied may
+   be part of two messages, and it refuses it.
+4. Says how far it has read, which frees the slots, and only then decodes the message.
+
+**The marks are kept apart from the messages.** The reader cannot clear what it has read, because it may not
 write there. If a mark sat among the messages, its place could hold bytes of an older message that happened to look like one. So the marks
-have places of their own, where nothing else is ever written, and each mark holds a number that says which time round the ring it belongs to.
+have places of their own, where nothing else is ever written, and each holds the position it is for, so that one left from the last time round the ring buffer is
+not taken for a new one.
 
 **Who reads and writes.** The application threads do it themselves, without their reactor threads. That is where most of the saving is
-([the parts of a crossing](a_shorter_round_trip.md#a_shorter_round_trip_parts)). The reactor threads look after the companion sockets, as they do every other.
+([the parts of the time between two programs](a_shorter_round_trip.md#a_shorter_round_trip_parts)). The reactor threads look after the sockets, as they do every other.
+
+## When messages arrive faster than they are taken {#shared_memory_backpressure}
+
+This is usually called backpressure: a receiver that cannot keep up has to have some effect on the sender, or the messages between them grow without limit.
+
+**The limits there are now**, with sockets, between a sequencer and an engine:
+
+| Where messages wait | The limit | What happens at the limit |
+|---|---|---|
+| In the engine, commands read from the socket and not yet applied | 1,024 commands | The engine stops reading the socket, and TCP in the end holds the sequencer back |
+| In the sequencer, commands its reactor thread cannot write yet | 65,536 messages or 32 MB, whichever comes first | The connection is closed |
+| In the engine, reports not yet written to the leading sequencer | 4,096 reports | The engine takes no more commands until they have gone ([pacing](../availability/pacing_the_engines_reports.md)) |
+
+**With shared memory the ring buffer takes the place of the first two.** There is one place where messages wait, and one limit, its size.
+
+### Who may wait, and who may not
+
+| Writer | When the ring buffer is full |
+|---|---|
+| The sequencer's own thread, sending new commands | It never waits, because one engine must not hold up the venue (principle V11). It closes the connection, and the engine catches up |
+| `WalReadingThread`, sending the commands of a catch-up | It waits for room. It has no other work, and this is what makes a catch-up go at the engine's own speed |
+| The matching engine, sending reports | It does not wait inside a write. It stops taking commands at 4,096 reports that the sequencer has not taken, long before the ring buffer is full. If it were full all the same, the engine closes the connection |
+
+A writer that waits sets a flag, looks once more, and sleeps. The reader wakes it when the ring buffer is no more than half full, and not at the first free slot, so
+that the two do not wake one another for every message.
+
+### Why the two directions cannot wait for one another
+
+Commands go one way and reports the other. If the sequencer waited for the engine to take commands, while the engine waited for the sequencer to
+take reports, neither would ever go on. That cannot happen, because one side never waits: the sequencer's own thread, which takes the reports, never waits for
+room to send a command. `WalReadingThread` may wait, but it is a separate thread, and the sequencer goes on taking reports meanwhile. So reports are always taken, the engine
+always goes on, and room for commands always comes. **This is a rule the code must keep:** a thread that takes messages from one ring buffer never waits for room in another.
+
+This has been reasoned out and is not covered by a model, each of which has messages going one way only.
+
+### How large the ring buffer must be
+
+- **Larger than the largest message**, or that message could never be sent: the connection would be closed, made again, and closed again for ever. A program refuses to start if the
+  ring buffer could not hold the largest message the connection may carry.
+- **Large enough for the longest pause to be ridden out.** 32 MB, the limit in force now, holds about 80,000 commands of 400 bytes. At 10,000 commands a second that is a pause of 8 seconds,
+  and at 100,000 a second 0.8 of a second.
+- **In the direction of the reports**, large enough for the 4,096 reports at which the engine pauses, and for those still to come from the command it is part of the way through, which cancels
+  at most 2,000 orders before it looks again. 32 MB is more than ten times that.
+
+**Recommended: 32 MB for each direction**, which keeps the limit where it is now. That is 64 MB on each machine, because only the sequencer and the engine that share a machine use it, and none of it is given back while the
+connection lasts. Today's queues take memory only when messages wait.
+
+### An engine that is always a little too slow
+
+Its ring buffer fills, the connection is closed, it catches up, and it fills again. Each time the venue is told, and no order is lost, but it would go on all day. The same can happen
+with sockets. A catch-up does not make it worse, because it goes at the engine's speed.
+
+- **For the follower engine** the cost is that there is no engine ready to take over. That is a loss of resilience, and trading goes on.
+- **For the leading engine** members wait for their answers, because the venue cannot go faster than the engine that leads.
+
+**Recommended:** each closing because of a full ring buffer is an Error in the log and raises an alarm, and a metric shows how full each ring buffer is, so that an operator sees it filling before it is full.
 
 ## What happens in each failure {#shared_memory_failures}
 
 ### A program dies
 
-**What the other program sees.** The operating system closes the dead program's socket, and the other is told as it is now. In the test
+**What the other program sees.** The operating system closes the dead program's socket, and the other is told as it is now. In a test
 the end of the connection arrived 68 microseconds after the program was killed, and the last message it had written could still be read.
 
-**The rule for messages not yet read.** When a program is told that the connection is lost, it first reads every complete message left in the ring,
+**The rule for messages not yet read.** When a program is told that the connection is lost, it first reads every complete message left in the ring buffer,
 as far as the first incomplete one, and only then acts on the loss. That is what a socket gives: what was sent before the end is read before the end.
 
 | What dies | What becomes of the messages |
 |---|---|
-| The leading sequencer | Its engine reads the commands left in the ring and applies them. That is safe, because the leader writes a command to the ring only when principle V5 lets it send it: once the other sequencer holds it, or, while the leader trades alone, once that sequencer has been barred from leading (V4). So whichever sequencer leads next has it. The engine then asks the new leader for everything after the last command it applied |
-| The leading engine | Its sequencer reads the reports left in the ring, puts them in the WAL and forwards them. Reports that never reached the ring are sent by the engine that takes over, which has applied the same commands and keeps its own reports until the WAL holds the leader's ([both engines apply the WAL](../availability/both_engines_apply_the_wal.md), section 3.2) |
+| The leading sequencer | Its engine reads the commands left in the ring buffer and applies them. That is safe, because the leader writes a command there only when principle V5 lets it send it: once the other sequencer holds it, or, while the leader trades alone, once that sequencer has been barred from leading (V4). So whichever sequencer leads next has it. The engine then asks the new leader for everything after the last command it applied |
+| The leading engine | Its sequencer reads the reports left in the ring buffer, puts them in the WAL and forwards them. Reports that never got that far are sent by the engine that takes over, which has applied the same commands and keeps its own reports until the WAL holds the leader's ([both engines apply the WAL](../availability/both_engines_apply_the_wal.md), section 3.2) |
 | The follower engine | Nothing is lost that matters. It catches up from the WAL when it returns |
 
 Neither answer needs anything new. The venue has never been able to rely on the last messages of a dead program arriving.
@@ -139,7 +259,7 @@ compiler have to be told to keep that order (a release store by the writer, and 
 
 ### The sequencer and the engine on one machine both die
 
-The operating system frees the memory once no program has it. In the test, 256 MB was held while one of the two programs was alive and none after
+The operating system frees the memory once no program has it. In a test, 256 MB was held while one of the two programs was alive and none after
 both were killed. There is nothing to clear away and nothing to find on starting again. That is the reason for having no name: memory with
 a name outlives the programs, and something would have to decide when it is safe to delete.
 
@@ -159,10 +279,10 @@ Nothing of the memory survives, and nothing needs to. The programs on the other 
 
 ### A program is frozen and then goes on
 
-**While it is frozen**, its socket says nothing, which the test confirmed. That is the same as now, and the leases deal with it.
+**While it is frozen**, its socket says nothing, which a test confirmed. That is the same as now, and the leases deal with it.
 
-- **A frozen reader** lets the ring fill, and the writer then closes the connection (see [a slow reader](#shared_memory_slow_reader)).
-- **A frozen writer** sends nothing. If it was part of the way through a message, the reader sees no message.
+- **A frozen reader** lets the ring buffer fill, and the writer then [closes the connection](#shared_memory_backpressure).
+- **A frozen writer** sends nothing. If it was part of the way through a message, [the reader stops waiting for it after a time](#shared_memory_time_limit).
 
 **When it goes on**, one of two things is true:
 
@@ -173,6 +293,24 @@ Nothing of the memory survives, and nothing needs to. The programs on the other 
   frozen between that check and the write. That is possible with a socket today. The time between the two is shorter here, because no
   other thread stands between them.
 
+### A thread stops part of the way through a message {#shared_memory_time_limit}
+
+Messages are read in the order their slots were reserved. So if a writer reserves slots and is then held up, the reader waits at that message, and every later one waits behind it, even
+those the other writer has completed. If the thread never goes on and its program stays alive, the socket says nothing and the connection would stop for ever.
+
+So the reader looks at the published reserved position too. When slots have been reserved and the message there is still not complete **after a time limit**, the reader says so at Error and
+closes the connection. The limit must be far longer than a thread is ever held up in normal running, because closing a healthy connection costs a catch-up. One second is proposed, to be settled by the trial.
+
+### A connection is lost and made again quickly
+
+The news that a connection has closed and the news of the next one reach a thread through its queue, some time after they happen. The next connection may itself have closed before the thread
+hears of the first. Three rules keep that safe:
+
+1. **Each connection has memory of its own**, so nothing from an old one is taken for something new.
+2. **A receiver that is told of a new connection reads the old one to its end first, and never looks at it again.** Only then does it ask for what comes after the last command it applied. If it went on reading
+   both, it could apply a command twice.
+3. **Both programs hold the memory from the moment the connection is made**, and the last to let go releases it.
+
 ### A reader falls asleep just as a message arrives
 
 A reader that has found nothing for a while sleeps, and the writer has to wake it with a system call, through an `eventfd` passed across with the memory.
@@ -182,38 +320,29 @@ flag after each message.
 A flag alone is not enough. The message can arrive after the reader has last looked and before it sets the flag. The writer sees no
 flag, and the reader sleeps with a message waiting. So:
 
-1. The reader sets the flag, **looks at the ring again**, and sleeps only if there is still nothing.
+1. The reader sets the flag, **looks at the ring buffer again**, and sleeps only if there is still nothing.
 2. The writer marks the message as complete, and then looks at the flag.
 
 One of them must then see what the other did. This needs the strongest ordering the processor offers (`memory_order_seq_cst` on both sides), because
 otherwise a processor may let each look before its own write is visible to the other. An application thread also wakes by itself once a second,
 so a mistake here would show as a delay of up to a second and not as a stop. That is a protection, not a substitute for getting it right.
 
-### A slow reader {#shared_memory_slow_reader}
-
-The sequencer must never wait for one reader (principle V11), so a full ring must not hold up the writer.
-
-- **The ring is full.** The writer closes the connection, as the framework does now when 65,536 sends are waiting on one. The reader connects again and
-  catches up from the WAL. The ring takes the place of that queue, so its size is that limit: 32 MB holds about 80,000 messages of 400 bytes.
-- **A sender that can wait**, such as the thread that reads the WAL for a catch-up, asks to be told when there is room, as it does now. The
-  reader tells it once the ring is half empty. This needs a second flag, with the same rule as the one for sleeping.
-- **An engine that must stop reading for a while**, because its reports are waiting ([pacing](../availability/pacing_the_engines_reports.md)),
-  simply takes nothing from the ring. That is simpler than now, when it has to ask its reactor thread to stop.
+The same `eventfd` is signalled when the connection closes, after the news has been put on the thread's queue. A thread woken for no reason looks at everything again, and sleeps again.
 
 ### Two threads send on one connection
 
-In the sequencer, its own thread sends new commands to an engine, and `WalReadingThread` sends the records of a catch-up on the same connection. Today both
-put their messages on the reactor thread's queue, which decides their order. If the application threads write to the ring themselves, it
+In the sequencer, its own thread sends new commands to an engine, and `WalReadingThread` sends the commands of a catch-up on the same connection. Today both
+put their messages on the reactor thread's queue, which decides their order. If the application threads write to the ring buffer themselves, it
 has two writers.
 
-**Recommended: let the ring take more than one writer.** Each reserves its room with a single atomic operation, so there is no lock, and
-messages are read in the order the room was reserved. The hand-over from one thread to the other stays correct: the reading thread has
-reserved the room for its last record before it reports that it is done, and the sequencer's thread sends the next one only after that report.
+**Decided: the ring buffer takes more than one writer.** Each reserves its slots with a compare-and-swap, so there is no lock, and
+messages are read in the order the slots were reserved. The hand-over from one thread to the other stays correct: the reading thread has
+reserved the slots for its last command before it reports that it is done, and the sequencer's thread sends the next one only after that report.
 
 The cost is that a thread held up between reserving and completing holds up what the other wrote after it. The connection's messages today wait
-in one queue in the same way.
+in one queue in the same way, and [the time limit](#shared_memory_time_limit) bounds it.
 
-The alternatives are worse. A ring for each thread loses the order between them at the hand-over. Sending everything through the sequencer's thread would
+The alternatives are worse. A ring buffer for each thread loses the order between them at the hand-over. Sending everything through the sequencer's thread would
 put the work of a catch-up back on the thread that handles orders ([BUG-0133](../bug_list.md#bug_0133)).
 
 ### The connection closes while a thread is using the memory
@@ -223,59 +352,99 @@ If the memory were released then, that thread would crash. So each thread that u
 releases it. `MessagesWaitingLimit` is shared between two threads in this way already. A thread that writes after the loss writes into memory
 nobody reads, which does no harm.
 
-### A faulty program damages the memory
+### A faulty program damages the memory {#shared_memory_damage}
 
-**A stray write by the reader** cannot change the writer's messages, because it can only read that memory. In the test such a write killed the faulty program and
+**A stray write into the other program's piece** cannot happen, because it is mapped for reading only. In a test such a write killed the faulty program and
 nothing else.
 
-**A stray write by the writer** can damage its own messages, as a faulty program can send a bad message on a socket today. So the reader trusts nothing
-it finds:
+**A stray write into a program's own piece** can damage its marks, its headers, its messages and its positions. So neither program trusts what it finds:
 
-- It checks that a message's length is possible, and that the message lies inside the ring.
-- It copies each message out before checking and decoding it, so that it cannot change afterwards.
-- The writer checks the reader's position too: it may never go backwards, nor pass what has been written.
+| Check | What it catches | Needed? |
+|---|---|---|
+| The header's check value is worked out from the message's position and length together | A wrong length that is still possible, which would make the reader step over a message without noticing; and a header left from an older message | Yes |
+| After a copy, the reader looks whether the slots have been reserved again | A message overwritten while it was being copied, because the reader's own position was damaged | Yes |
+| The sender reserves from a position in its own memory, and only publishes a copy | A published position that has gone back, which would make the sender overwrite messages not yet read | Yes |
+| The [time limit](#shared_memory_time_limit) | A damaged mark, or a reserved position that is too high, either of which makes the reader wait for a message that never comes | Yes |
+| The length is possible; the mark is not later than the one expected; the reader's position has not gone back or past what was reserved | The same damage, sooner | No, but they cost almost nothing and say what is wrong |
 
-If a check fails, the program says so at Error and closes the connection.
+If a check fails, the program says so at Error and closes the connection. "Needed" means that the model finds a message lost, or a connection stopped for ever, when that check is taken away.
 
-**What this does not catch** is damage that still looks like a valid message, for example a wrong price. A TCP connection is no better, because the damage would be
-done before the message was sent.
+**What this does not catch:**
+
+- **Damage to the content of a message** that still decodes, for example a wrong price. A TCP connection is no better, because the damage would be
+  done before the message was sent.
+- **Two pieces of damage at once.** The checks answer for one overwritten value. With two, the model finds a message handed on that is a mixture of two others: the reader's position is moved on, so that the
+  sender writes over a message being copied, and then the published reserved position is moved back, which hides it.
 
 ### The memory cannot be set up
 
 It could fail because there is not enough memory, because the socket's file cannot be made, or because the two programs are from different builds and do not
-agree on the layout, which each checks before using it. The program then uses a socket and raises an alarm
+agree on the layout, which each checks before using it. The program then uses an ordinary TCP connection and raises an alarm
 ([decision 1](#shared_memory_decisions)).
 
 ## What else the change affects
 
-- **Other messages must not starve.** The application thread would have two places to look: the ring, and its queue, which holds everything
+- **Other messages must not starve.** The application thread would have two places to look: the ring buffer, and its queue, which holds everything
   else, the timers that renew its lease included. It takes a limited number of messages from one and then looks at the other.
-- **A connection's events keep their order.** Being told that a connection is made or lost still comes through the queue. The thread reads the ring only
+- **A connection's events keep their order.** Being told that a connection is made or lost still comes through the queue. The thread reads the ring buffer only
   between the two, except for the last reading described above.
 - **An application thread that is asleep has to be woken**, which takes several microseconds. See [decision 2](#shared_memory_decisions).
 - **The tests that cut a connection would stop working on this one.** `libblock_sends_to_ports.so` replaces the calls that write to a socket, and
-  scenarios use it to discard an engine's reports. The ring needs a way to do the same, or those scenarios would pass without testing anything.
-- **ThreadSanitizer cannot see two programs at once.** The ring has to be tested with both ends in one program as well.
-- **The metrics of a crossing** would measure nothing on this connection, and need replacing: `reactor_command_latency_nanoseconds`,
+  scenarios use it to discard an engine's reports. The ring buffer needs a way to do the same, or those scenarios would pass without testing anything.
+- **ThreadSanitizer cannot see two programs at once.** The ring buffer has to be tested with both ends in one program as well.
+- **Four metrics** would measure nothing on this connection, and need replacing: `reactor_command_latency_nanoseconds`,
   `reactor_send_path_nanoseconds`, `reactor_receive_path_nanoseconds` and `itc_queue_latency_nanoseconds`. `order_path_elapsed_nanoseconds` goes on
   working, because both programs read the same clock.
 
-## How the answers are to be checked
+## What the models have checked {#shared_memory_models}
 
-**By models in TLA+, before any code.** Both are written, both hold, and each finds the faults put in on purpose
-([findings](tla/findings.md#shared_ring)):
+The design is written in TLA+, a language for describing how a system may behave, and checked by its model checker, TLC. TLC tries every order in which the steps of all the threads can happen,
+for a small number of threads, slots and messages. Each model has also been given faults on purpose, and finds every one. The details are in the [findings](tla/findings.md#ring_buffer).
 
-1. Two writers and a reader on a ring that wraps round, where any of them may stop for ever at any step. No message is read before it
-   is complete, none is lost, read twice or read out of order, and none is overwritten before it is read. The model must fail when a mark does not say
-   which time round the ring it belongs to.
-2. The flag for sleeping, and the flag for waiting for room. A reader never sleeps for ever with a message waiting. The model must fail when the second
-   look is taken away.
+| Model | What it allows | What it shows |
+|---|---|---|
+| `RingBuffer` | Two or three writers and a reader, messages of one to three slots, the sending program dying at any step | Every message is received whole, once and in order, and every message complete before a death is still read |
+| `RingBufferSleep` | Threads sleeping and waking, writes seen late as on an x86 processor, either program dying at any step | No thread sleeps for ever with something to do, and every thread learns that the other program has died |
+| `RingBufferAdversary` | Both of those together, with messages completed out of order, threads woken for no reason, and a writer that closes the connection when the ring buffer is full | The same, all at once |
+| `RingBufferReconnect` | Connections closed at any step, with the news arriving late and in either order, and a sender frozen in the middle of a copy | Each command is applied once and in order, and no memory is used after it has been released |
+| `RingBufferDamage` | One value in the memory overwritten with any other at any step | Every message handed on is the next one, whole, and the connection never stops without anyone noticing |
 
-The second model also lets each thread's writes be seen late, as an x86 processor does, and then finds a reader asleep with a message waiting.
-So it shows why the strongest ordering is needed. No model checks that the C++ asks for it. That is checked by hand
-against the rules of C++, as for the framework's other lock-free code, and by ThreadSanitizer.
+**The sizes covered**, every one without a fault found:
 
-**By scenarios, with the trial.** Each is made to fail on purpose:
+| Model | Writers | Size of the ring buffer | Messages from each writer | Distinct states |
+|---|---|---|---|---|
+| `RingBuffer` | 2 | 3 slots, messages of up to 2 | 5 | 277,306,062 |
+| `RingBuffer` | 3 | 5 slots, messages of up to 2 | 2 | 40,281,302 |
+| `RingBuffer` | 2 | 4 slots, messages of up to 2 | 4 | 29,221,030 |
+| `RingBuffer` | 3 | 3 slots, messages of up to 2 | 2 | 22,645,181 |
+| `RingBuffer` | 2 | 5 slots, messages of up to 3 | 3 | 18,473,180 |
+| `RingBufferSleep` | 3 | 2 messages | 3 | 21,542,703 |
+| `RingBufferSleep` | 3 | 2 messages | 2 | 5,039,715 |
+| `RingBufferSleep` | 2 | 4 messages | 6 | 1,783,524 |
+| `RingBufferAdversary` | 2 | 2 messages | 3 | 1,868,461 |
+| `RingBufferDamage` | 1 | 4 slots, messages of up to 2 | 4 | 126,793 |
+| `RingBufferReconnect` | 1 | not limited | 4 commands, over 4 connections | 46,083 |
+
+The venue needs two writers.
+
+**What the models found.** Four parts of the design above come from them, or from trying to break the design while writing them: the check value in the header, the reading of the reserved position after a copy, the sender's
+own copy of that position, and holding the memory from the moment the connection is made.
+
+**What no model checks:**
+
+- **The C++.** None is written. A model checks the method and not the code.
+- **Larger sizes than those above.** A fault that needs more threads, slots or messages would not be found.
+- **That the C++ asks the processor for the right ordering.** `RingBufferSleep` and `RingBufferAdversary` show which orderings are needed on an x86 processor. Processors that reorder one write with another are not covered.
+- **Everything at once with damage or with reconnecting.** Those two are separate models, each with one writer. Damage with two writers is not covered.
+- **Messages going both ways**, and so [the two directions waiting for one another](#shared_memory_backpressure).
+- **Speed, and how long anything takes.** A time limit in a model passes at any moment it is allowed to.
+
+## How the code is to be checked
+
+**The ring buffer by itself**, with both ends in one program: unit tests, ThreadSanitizer, and a long run with writers and reader going as fast as they can on a ring buffer of a few slots,
+so that it is nearly always full or empty, with threads held up at random between any two steps. The orderings are checked by hand against the rules of C++, as for the framework's other lock-free code.
+
+**The venue, by scenarios.** Each is made to fail on purpose:
 
 | Scenario | What it must show |
 |---|---|
@@ -283,11 +452,25 @@ against the rules of C++, as for the framework's other lock-free code, and by Th
 | The leading engine is killed under load | Every report reaches its member |
 | Both are killed together, and started again | They connect again, and no memory is left over |
 | Each is frozen past its lease, then let run | Nothing is acted on after the lease has gone, and a new connection has new memory |
-| The follower engine is frozen under load | The ring fills, the connection is closed, orders are not held up, and the engine catches up |
+| The follower engine is frozen under load | The ring buffer fills, the connection is closed with an alarm, orders are not held up, and the engine catches up |
 | A program is killed part of the way through a message | The other never takes that message |
-| A damaged length is put in the ring | The connection is closed with an Error, and trading goes on |
+| A thread is held up for ever part of the way through a message | The connection is closed at the time limit, and trading goes on |
+| Each value the checks answer for is damaged in turn | The connection is closed with an Error, no order is lost, and trading goes on |
 | The memory cannot be made | An alarm is raised, and orders are answered by way of a socket |
 | The two leaders are on different machines | Orders travel by the socket, and are answered |
+| An engine is kept a little too slow all the time | Alarms are raised, memory does not grow, and no order is lost |
+| The ring buffer is the smallest the program accepts, under a full load with cancels of many orders | It fills over and over, neither direction waits for the other for ever, and every order is answered |
+| Sequencers and engines are killed and frozen at random moments, over and over under load | Every accepted order is answered once, and both WALs agree. The random choices are recorded, so that a failure can be repeated |
+
+## What is least certain {#shared_memory_least_certain}
+
+The points where a second opinion would help most:
+
+1. **Is one second the right time limit** for a message that has been reserved and not completed? Too short closes healthy connections, and too long holds up the venue's leading engine.
+2. **Is the argument that the two directions cannot wait for one another complete?** It rests on one rule, and no model checks it.
+3. **Is closing the connection the right answer when the leading engine's ring buffer is full?** It is what happens now. The other choice, to take no new orders until the engine has caught up, is not studied.
+4. **Is anything missing from the failures above?**
+5. **Is the saving worth it?** It is at most about 40 microseconds of a round trip of 120 to 140, on one of the venue's connections, and it adds lock-free code that must be right.
 
 ## Decisions {#shared_memory_decisions}
 
@@ -296,9 +479,9 @@ Made by Andrew, 30 December 2026.
 1. **If the memory cannot be set up, the program uses a socket, raises an alarm, and goes on trading.** The venue is then correct and slower. A
    program that refused to start would turn a loss of speed into a loss of service.
 2. **The trial is measured with the application threads of the sequencer and the engine kept awake, and with them allowed to sleep.** If the
-   thread that reads the ring is asleep, each message has to wake it, and part of the saving is lost. Kept awake, each uses a core: one more for the
+   thread that reads the ring buffer is asleep, each message has to wake it, and part of the saving is lost. Kept awake, each uses a core: one more for the
    leading sequencer and one more for the leading engine, on the same machine. Andrew leans towards keeping them awake, and decides with the figures.
-3. **The ring may have two writers**, without a lock, as described above.
+3. **The ring buffer may have two writers**, without a lock, as described above.
 
 ## What it could save
 
@@ -319,7 +502,7 @@ two points.
 
 Shared memory would shorten the two stages between the sequencer and the matching engine.
 
-A [later measurement](a_shorter_round_trip.md#a_shorter_round_trip_parts), under a load of another shape, divides each of those two crossings into
+A [later measurement](a_shorter_round_trip.md#a_shorter_round_trip_parts), under a load of another shape, divides each of those two stages into
 its parts. They take 20 microseconds each there, of a round trip of 120. If the application threads use the memory themselves, most of the 40 could be
 saved. If messages still pass through the reactor threads, at most 23 could be.
 

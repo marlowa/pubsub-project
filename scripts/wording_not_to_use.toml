@@ -60,3 +60,15 @@ pattern = '\b(OGT|SHM)\b'
 match_case = true
 instead = "order gateway, or shared memory"
 reason = "an abbreviation the reader has to look up"
+
+[[wording]]
+pattern = '\brings?\b(?! buffer)'
+instead = "ring buffer"
+reason = "ring buffer is the name the field uses, and ring alone is not understood"
+only_in = ["docs/framework/shared_memory_between_programs.md"]
+
+[[wording]]
+pattern = '\bcells?\b'
+instead = "slot"
+reason = "slot is the word the field uses for one place in a ring buffer"
+only_in = ["docs/framework/shared_memory_between_programs.md", "docs/framework/tla/findings.md"]

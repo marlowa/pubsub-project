@@ -1,24 +1,26 @@
------------------------------- MODULE SharedRing ------------------------------
+------------------------------ MODULE RingBuffer ------------------------------
 (***************************************************************************)
-(* A specification of the ring in shared memory by which one program is to *)
-(* send messages to another on the same machine, as docs/framework/        *)
-(* shared_memory_between_programs.md describes, written before any code.   *)
+(* A specification of the ring buffer in shared memory by which one        *)
+(* program is to send messages to another on the same machine, as          *)
+(* docs/framework/shared_memory_between_programs.md describes, written     *)
+(* before any code.                                                        *)
 (*                                                                         *)
-(* The ring is Cells cells. A position counts cells from the start of the  *)
-(* connection and never goes back; position p is in cell p % Cells. A      *)
-(* message takes one or more cells, one after another. Several threads of  *)
-(* the sending program write, and one thread of the other program reads.   *)
+(* The ring buffer is Slots slots. A position counts slots from the start  *)
+(* of the connection and never goes back; position p is in slot p % Slots. *)
+(* A message takes one or more slots, one after another. Several threads   *)
+(* of the sending program write, and one thread of the other program       *)
+(* reads.                                                                  *)
 (*                                                                         *)
 (* A writer: reads the reserved position, reads how far the reader has     *)
-(* got, and if there is room moves the reserved position on by a compare-  *)
-(* and-swap, trying again if another writer moved it first. It then copies *)
-(* its message in, a cell at a time, and last of all marks it complete, by *)
-(* writing the message's position into the mark of its first cell. Marks   *)
-(* have places of their own, where nothing else is written. If there is no *)
-(* room, it closes the connection.                                         *)
+(* got, and if there is room moves the reserved position on by a           *)
+(* compare-and-swap, trying again if another writer moved it first. It     *)
+(* then copies its message in, a slot at a time, and last of all marks it  *)
+(* complete, by writing the message's position into the mark of its first  *)
+(* slot. Marks have places of their own, where nothing else is written. If *)
+(* there is no room, it closes the connection.                             *)
 (*                                                                         *)
 (* The reader: looks at the mark of the next position. If it holds that    *)
-(* position, it copies the message out, a cell at a time, and then says    *)
+(* position, it copies the message out, a slot at a time, and then says    *)
 (* how far it has read. When it is told that the connection has closed, it *)
 (* goes on until the next message is not complete, and then stops.         *)
 (*                                                                         *)
@@ -28,11 +30,12 @@
 (*                                                                         *)
 (* Each of these constants is set to its other value by one configuration, *)
 (* in which TLC must find the fault it makes:                              *)
-(*   ReserveByCompareAndSwap = FALSE: two writers reserve the same cells.  *)
+(*   ReserveByCompareAndSwap = FALSE: two writers reserve the same slots.  *)
 (*   CheckRoom = FALSE: a writer overwrites what has not been read.        *)
 (*   MarkLast = FALSE: a message is marked before it is copied in.         *)
 (*   MarkHoldsPosition = FALSE: a mark says only "complete", so that one   *)
-(*     left from the last time round the ring is taken for a new one.      *)
+(*     left from the last time round the ring buffer is taken for a new    *)
+(*     one.                                                                *)
 (*   MarksApart = FALSE: marks are among the messages' bytes, so that the  *)
 (*     bytes of an old message can look like a mark.                       *)
 (*   ReadRestAtClose = FALSE: the reader stops as soon as it is told the   *)
@@ -42,22 +45,22 @@ EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
     Writers,        \* the threads that send
-    Cells,          \* the cells in the ring
+    Slots,          \* the slots in the ring buffer
     Messages,       \* the messages each writer sends
-    MostCells,      \* the most cells one message takes
+    MostSlots,      \* the most slots one message takes
     ReserveByCompareAndSwap, CheckRoom, MarkLast, MarkHoldsPosition, MarksApart, ReadRestAtClose
 
-MaxPosition == Cardinality(Writers) * Messages * MostCells
+MaxPosition == Cardinality(Writers) * Messages * MostSlots
 Positions == 0..MaxPosition
 NoMark == 0
-\* Marks hold a position plus one, so that zero is the mark of a cell never used.
+\* Marks hold a position plus one, so that zero is the mark of a slot never used.
 MarkOf(p) == IF MarkHoldsPosition THEN p + 1 ELSE 1
-NoCell == <<"none", 0, 0, 0>>
+NoSlot == <<"none", 0, 0, 0>>
 
 VARIABLES
     reserved,   \* the position the next message is to start at
-    cell,       \* what each cell holds: the writer, the message's number, which cell of it this is, and its length in cells
-    mark,       \* each cell's mark
+    slot,       \* what each slot holds: the writer, the message's number, which slot of it this is, and its length in slots
+    mark,       \* each slot's mark
     readTo,     \* how far the reader says it has read
     closed,     \* the connection has closed
     dead,       \* the sending program has died
@@ -66,15 +69,15 @@ VARIABLES
     order,      \* for checking only: the messages in the order their room was reserved
     dueAtClose  \* for checking only: how many messages the reader must have received by the time it stops
 
-vars == <<reserved, cell, mark, readTo, closed, dead, wpc, sent, size, sawReserved, start, copied,
+vars == <<reserved, slot, mark, readTo, closed, dead, wpc, sent, size, sawReserved, start, copied,
           rpc, taking, sawClosed, received, order, dueAtClose>>
 writerVars == <<wpc, sent, size, sawReserved, start, copied>>
 readerVars == <<rpc, taking, sawClosed, received>>
 
 Init ==
     /\ reserved = 0
-    /\ cell = [c \in 0..(Cells - 1) |-> NoCell]
-    /\ mark = [c \in 0..(Cells - 1) |-> NoMark]
+    /\ slot = [c \in 0..(Slots - 1) |-> NoSlot]
+    /\ mark = [c \in 0..(Slots - 1) |-> NoMark]
     /\ readTo = 0
     /\ closed = FALSE
     /\ dead = FALSE
@@ -92,9 +95,9 @@ Init ==
     /\ dueAtClose = 0
 
 (***************************************************************************)
-(* For checking: a message is <<writer, number, cells>> in order.          *)
-(* It is complete once its writer has copied it all and marked it. How     *)
-(* many messages from the first are complete with none missing.            *)
+(* For checking: a message is <<writer, number, slots>> in order. It is    *)
+(* complete once its writer has copied it all and marked it. How many      *)
+(* messages from the first are complete with none missing.                 *)
 (***************************************************************************)
 Complete(m) == sent[m[1]] >= m[2]
 RECURSIVE CompleteFrom(_)
@@ -109,19 +112,19 @@ Close ==
 (***************************************************************************)
 Begin(w) ==
     /\ wpc[w] = "idle" /\ sent[w] < Messages
-    /\ \E k \in 1..MostCells : size' = [size EXCEPT ![w] = k]
+    /\ \E k \in 1..MostSlots : size' = [size EXCEPT ![w] = k]
     /\ sawReserved' = [sawReserved EXCEPT ![w] = reserved]
     /\ wpc' = [wpc EXCEPT ![w] = "room"]
-    /\ UNCHANGED <<reserved, cell, mark, closed, sent, start, copied, order, dueAtClose>>
+    /\ UNCHANGED <<reserved, slot, mark, closed, sent, start, copied, order, dueAtClose>>
 
 Room(w) ==
     /\ wpc[w] = "room"
-    /\ IF CheckRoom /\ sawReserved[w] + size[w] > readTo + Cells
+    /\ IF CheckRoom /\ sawReserved[w] + size[w] > readTo + Slots
        THEN /\ Close
             /\ wpc' = [wpc EXCEPT ![w] = "stopped"]
        ELSE /\ wpc' = [wpc EXCEPT ![w] = "reserve"]
             /\ UNCHANGED <<closed, dueAtClose>>
-    /\ UNCHANGED <<reserved, cell, mark, sent, size, sawReserved, start, copied, order>>
+    /\ UNCHANGED <<reserved, slot, mark, sent, size, sawReserved, start, copied, order>>
 
 Reserve(w) ==
     /\ wpc[w] = "reserve"
@@ -135,16 +138,16 @@ Reserve(w) ==
        ELSE /\ sawReserved' = [sawReserved EXCEPT ![w] = reserved]
             /\ wpc' = [wpc EXCEPT ![w] = "room"]
             /\ UNCHANGED <<reserved, start, copied, order>>
-    /\ UNCHANGED <<cell, mark, closed, sent, size, dueAtClose>>
+    /\ UNCHANGED <<slot, mark, closed, sent, size, dueAtClose>>
 
-\* With the marks among the messages, the bytes written may be any, and so may be the very ones that would mark this cell
+\* With the marks among the messages, the bytes written may be any, and so may be the very ones that would mark this slot
 \* complete the next time round.
 Copy(w) ==
     /\ wpc[w] = "copy"
     /\ LET p == start[w] + copied[w]
-           c == p % Cells IN
-       /\ cell' = [cell EXCEPT ![c] = <<w, sent[w] + 1, copied[w] + 1, size[w]>>]
-       /\ IF MarksApart \/ copied[w] = 0 THEN UNCHANGED mark ELSE mark' = [mark EXCEPT ![c] = MarkOf(p + Cells)]
+           c == p % Slots IN
+       /\ slot' = [slot EXCEPT ![c] = <<w, sent[w] + 1, copied[w] + 1, size[w]>>]
+       /\ IF MarksApart \/ copied[w] = 0 THEN UNCHANGED mark ELSE mark' = [mark EXCEPT ![c] = MarkOf(p + Slots)]
     /\ copied' = [copied EXCEPT ![w] = @ + 1]
     /\ IF copied[w] + 1 < size[w]
        THEN UNCHANGED <<wpc, sent>>
@@ -155,11 +158,11 @@ Copy(w) ==
 
 Mark(w) ==
     /\ wpc[w] = "mark"
-    /\ mark' = [mark EXCEPT ![start[w] % Cells] = MarkOf(start[w])]
+    /\ mark' = [mark EXCEPT ![start[w] % Slots] = MarkOf(start[w])]
     /\ IF MarkLast
        THEN wpc' = [wpc EXCEPT ![w] = "idle"] /\ sent' = [sent EXCEPT ![w] = @ + 1]
        ELSE wpc' = [wpc EXCEPT ![w] = "copy"] /\ UNCHANGED sent
-    /\ UNCHANGED <<reserved, cell, closed, size, sawReserved, start, copied, order, dueAtClose>>
+    /\ UNCHANGED <<reserved, slot, closed, size, sawReserved, start, copied, order, dueAtClose>>
 
 Writer(w) ==
     /\ ~dead
@@ -170,7 +173,7 @@ Die ==
     /\ ~dead
     /\ dead' = TRUE
     /\ Close
-    /\ UNCHANGED <<reserved, cell, mark, readTo, order>> /\ UNCHANGED writerVars /\ UNCHANGED readerVars
+    /\ UNCHANGED <<reserved, slot, mark, readTo, order>> /\ UNCHANGED writerVars /\ UNCHANGED readerVars
 
 (***************************************************************************)
 (* The reader.                                                             *)
@@ -183,16 +186,16 @@ LearnClosed ==
 
 Look ==
     /\ rpc = "look"
-    /\ IF mark[readTo % Cells] = MarkOf(readTo)
+    /\ IF mark[readTo % Slots] = MarkOf(readTo)
        THEN rpc' = "take" /\ taking' = <<>>
        ELSE /\ sawClosed          \* otherwise it would only look again
             /\ rpc' = "stopped" /\ UNCHANGED taking
     /\ UNCHANGED <<readTo, sawClosed, received>>
 
-\* The first cell says how long the message is.
+\* The first slot says how long the message is.
 Take ==
     /\ rpc = "take"
-    /\ LET got == Append(taking, cell[(readTo + Len(taking)) % Cells])
+    /\ LET got == Append(taking, slot[(readTo + Len(taking)) % Slots])
            length == got[1][4] IN
        IF Len(got) < length
        THEN taking' = got /\ UNCHANGED <<rpc, received>>
@@ -208,7 +211,7 @@ Tell ==
 
 Reader ==
     /\ LearnClosed \/ Look \/ Take \/ Tell
-    /\ UNCHANGED <<reserved, cell, mark, closed, dead, order, dueAtClose>> /\ UNCHANGED writerVars
+    /\ UNCHANGED <<reserved, slot, mark, closed, dead, order, dueAtClose>> /\ UNCHANGED writerVars
 
 Next == (\E w \in Writers : Writer(w)) \/ Die \/ Reader
 
