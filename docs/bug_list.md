@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 37 (12 defects, 25 tasks) |
-| Closed | 371 |
+| Open | 36 (11 defects, 25 tasks) |
+| Closed | 372 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-1 high, 28 medium, 8 low.
+1 high, 27 medium, 8 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -21,7 +21,6 @@
 | [BUG-0113](#bug_0113) | medium   | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
 | [BUG-0119](#bug_0119) | medium   | defect | An application thread still inside a handler when its reactor shuts down goes on using the destroyed reactor |
 | [BUG-0121](#bug_0121) | medium   | defect | A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader |
-| [BUG-0134](#bug_0134) | medium   | defect | A venue running without a standby says so once, and not at all when no follower is connected |
 | [BUG-0173](#bug_0173) | medium   | task   | No scenario withholds a record during a real catch-up, so the matching engine's count check and the sequencer's refusal past a damaged record are shown only by unit and integration tests |
 | [BUG-0184](#bug_0184) | medium   | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0242](#bug_0242) | medium   | task   | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
@@ -583,46 +582,6 @@ the 99th percentile are not firmly established.
 3. Then reduce it. One candidate is to send the follower the records committed together in one send instead of one
    send each, since a commit usually covers several records at the rates measured; another is to move the sending to
    a thread other than the one that sequences orders. Neither has been designed or measured.
-
-### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-10-11 |
-| Recorded | 2026-10-11 |
-| How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
-| Impact | A venue with no standby looks exactly like a healthy one to its members, by design (V11). The only way a person finds out is from the venue itself, and today it says so once, in one case only. The first thing anyone notices may be the leader's death, when the exposure has already been taken |
-| Description | When the venue runs with no standby sequencer, it is one failure away from stopping, but it says so only once, in a single log line, and only in the case where the follower fell behind. When no follower is connected at all it says nothing, so nobody may know of the danger until the leader fails |
-
-**What happens now.** When the follower falls behind, `SequencerThread::start_running_alone` logs one
-Warning and sets the gauge `sequencer_running_alone` to 1; when it catches up, one Info line, and the
-gauge goes back to 0. Nothing is logged in between, however long it lasts. And the gauge is set only in
-that case: from reading the code, when no follower is connected at all (it has died, has not started,
-or the link to it is down), `start_running_alone` is never called, so the gauge stays at 0 although
-the leader is equally alone. The gauge also matters only if Prometheus is running and an alert has
-been set on it, and Prometheus is optional.
-
-**What is wanted.**
-
-1. One condition, "trading without a standby", that covers both situations: no follower connected, and
-   a follower that has fallen behind. The gauge reports it in both.
-2. When it begins, the leader logs at Error, saying why. While it lasts, it logs at Error at a fixed
-   interval, for example every minute, saying how long it has lasted and how many commands now exist
-   only on its machine. When the follower holds everything again, it logs that too, with how long it
-   lasted.
-3. The operations dashboard alerts on the gauge.
-
-**Where it stands, 10 November 2026.** Points 1 and 2 are built. The gauge reads 1 in both situations
-(`ReplicatedWal`). Starting to trade without a standby for one of those two reasons is logged at Error, and while it
-lasts the leader logs at Error once a minute (`report_without_standby_interval`) how long it has lasted and how many
-records exist only on its machine. When the follower holds everything again it logs how long it went without
-waiting for it. `ReplicatedWalTest.ALeaderWithNoFollowerKeepsSayingSoOnceAMinute` fails with the repeated report
-removed. Point 3, the dashboard's alert, is not built.
-
-**No time limit.** Decided with Andrew, 11 October 2026: the venue does not halt itself after running
-without a standby for some time, because that would turn a loss of resilience into a loss of service
-(V11). Whether to halt is for the operators, with this reporting in front of them.
 
 ### BUG-0121: A restarted sequencer takes longer to start than its peer's lease, so a quick restart always changes the leader {#bug_0121}
 
@@ -1894,6 +1853,32 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0134: A venue running without a standby says so once, and not at all when no follower is connected {#bug_0134}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-10-11 |
+| Recorded | 2026-10-11 |
+| Fixed | 2026-12-30 -- running without a standby is logged at Error every minute while it lasts, whatever the reason, and Prometheus raises an alert after 30 seconds of it |
+| How | Discussing with Andrew what the venue should do when its follower sequencer has been away for a long time, while reviewing principles V10 and V11 in `docs/design_principles.md` |
+| Impact | A venue with no standby looks exactly like a healthy one to its members, by design (V11). The only way a person finds out is from the venue itself, and today it says so once, in one case only. The first thing anyone notices may be the leader's death, when the exposure has already been taken |
+| Description | When the venue runs with no standby sequencer, it is one failure away from stopping, but it says so only once, in a single log line, and only in the case where the follower fell behind. When no follower is connected at all it says nothing, so nobody may know of the danger until the leader fails |
+
+**What was done.** The gauge `sequencer_running_alone` reads 1 whenever the leading sequencer commits orders without waiting for a follower, whether
+none is connected or the one there is has fallen behind. The leader logs it at Error when it begins and once a minute while it lasts,
+with how long it has lasted and how many records exist only on its machine, and logs when it is over
+(`ReplicatedWal`, `report_without_standby_interval`). `environments/alert_rules.yml` has Prometheus raise the alert
+`TradingWithoutAStandbySequencer` once the gauge has read 1 for 30 seconds, and the Grafana dashboard shows the gauge and the alerts raised at the top of the
+page ([metrics.md](operations/metrics.md), "Alerts").
+
+**No time limit.** Decided with Andrew, 11 October 2026: the venue does not halt itself after running without a standby for some time, because
+that would turn a loss of resilience into a loss of service (V11). Whether to halt is for the operators, with this reporting in front of them.
+
+**How it is tested.** `ReplicatedWalTest.ALeaderWithNoFollowerKeepsSayingSoOnceAMinute` fails with the repeated report removed.
+`scripts/tests/test_alert_rules.py` runs the alerts' own tests with `promtool`; they fail with the 30 seconds taken away or with a rule that can
+never be true. In a running venue the alert was raised between 24 and 36 seconds after the follower sequencer was killed, and was gone once it was back.
 
 ### BUG-0281: No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built {#bug_0281}
 

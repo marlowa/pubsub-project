@@ -17,7 +17,7 @@ and can be handed directly to deploy.py:
                    deploy time)
   db/             Liquibase changelog, JDBC driver, create_db.py,
                   export_credentials.py
-  environments/   env TOML files (dev.toml, prod.toml, …)
+  environments/   env TOML files (dev.toml, prod.toml, …), and the alerts for Prometheus
   devenv.py       sandbox management script
   deploy.py       deployment script (included if present)
   operator_halt.py  an operator's tool to halt trading or lift a halt
@@ -285,6 +285,9 @@ def stage_environments(stage: Path) -> None:
     for toml_file in sorted(source_env_dir.glob("*.toml")):
         shutil.copy2(toml_file, stage_env_dir / toml_file.name)
         count += 1
+    # The alerts Prometheus raises about the venue, which devenv.py names in the configuration it writes for Prometheus.
+    shutil.copy2(source_env_dir / "alert_rules.yml", stage_env_dir)
+    count += 1
     print(f"  environments/  {count} file(s)")
     # The trading day's schedules: the times at which the venue enters each phase, in its local time. Kept apart from the
     # environment files, which every *.toml directly in environments/ is taken to be.

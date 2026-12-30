@@ -1,0 +1,75 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Tests of alert_rules.yml: promtool test rules environments/alert_rules_test.yml. scripts/tests/test_alert_rules.py runs them.
+
+rule_files:
+  - alert_rules.yml
+
+evaluation_interval: 5s
+
+tests:
+  # The primary leads alone from 10 seconds on, and the secondary, which follows, reads 0 throughout.
+  - interval: 5s
+    input_series:
+      - series: 'sequencer_running_alone{application="pubsub",component="sequencer_primary",scope="sequencer_thread"}'
+        values: "0 0 1x20 0x10"
+      - series: 'sequencer_running_alone{application="pubsub",component="sequencer_secondary",scope="sequencer_thread"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 35s
+        alertname: TradingWithoutAStandbySequencer
+        exp_alerts: []
+      - eval_time: 45s
+        alertname: TradingWithoutAStandbySequencer
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              application: pubsub
+              component: sequencer_primary
+              scope: sequencer_thread
+            exp_annotations:
+              summary: "sequencer_primary is trading without a standby"
+              description: >-
+                sequencer_primary leads and commits orders that exist only on its own machine. Members see nothing wrong, but if this
+                sequencer fails now, trading stops. Its Quill log says why, once a minute at Error. Bring the other sequencer back.
+      - eval_time: 130s
+        alertname: TradingWithoutAStandbySequencer
+        exp_alerts: []
+
+  # A few seconds alone, as after a change of leader, raise nothing.
+  - interval: 5s
+    input_series:
+      - series: 'sequencer_running_alone{application="pubsub",component="sequencer_primary"}'
+        values: "0 1x4 0x20"
+    alert_rule_test:
+      - eval_time: 25s
+        alertname: TradingWithoutAStandbySequencer
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: TradingWithoutAStandbySequencer
+        exp_alerts: []
+
+  - interval: 5s
+    input_series:
+      - series: 'sequencer_gateway_protocols_down{application="pubsub",component="sequencer_primary"}'
+        values: "0 0 1x5 0x5"
+    alert_rule_test:
+      - eval_time: 5s
+        alertname: EveryGatewayOfAProtocolIsDown
+        exp_alerts: []
+      - eval_time: 10s
+        alertname: EveryGatewayOfAProtocolIsDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              application: pubsub
+              component: sequencer_primary
+            exp_annotations:
+              summary: "No gateway of 1 protocol(s) is up"
+              description: >-
+                Members who use the protocol cannot trade, and their day orders are cancelled as their grace periods run out. The Quill log of
+                sequencer_primary names the protocol, at Critical. Trading goes on for every other member.
+      - eval_time: 45s
+        alertname: EveryGatewayOfAProtocolIsDown
+        exp_alerts: []

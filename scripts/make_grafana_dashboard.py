@@ -150,6 +150,23 @@ TEMPLATING = {
 
 panels = []
 
+# --- what an operator must act on, first on the page ---
+panels.append(stat(
+    "Trading without a standby, or with every gateway of a protocol down — 0 is well",
+    [tgt(f'sequencer_running_alone{{{APP}}}', "{{component}} leads without a standby", "A"),
+     tgt(f'sequencer_gateway_protocols_down{{{APP}}}', "{{component}}: protocols with no gateway up", "B")],
+    h=8,
+    desc="A sequencer that leads without a standby commits orders that exist only on its own machine: members see nothing wrong, but if it "
+         "fails, trading stops. Members of a protocol with no gateway up cannot trade."))
+
+panels.append({
+    "type": "alertlist", "title": "Alerts raised now", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}, "datasource": DS,
+    "description": "The alerts in environments/alert_rules.yml, which Prometheus raises. Empty when all is well.",
+    "options": {"viewMode": "list", "groupMode": "default", "groupBy": [], "maxItems": 20, "sortOrder": 1, "dashboardAlerts": False,
+                "alertName": "", "alertInstanceLabelFilter": "", "datasource": "pubsub-prom",
+                "stateFilter": {"firing": True, "pending": True, "noData": False, "normal": False, "error": True}},
+})
+
 # --- the ITC hand-off: the new instrumentation, and the point of the exercise ---
 panels.append(heat(
     "ITC hop — $component — queue wait + wakeup",

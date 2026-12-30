@@ -94,6 +94,8 @@ _PROJECT_ROOT     = _SCRIPT_DIR.parent
 _DEFAULT_ENV_FILE = _PROJECT_ROOT / "environments" / "dev.toml"
 # The same two, for scripts that use this module: scripts/trading_day.py reads the environment file as this one does.
 PROJECT_ROOT      = _PROJECT_ROOT
+# The alerts Prometheus raises about the venue, beside the environment files in the installed directory.
+ALERT_RULES_FILE  = "alert_rules.yml"
 DEFAULT_ENV_FILE  = _DEFAULT_ENV_FILE
 _STARTUP_DELAY    = 1.0   # seconds between component starts
 _START_DAY_TIMEOUT = 120.0  # seconds to keep asking for the start of day and pre-open: until a sequencer leads and an engine has acted on it
@@ -624,8 +626,13 @@ def write_prometheus_scrape_config(env: dict, install_dir: Path, run_dir: Path) 
 global:
   scrape_interval: {scrape_interval}
   scrape_timeout: {scrape_timeout}
+  # As often as the figures are collected. Prometheus's own default is once a minute, which would raise an alert up to a minute late.
+  evaluation_interval: {scrape_interval}
   external_labels:
     environment: {environment_name}
+
+rule_files:
+  - {install_dir / "environments" / ALERT_RULES_FILE}
 
 scrape_configs:
   - job_name: pubsub_venue

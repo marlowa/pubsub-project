@@ -651,6 +651,25 @@ against.
 
 ---
 
+## Alerts
+
+`environments/alert_rules.yml` holds the alerts Prometheus raises about the venue:
+
+| Alert | Raised when |
+|---|---|
+| `TradingWithoutAStandbySequencer` | A sequencer has led without waiting for its follower, for any reason, for 30 seconds. A few seconds of it are normal after a start or a change of leader |
+| `EveryGatewayOfAProtocolIsDown` | The leading sequencer says that no FIX gateway, or no binary gateway, has been up for `[recovery] gateway_outage_alarm_after_seconds` |
+
+`release.py` puts the file in a release, and `devenv.py` names it in the configuration it writes for Prometheus. The dashboard
+that `scripts/make_grafana_dashboard.py` writes shows both gauges and the alerts raised now at the top of the page. Prometheus
+only decides that an alert is raised; sending it to a person's telephone or mailbox needs Prometheus's Alertmanager or Grafana's own notifications, which
+each site sets up for itself.
+
+Prometheus is optional, so an alert is never the only way an operator is told. The sequencer also logs each condition, at Error or
+Critical. `environments/alert_rules_test.yml` tests the rules with `promtool`, and `scripts/tests/test_alert_rules.py` runs it.
+
+---
+
 ## Testing
 
 `PrometheusEndpoint` is testable directly, without a fake registry. `Registry` is a

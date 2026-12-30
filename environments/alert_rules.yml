@@ -1,0 +1,35 @@
+# Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# The alerts Prometheus raises about the venue. devenv.py names this file in the configuration it writes for Prometheus, and the
+# venue's Grafana dashboard lists the alerts that are raised. The rules are tested by environments/alert_rules_test.yml.
+#
+# Prometheus is optional, so an alert here is never the only way an operator is told: the component that finds each condition also logs
+# it, at Error or Critical.
+
+groups:
+  - name: venue
+    rules:
+      # A sequencer leads and commits orders without waiting for its follower, because none is connected or the one there is has fallen
+      # behind. That is expected for a few seconds after a start or a change of leader, which is what the wait is for.
+      - alert: TradingWithoutAStandbySequencer
+        expr: sequencer_running_alone{application="pubsub"} == 1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.component }} is trading without a standby"
+          description: >-
+            {{ $labels.component }} leads and commits orders that exist only on its own machine. Members see nothing wrong, but if this
+            sequencer fails now, trading stops. Its Quill log says why, once a minute at Error. Bring the other sequencer back.
+
+      # The sequencer has already waited, for [recovery] gateway_outage_alarm_after_seconds, before it sets this gauge.
+      - alert: EveryGatewayOfAProtocolIsDown
+        expr: sequencer_gateway_protocols_down{application="pubsub"} > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "No gateway of {{ $value }} protocol(s) is up"
+          description: >-
+            Members who use the protocol cannot trade, and their day orders are cancelled as their grace periods run out. The Quill log of
+            {{ $labels.component }} names the protocol, at Critical. Trading goes on for every other member.
