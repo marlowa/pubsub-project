@@ -190,6 +190,32 @@ TEST(WalFollowerClientTest, RecordsBeforeTheStartOfTheAnswerToTheLatestRequestAr
     EXPECT_EQ(client.last_seq_no(), 14);
 }
 
+// A follower that asks again is caught up only once the new request is answered: the end of an earlier answer, still on its way, does not count.
+TEST(WalFollowerClientTest, AskingAgainAsksOnEveryConnectionAndWaitsForTheNewAnswer) {
+    RecordingLinks links;
+    WalFollowerClient client("publisher", true, 0, links);
+    client.on_connected(primary);
+    client.on_connected(secondary);
+    start_answer(client, links, primary);
+    EXPECT_EQ(client.on_record(primary, 1), WalFollowerClient::RecordVerdict::Accept);
+    const int64_t first_request = latest_request(links, primary);
+    EXPECT_EQ(client.on_caught_up(primary, caught_up(first_request, 1, 1)), WalFollowerClient::CaughtUpVerdict::CaughtUp);
+
+    client.ask_again();
+    ASSERT_EQ(links.sent.size(), 4U);
+    EXPECT_NE(links.sent[2].connection, links.sent[3].connection);
+    EXPECT_EQ(links.sent[2].last_seq_no, 1);
+    EXPECT_EQ(links.sent[3].last_seq_no, 1);
+    EXPECT_FALSE(client.caught_up());
+
+    EXPECT_EQ(client.on_caught_up(primary, caught_up(first_request, 1, 1)), WalFollowerClient::CaughtUpVerdict::ForAnEarlierRequest);
+    EXPECT_FALSE(client.caught_up());
+    start_answer(client, links, primary);
+    EXPECT_EQ(client.on_record(primary, 2), WalFollowerClient::RecordVerdict::Accept);
+    EXPECT_EQ(client.on_caught_up(primary, caught_up(latest_request(links, primary), 2, 1)), WalFollowerClient::CaughtUpVerdict::CaughtUp);
+    EXPECT_TRUE(client.caught_up());
+}
+
 // Each connection is asked with a request of its own, and the instance on each answers that one.
 TEST(WalFollowerClientTest, TheAnswerOnEachConnectionIsMatchedToTheRequestSentOnThatConnection) {
     RecordingLinks links;

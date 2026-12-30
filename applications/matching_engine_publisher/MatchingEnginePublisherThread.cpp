@@ -45,6 +45,7 @@
 #include <pubsub_itc_fw/WalEntryContents.hpp>
 #include <pubsub_itc_fw/WalPosition.hpp>
 #include <replication_messages.hpp>
+#include <test_events.hpp>
 #include <venue_messages.hpp>
 
 #include <LeasePairNumbers.hpp>
@@ -420,6 +421,10 @@ void MatchingEnginePublisherThread::on_app_ready_event() {
 
 void MatchingEnginePublisherThread::on_connection_established(pubsub_itc_fw::ConnectionID id) {
     if (test_events_.has_value() && test_events_->on_connection_established(id)) {
+        if (role_ != pubsub_itc_fw_app::Role::unknown) {
+            // A role taken before the connection was made, so that the test learns it whenever it connects.
+            report_role_to_test(pubsub_itc_fw_app::Role::unknown);
+        }
         return;
     }
     const std::string_view service = id.service_name();
@@ -622,8 +627,20 @@ void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role)
     const auto transition_level = (role_ == pubsub_itc_fw_app::Role::unknown) ? pubsub_itc_fw::FwLogLevel::Info : pubsub_itc_fw::FwLogLevel::Warning;
     PUBSUB_LOG(get_logger(), transition_level, "MepThread: role transition {} -> {} (epoch={})", pubsub_itc_fw_app::to_string(role_),
                pubsub_itc_fw_app::to_string(new_role), epoch_);
+    const pubsub_itc_fw_app::Role old_role = role_;
     role_ = new_role;
-    set_publisher_role(new_role);
+    // A publisher replaying a day has every record of it already, and follows no sequencer it could ask.
+    accepts_subscriptions_once_caught_up_ = new_role == pubsub_itc_fw_app::Role::leader && !config_.replay;
+    if (accepts_subscriptions_once_caught_up_) {
+        // Asked again even if it had caught up before: the publisher that led until now may have been sent a record that this one was not.
+        PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+                   "MepThread: this publisher leads, and accepts subscriptions once the leading sequencer has sent it every record after {}",
+                   follower_client().last_seq_no());
+        follower_client().ask_again();
+    } else {
+        set_publisher_role(new_role);
+    }
+    report_role_to_test(old_role);
     if (recorder_backlog_.has_value()) {
         if (new_role == pubsub_itc_fw_app::Role::leader) {
             recorder_backlog_->start_watching(std::chrono::steady_clock::now());
@@ -640,6 +657,16 @@ void MatchingEnginePublisherThread::adopt_role(pubsub_itc_fw_app::Role new_role)
         execution_report_publisher_.drop_all_subscribers();
         technical_events_publisher_.drop_all_subscribers();
     }
+}
+
+void MatchingEnginePublisherThread::accept_subscriptions_if_waiting() {
+    if (!accepts_subscriptions_once_caught_up_) {
+        return;
+    }
+    accepts_subscriptions_once_caught_up_ = false;
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "MepThread: this publisher leads and holds every record up to {}, so it accepts subscriptions from now on", follower_client().last_seq_no());
+    set_publisher_role(role_);
 }
 
 void MatchingEnginePublisherThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
@@ -810,6 +837,7 @@ void MatchingEnginePublisherThread::handle_follow_caught_up(const pubsub_itc_fw:
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "MepThread: caught up from the sequencer on connection {} through record {} ({} sent) -- each record from here arrives as it is committed",
                connection_id.get_value(), follower_client_->last_seq_no(), caught_up.records_sent);
+    accept_subscriptions_if_waiting();
 }
 
 void MatchingEnginePublisherThread::handle_leader_changed(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
@@ -920,6 +948,8 @@ void MatchingEnginePublisherThread::note_technical_event(int64_t seq_no, const u
         // The other components stop from now on; their leaving is expected (docs/venue/start_and_end_of_day.md, section
         // 4.4).
         note_the_day_has_ended();
+        // The end is the last record of the day, so this publisher holds them all, and the sequencers may stop before they can say so.
+        accept_subscriptions_if_waiting();
     }
     last_state_.record(event.phase);
     last_phase_recorded_ = event.phase;
@@ -1110,6 +1140,23 @@ void MatchingEnginePublisherThread::check_recorder_backlog() {
                "up to {}",
                recorder_backlog_->acknowledged_through());
     report_recorder_backlog_to_test();
+}
+
+void MatchingEnginePublisherThread::report_role_to_test(pubsub_itc_fw_app::Role old_role) {
+    if (!test_events_.has_value()) {
+        return;
+    }
+    const auto as_told_to_a_test = [](pubsub_itc_fw_app::Role role) {
+        switch (role) {
+            case pubsub_itc_fw_app::Role::leader:
+                return pubsub_itc_fw::LeadershipRole::Leader;
+            case pubsub_itc_fw_app::Role::follower:
+                return pubsub_itc_fw::LeadershipRole::Follower;
+            default:
+                return pubsub_itc_fw::LeadershipRole::Unknown;
+        }
+    };
+    test_events_->role_changed("MepThread", static_cast<int64_t>(config_.instance_id), as_told_to_a_test(old_role), as_told_to_a_test(role_), epoch_);
 }
 
 void MatchingEnginePublisherThread::report_stopping_for_the_end_of_day_to_test(IncompleteDay incomplete_day, int64_t acknowledged_through,

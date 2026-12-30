@@ -68,6 +68,15 @@ namespace matching_engine_publisher {
  *   Only the leader publishes: on loss of leadership every publisher is set
  *   non-leader (new TopicSubscribeRequests get TopicNotLeader) and all current
  *   subscribers are dropped so they rediscover the new leader.
+ *
+ *   A publisher that takes the lead accepts subscriptions only once it has
+ *   caught up: it asks the leading sequencer again for every record after
+ *   its last, and waits for that request to be answered in full. Its WAL
+ *   then holds every record the other publisher can have published, so the
+ *   newest record it names in TopicSubscribeAck is never older than one a
+ *   subscriber has already been sent (docs/venue/drop_copy.md, section 4.3).
+ *   Until then a subscriber is answered with TopicNotLeader, and its request
+ *   is kept.
  */
 class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, public pubsub_itc_fw::TopicPublisherHost {
   public:
@@ -138,6 +147,8 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // HA state machine (same structure as the sequencer).
     pubsub_itc_fw_app::Role role_{pubsub_itc_fw_app::Role::unknown};
     int32_t epoch_{0};
+    // This publisher leads, but does not accept subscriptions yet, because it has not caught up since it took the lead.
+    bool accepts_subscriptions_once_caught_up_{false};
 
     // Timer ids, each created at the initial event; on_timer_event compares a timer's id against these to identify it.
     pubsub_itc_fw::TimerID wal_snapshot_timer_id_{};
@@ -235,6 +246,10 @@ class MatchingEnginePublisherThread : public pubsub_itc_fw::ApplicationThread, p
     // HA helpers (same state machine as the sequencer)
     pubsub_itc_fw::ConnectionID peer_active_connection() const;
     void adopt_role(pubsub_itc_fw_app::Role new_role);
+    /// Accepts subscriptions, if this publisher leads and was waiting until it had caught up.
+    void accept_subscriptions_if_waiting();
+    /// Tells a test, if one is listening, that this publisher's role has changed from @p old_role.
+    void report_role_to_test(pubsub_itc_fw_app::Role old_role);
     /// Changes this publisher's role to follow what the lease rules have just decided.
     void act_on(pubsub_itc_fw::PairLeaseAgent::Change change);
     void handle_peer_pdu(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);

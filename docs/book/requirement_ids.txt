@@ -257,3 +257,4 @@ R-0251     active    2026-12-29  A second copy of a program stops before it chan
 R-0252     active    2026-12-29  A development value that must be replaced stops the deployment
 R-0253     active    2026-12-29  Programs on the wrong machines stop the deployment
 R-0254     active    2026-12-29  A member cannot move its numbering back
+R-0255     active    2026-12-29  A publisher that takes the lead serves subscribers once it has caught up

@@ -3,19 +3,18 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 39 (13 defects, 26 tasks) |
-| Closed | 369 |
+| Open | 38 (12 defects, 26 tasks) |
+| Closed | 370 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-3 high, 28 medium, 8 low.
+2 high, 28 medium, 8 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
 | [BUG-0222](#bug_0222) | high     | task   | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0281](#bug_0281) | high     | task   | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
-| [BUG-0325](#bug_0325) | high     | defect | A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium   | task   | A member cannot ask the venue what it is holding |
@@ -237,36 +236,6 @@ BUG-0175, to find what the follower waits for when it stalls, and whether the le
 waiting for a processor when its queue grows; then a fix for each.
 
 **Principles.** None broken on what is known; F4 if the follower's stall proves to be a wait for the disk.
-
-### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
-
-| | |
-|---|---|
-| Severity | high |
-| Found | 2026-12-09 |
-| Recorded | 2026-12-09 |
-| How | Reasoning about the rule that marks copies PossResend, while building the drop copy gateway's two instances. Not shown by a run |
-| Impact | A client could be sent a report a second time without PossResend (97) = Y, and so take a copy it already has for a new report. It needs a client moving from one drop copy gateway instance to the other at the moment the matching engine publishers change leader, and a new leader that holds fewer records than the old one did |
-| Description | Each instance marks the copies of the reports published before a client's logon, taking that moment from the newest record the leading publisher holds when it accepts the client's subscription. If the publisher that leads then holds fewer records than the one the other instance was reading from, the reports between the two were sent by the other instance and are sent again unmarked. The code lets a publisher lead however few records it holds |
-
-**Where.** `applications/drop_copy_gateway/ReportsPublishedBeforeLogon.hpp` sets the boundary from the
-`newest_seq_no` of the first `TopicSubscribeAck` after a logon (`DropCopyThread.cpp`, where the acknowledgement is
-handled), and `TopicPublisher` fills that field from the records its matching engine publisher has written or
-recovered. The two publishers each follow the leading sequencer's WAL, and either may be behind the other
-([drop_copy.md](venue/drop_copy.md), section 4.3).
-
-**A publisher can lead while it holds fewer records than its peer.** A follower sequencer that is behind is refused the
-lead by the rule that a leader says whether its peer may lead. The publishers do not use that rule:
-`MatchingEnginePublisherThread` creates its lease agent with `PeerAlwaysMayLead`. A publisher that leads accepts
-subscriptions at once, and nothing in it waits until it has caught up from the sequencer. So a publisher that was
-restarted, and is still being sent the day's records, can take the lead when its peer dies, and tell a drop copy
-session that the newest record is one from much earlier in the day. This is from reading the code, and no run has shown it.
-
-**What is wanted.** A scenario that shows it: a publisher restarted without its WAL, its peer killed before it has caught
-up, and a client that then moves to the other drop copy gateway instance. Then a boundary that covers what the other
-publisher held. One way is for a publisher to accept subscriptions only once it has caught up from the leading
-sequencer. That leaves the records its peer had received and it had not at the moment its peer died, which has to be
-settled too. Scenario 146 gains a change of publisher leader between the two logons.
 
 ### BUG-0322: What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided {#bug_0322}
 
@@ -1962,6 +1931,33 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
+
+| | |
+|---|---|
+| Severity | high |
+| Found | 2026-12-09 |
+| Recorded | 2026-12-09 |
+| Fixed | 2026-12-30 -- a publisher that takes the lead accepts subscriptions only once the leading sequencer has sent it every record after its last |
+| How | Reasoning about the rule that marks copies PossResend, while building the drop copy gateway's two instances. Not shown by a run |
+| Impact | A client could be sent a report a second time without PossResend (97) = Y, and so take a copy it already has for a new report. It needs a client moving from one drop copy gateway instance to the other at the moment the matching engine publishers change leader, and a new leader that holds fewer records than the old one did |
+| Description | Each instance marks the copies of the reports published before a client's logon, taking that moment from the newest record the leading publisher holds when it accepts the client's subscription. If the publisher that leads then holds fewer records than the one the other instance was reading from, the reports between the two were sent by the other instance and are sent again unmarked. The code lets a publisher lead however few records it holds |
+
+**What was done.** When `MatchingEnginePublisherThread` takes the lead it asks the sequencers again (`WalFollowerClient::ask_again`), and accepts
+subscriptions once that request has been answered in full. The other publisher can have published only records a sequencer
+had sent it, and the leading sequencer's answer holds all of those, including any that reached the other publisher and not this one. So the
+newest record named in the `TopicSubscribeAck` is never older than a report the client was sent through the other instance. A subscriber
+that asks too early is told the publisher does not lead, and its request is kept and answered later. The rule is R-0255 in the functional specification,
+and [drop_copy.md](venue/drop_copy.md), section 4.3, explains it.
+
+**What it costs.** After a change of leading publisher, subscribers wait for one more exchange with the sequencer, or for the whole catch-up if the
+publisher had lost its WAL, or until a sequencer leads if none does. Orders do not wait for the publishers.
+
+**How it is tested.** Scenario 185 starts the publisher that follows again with an empty WAL and with its requests to the sequencers failing, kills the
+leading publisher, and moves the drop copy client from instance a to instance b before the new leader may ask for the WAL. With the wait
+taken out of the code on purpose, instance b sends all five reports the client already has without PossResend. A unit
+test of `WalFollowerClient` checks that the end of an earlier answer does not count as the answer to the new request.
 
 ### BUG-0309: The FIX gateway ignores a member's SequenceReset that would move its numbering back, instead of answering it with a Reject {#bug_0309}
 

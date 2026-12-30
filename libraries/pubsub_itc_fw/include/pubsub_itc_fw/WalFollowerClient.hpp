@@ -71,6 +71,14 @@ class WalFollowerClient {
     /// The instance on @p connection has taken the lead: ask it again.
     void on_leader_changed(const ConnectionID& connection);
 
+    /**
+     * @brief Asks again on every connection, from the last record held, and does not count as caught up until that is answered.
+     *
+     * For a follower that must know that it holds every record its peer could have been sent up to now: once the leading instance has
+     * answered this request in full, it does.
+     */
+    void ask_again();
+
     /// The instance on @p connection has started to answer a request.
     void on_started(const ConnectionID& connection, const WalFollowStartedView& started);
 

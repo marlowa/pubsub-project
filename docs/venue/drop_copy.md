@@ -195,7 +195,17 @@ after it is not. A report published between the logon and the acknowledgement is
 the mark only says that the client may have the report already. Until the acknowledgement has come, every copy is
 marked, so that a report published before the logon is never sent unmarked. A later acknowledgement while the session
 stays logged on, from a publisher that has taken the lead, does not move the boundary. A client that logs on before
-any report of its scope has been published is sent every report unmarked. The rule applies to every logon, to either instance, so a client that logs out and on again to
+any report of its scope has been published is sent every report unmarked.
+
+The record the publisher names must be no older than any the client can have been sent through the other instance, or some of those
+would be sent again unmarked. The two publishers each follow the leading sequencer's WAL, and one that was started again
+may hold little of the day when the other dies. So a publisher that takes the lead does not accept subscriptions at once. It
+asks the leading sequencer again for every record after its last, and accepts them once that request has been answered in full. The other
+publisher sent only records it had been sent by a sequencer before it lost the lead, and the leading sequencer's answer
+holds all of those. Until then each subscriber is told that the publisher does not lead, and its request is kept and answered as soon as
+the publisher has caught up. If no sequencer leads, that is once one does; the reports wait, and trading does not depend on them.
+
+The rule applies to every logon, to either instance, so a client that logs out and on again to
 the same instance is also sent its missed reports marked: the instance does not try to tell the two cases apart.
 
 While both instances are down, no drop copy session receives anything, and trading carries on. Reports are not lost:
@@ -203,7 +213,8 @@ they are in the WAL, and each session is sent them when it logs on again, the sa
 
 `ha_test.py` scenario 140 checks that the reports a client missed while logged out are marked when it logs on again,
 and scenario 146 that a client moving from instance a to instance b is sent every report, those published before the
-logon marked, with the `ExecID` instance a sent, and a report published afterwards unmarked.
+logon marked, with the `ExecID` instance a sent, and a report published afterwards unmarked. Scenario 185 does the same when the leading publisher
+has died and the one that takes the lead holds none of the day's records.
 
 ### 4.4 What is copied: execution reports and refusals of a cancel
 
@@ -393,7 +404,7 @@ read, so the figure is low until the venue next writes a record.
 | What fails | What happens |
 |---|---|
 | One drop copy gateway instance stops | Trading carries on. The sessions logged on to it are disconnected. Each can log on to the other instance at once, which sends it every report published before the logon marked `PossResend` (section 4.3). `launch.py` starts the stopped instance again. |
-| A publisher stops | The service is served by the other publisher; `TopicSubscriberThread` does this already. |
+| A publisher stops | The service is served by the other publisher, once it has taken the lead and caught up with the leading sequencer (section 4.3). |
 | Both publishers stop | The service waits. Drop copy sessions stay logged on and receive heartbeats, and nothing else, until a publisher returns. |
 | The file of numbers is lost or damaged | The service does not start, and says why, at Critical, so that the record reaches syslog and an operator. Starting with numbering from 1 would send each client messages numbered below what it expects, which FIX requires it to treat as fatal; the operator decides, for each session, whether to reset its numbers with the client. |
 | The sequencer changes leader | The publishers follow the new leader's WAL, and the session stays logged on. Reports the new leader forwards again are copied again, marked `PossResend`. See section 8, and `ha_test.py` scenario 143. |

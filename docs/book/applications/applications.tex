@@ -549,16 +549,19 @@ gateway refuses its logon.
   it. Marking them lets the client discard each copy whose ExecID (17) it has seen,
   instead of counting a fill twice. Reports published after the logon are left unmarked,
   so that the client checks only the copies that may be repeats.}
-  \covers{ha_test:140, ha_test:143, ha_test:146}
+  \covers{ha_test:140, ha_test:143, ha_test:146, ha_test:185}
 \end{requirement}
 
-\begin{gap}{BUG-0325}
-  An instance takes the moment of the logon from the newest record the leading matching
-  engine publisher holds when it accepts the client's subscription. If the publishers have
-  just changed leader, and the new leader holds fewer records than the old one did, a few
-  reports the other instance already sent could be sent again unmarked. Whether a
-  publisher can lead while it holds fewer records than its peer is not known.
-\end{gap}
+\begin{requirement}{R-0255}{A publisher that takes the lead serves subscribers once it has caught up}
+  A matching engine publisher that takes the lead shall ask the leading sequencer for every
+  record after the last it holds, and shall accept no subscription until that request has been
+  answered in full.
+  \rationale{A subscriber takes the newest record the publisher names as everything published so
+  far. A drop copy gateway uses it to tell the reports the client may already have from new ones.
+  A publisher that was missing records the other publisher had sent out would name too old a
+  record, and the client would be sent those reports again as if they were new.}
+  \covers{ha_test:185}
+\end{requirement}
 
 \begin{requirement}{R-0205}{A drop copy client can ask for messages again}
   Where a drop copy client asks for a range of the messages it was sent, the instance shall

@@ -1371,6 +1371,8 @@ class DropCopyCheck(Enum):
     # A drop copy client moves from instance a to instance b: b sends every report published before the logon, each
     # marked PossResend, and the reports after it unmarked.
     MOVED_TO_THE_OTHER_INSTANCE = "moved to the other instance"
+    # As above, but the leading publisher dies before the client moves, and the publisher that takes the lead has not caught up.
+    MOVED_WHILE_THE_NEW_PUBLISHER_IS_BEHIND = "moved while the new publisher is behind"
 
 
 class RecorderCheck(Enum):
@@ -6724,6 +6726,30 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 185 -- a drop copy client moves to the other instance when the publisher that has just taken the lead holds none of the day's
+    # records yet (docs/bug_list.md, BUG-0325).
+    #
+    # The publisher that follows is started again with an empty WAL and with its requests to the sequencers failing, so that it holds
+    # nothing. Instance a copies five reports to the client. The leading publisher is then killed, the other takes the lead, and the
+    # client logs on to instance b. Only then is the new leader let through to the sequencers. A publisher that accepted instance b's
+    # subscription while it held nothing would say its newest record was 0, and b would send the five reports as new ones.
+    Scenario(
+        number=185,
+        short_name="drop_copy_moved_while_new_publisher_is_behind",
+        description="A drop copy client moves to the other instance when the publisher that has just taken the lead holds none of the day's records yet",
+        expected_outcome=(
+            "instance b sends nothing until the publisher has caught up, then the five reports instance a sent, each marked PossResend, with the "
+            "ExecIDs a sent; the report of an order placed afterwards is sent unmarked"
+        ),
+        with_publishers=True,
+        with_drop_copy=True,
+        drop_copy_check=DropCopyCheck.MOVED_WHILE_THE_NEW_PUBLISHER_IS_BEHIND,
+        skip_baseline_orders=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
     # 163 -- a drop copy client logged on when the trading day ends is logged out, and both instances of the drop copy gateway
     # stop (docs/venue/start_and_end_of_day.md, section 4.4). The client is sent the copy of one acknowledgement, to show its
     # session works; the operator then closes the market and enters the end of day. The client must be sent a Logout whose
@@ -8461,6 +8487,121 @@ def check_drop_copy_moved_to_the_other_instance(prefix: Path, args) -> None:
     log("  the report of an order placed after the logon was sent unmarked, with no gap in the numbering -- OK")
     copier.close()
     member.close()
+
+
+def publisher_that_cannot_ask_environment(prefix: Path, publisher: str, flag: Path) -> dict[str, str]:
+    """The environment that makes every request of the matching engine publisher @p publisher to a sequencer fail while flag exists, as a send
+    on a reset connection does, so that it is sent none of the WAL. Once the flag is removed its next connection works."""
+    library = prefix / "lib" / "libblock_sends_to_ports.so"
+    if not library.is_file():
+        die(f"{library} is not installed; it is built with the sequencer and installed by devsetup.sh")
+    config = prefix / "etc" / "matching_engine_publisher" / f"{publisher}.toml"
+    ports = [installed_toml_section_value(config, section, "port") for section in ("sequencer_wal", "sequencer_wal_secondary")]
+    return {"LD_PRELOAD": str(library), "PUBSUB_TEST_BLOCK_PORTS": ",".join(ports), "PUBSUB_TEST_BLOCK_FLAG": str(flag),
+            "PUBSUB_TEST_BLOCK_CONFIRMATION": str(block_confirmation(flag)), "PUBSUB_TEST_BLOCK_MODE": "break"}
+
+
+def killed_and_confirmed_dead(name: str, proc_by_name: dict, what: str) -> None:
+    """Kills the component @p name, and ends the scenario unless it was running and is now gone."""
+    process = proc_by_name.get(name)
+    if process is None or process.poll() is not None:
+        die(f"{what}: {name} is not running, so it cannot be killed")
+    log(f"  SIGKILL -> {name} (PID {process.pid})")
+    process.kill()
+    process.wait()
+    if Path(f"/proc/{process.pid}").exists():
+        die(f"{what}: {name} (PID {process.pid}) is still running after SIGKILL")
+    log(f"  {name} confirmed dead")
+
+
+# How long instance b is left with its subscription unanswered in scenario 185, in seconds: long enough for a publisher that accepted
+# subscriptions while it held nothing to have accepted this one.
+_NEW_PUBLISHER_KEPT_BEHIND_SECONDS = 3.0
+
+
+def check_drop_copy_moved_while_the_new_publisher_is_behind(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *,
+                                                            bin_dir: Path, log_dir: Path, block_flag: Path) -> None:
+    """Scenario 185: a drop copy client moves from instance a to instance b while the publisher that has just taken the lead holds none of the
+    day's records. The reports a sent must be sent again only marked PossResend (97) = Y, which needs the publisher to have caught up before
+    it says what its newest record is."""
+    what = "drop copy moved while the new publisher is behind"
+    tag = f"behind-{datetime.now().strftime('%H%M%S')}"
+
+    def start_again(name: str, extra_environment: dict[str, str] | None = None) -> None:
+        _, bin_name, config = next(entry for entry in launch_table if entry[0] == name)
+        process = launch_app(name, bin_name, config, bin_dir, log_dir, extra_environment=extra_environment)
+        proc_by_name[name] = process
+        app_procs[[entry[0] for entry in app_procs].index(name)] = (name, process)
+
+    leads_now = [name for name in _PUBLISHERS if await_expectation(expect_leads(name), 0.0, 0)[0]]
+    if len(leads_now) != 1:
+        die(f"{what}: one publisher was to have taken the lead as the venue started; these did: {leads_now}")
+    old_leader = leads_now[0]
+    new_leader = next(name for name in _PUBLISHERS if name != old_leader)
+
+    killed_and_confirmed_dead(new_leader, proc_by_name, what)
+    for path in publisher_wal_directory(prefix, new_leader.rsplit("_", 1)[1]).glob("*"):
+        if path.is_file():
+            path.unlink()
+    block_flag.touch()
+    started_from = _TEST_EVENTS.mark()
+    start_again(new_leader, publisher_that_cannot_ask_environment(prefix, new_leader, block_flag))
+    if not await_expectation(expect_follows(new_leader), args.recovery_timeout, started_from)[0]:
+        die(f"{what}: {new_leader}, started again, did not follow {old_leader}")
+    deadline = time.monotonic() + args.recovery_timeout
+    while not block_confirmation(block_flag).exists() and time.monotonic() < deadline:
+        time.sleep(0.1)
+    if not block_confirmation(block_flag).exists():
+        die(f"{what}: no request of {new_leader} to a sequencer was made to fail, so it may have been sent the WAL, and nothing would be tested")
+    log(f"  {new_leader} started again with an empty WAL, and its requests to the sequencers fail -- OK")
+
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+    copier = logged_on_drop_copy_client(prefix, 1, what, "a")
+    first_ids = [f"{tag}-{index}" for index in range(5)]
+    place_new_orders(member, first_ids, args.recovery_timeout, what)
+    from_a = receive_copies(copier, first_ids, args.recovery_timeout, what)
+    copier.close()
+    log(f"  instance a sent a copy of each of the {len(first_ids)} acknowledgements -- OK")
+
+    killed_from = _TEST_EVENTS.mark()
+    killed_and_confirmed_dead(old_leader, proc_by_name, what)
+    if not await_expectation(expect_leads(new_leader), args.failover_timeout, killed_from)[0]:
+        die(f"{what}: {new_leader} did not take the lead within {args.failover_timeout:.0f}s of {old_leader} being killed")
+    log(f"  {new_leader} leads, and holds none of the day's records")
+
+    copier = FixRawClient("127.0.0.1", drop_copy_listen_port(prefix, "b"), DROP_COPY_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    copier.connect()
+    copier.logon(reset_seq_num=True)
+    answer = copier.receive_until("A", "5", timeout=_RAW_LOGON_TIMEOUT)
+    if answer is None or answer.get(35) != "A":
+        copier.close()
+        die(f"{what}: the drop copy client could not log on to instance b: it was answered with {answer}")
+    early = copier.receive_until("8", timeout=_NEW_PUBLISHER_KEPT_BEHIND_SECONDS)
+    if early is not None:
+        die(f"{what}: instance b sent a report while the only publisher held no record: {early}")
+    block_flag.unlink()
+    log(f"  the client logged on to instance b, was sent no report for {_NEW_PUBLISHER_KEPT_BEHIND_SECONDS:.0f}s, and {new_leader} may now ask the "
+        "sequencers")
+
+    from_b = receive_copies(copier, first_ids, args.recovery_timeout, what)
+    unmarked = [cl_ord_id for cl_ord_id, copy in from_b.items() if copy.get(97) != "Y"]
+    if unmarked:
+        die(f"{what}: instance b sent {unmarked} without PossResend (97=Y); instance a had already sent each to the client")
+    different = [cl_ord_id for cl_ord_id in first_ids if from_a[cl_ord_id].get(17) != from_b[cl_ord_id].get(17)]
+    if different:
+        die(f"{what}: instance b's copies of {different} have other ExecIDs than instance a's")
+    log(f"  instance b sent the {len(from_b)} reports instance a had sent, each marked PossResend and with the same ExecID -- OK")
+
+    after_ids = [f"{tag}-after"]
+    place_new_orders(member, after_ids, args.recovery_timeout, what)
+    if receive_copies(copier, after_ids, args.recovery_timeout, what)[after_ids[0]].get(97) == "Y":
+        die(f"{what}: the copy of {after_ids[0]}, placed after the client logged on to instance b, was marked PossResend")
+    if copier.receive_numbering_faults:
+        die(f"{what}: the drop copy client saw its numbering broken: {copier.receive_numbering_faults}")
+    log("  the report of an order placed afterwards was sent unmarked, with no gap in the numbering -- OK")
+    copier.close()
+    member.close()
+    start_again(old_leader)
 
 
 def refused_logon_text(port: int, comp_id: str, what: str) -> str:
@@ -16595,6 +16736,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_gateway_types(prefix)
             elif scenario.drop_copy_check == DropCopyCheck.MOVED_TO_THE_OTHER_INSTANCE:
                 check_drop_copy_moved_to_the_other_instance(prefix, args)
+            elif scenario.drop_copy_check == DropCopyCheck.MOVED_WHILE_THE_NEW_PUBLISHER_IS_BEHIND:
+                check_drop_copy_moved_while_the_new_publisher_is_behind(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir,
+                                                                        log_dir=log_dir, block_flag=block_flag)
             elif scenario.drop_copy_check == DropCopyCheck.HEARTBEATS_AND_TEST_REQUESTS:
                 check_heartbeats_and_test_requests(prefix)
             elif scenario.drop_copy_check == DropCopyCheck.END_OF_DAY:

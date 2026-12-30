@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <replication_messages.hpp>
@@ -47,6 +48,19 @@ void WalFollowerClient::on_declined(const ConnectionID& /*connection*/) {}
 
 void WalFollowerClient::on_leader_changed(const ConnectionID& connection) {
     ask(connection);
+}
+
+void WalFollowerClient::ask_again() {
+    // With no connection to ask on, it is the request made on the next one that has to be answered.
+    caught_up_ = false;
+    std::vector<int> connections;
+    connections.reserve(request_numbers_.size());
+    for (const auto& request : request_numbers_) {
+        connections.push_back(request.first);
+    }
+    for (const int connection : connections) {
+        ask(ConnectionID{connection});
+    }
 }
 
 void WalFollowerClient::on_started(const ConnectionID& connection, const WalFollowStartedView& started) {
