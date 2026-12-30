@@ -92,6 +92,7 @@ send_every_report = true
 automatic_recovery_limit_seconds = 12
 orders_held_at_most_seconds = 4
 engine_stall_limit_seconds = 3
+gateway_outage_alarm_after_seconds = 7
 
 [end_of_day]
 publishers = 2
@@ -494,6 +495,20 @@ TEST(SequencerConfigurationLoaderTest, RejectsAStallLimitThatWithItsQueryOutlast
     std::string sections(required_sections);
     const std::string limit = "engine_stall_limit_seconds = 3";
     sections.replace(sections.find(limit), limit.size(), "engine_stall_limit_seconds = 4");
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
+    EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
+}
+
+TEST(SequencerConfigurationLoaderTest, ReadsHowLongEveryGatewayOfAProtocolMayBeDown) {
+    EXPECT_EQ(load_with_gateways(one_gateway).gateway_outage_alarm_after_seconds, 7);
+}
+
+TEST(SequencerConfigurationLoaderTest, RejectsAGatewayOutageAlarmWithNoWait) {
+    std::string sections(required_sections);
+    const std::string wait = "gateway_outage_alarm_after_seconds = 7";
+    sections.replace(sections.find(wait), wait.size(), "gateway_outage_alarm_after_seconds = 0");
     pubsub_itc_fw::TomlConfiguration toml;
     const auto [ok, error] = toml.load_string(sections + one_gateway);
     ASSERT_TRUE(ok) << error;

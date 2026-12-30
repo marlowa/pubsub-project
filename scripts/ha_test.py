@@ -1994,6 +1994,9 @@ class Scenario(NamedTuple):
     # When True, every component is started a second time while it runs. Each second copy must stop at once, and leave the running
     # copy's files alone.
     second_copies_refused: bool = False
+    # When True, one FIX gateway instance is killed, then the other, then one is started again: an operator must be told of the loss of
+    # both, and of the return, and not of the loss of one.
+    every_fix_gateway_lost: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -7125,6 +7128,29 @@ _SCENARIOS: list[Scenario] = [
         with_publishers=True,
         with_drop_copy=True,
         second_copies_refused=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 186 -- every FIX gateway instance is lost, and an operator is told.
+    #
+    # docs/availability/gateway_ha.md, "When no instance of a gateway is up, an operator is told". One instance is killed first and left
+    # dead for longer than the alarm's wait, which must raise nothing, because its members can log on to the other. Then the other is
+    # killed. The leading sequencer must say so once, after the wait and not before; the binary gateway's member must go on
+    # trading; and the sequencer must say so again when an instance is back.
+    Scenario(
+        number=186,
+        short_name="every_fix_gateway_lost",
+        description="Both instances of the FIX gateway are down, one after the other, and one of them comes back",
+        expected_outcome=(
+            "the loss of one instance raises no alarm; the loss of both is reported once, after the configured wait; a binary member goes on "
+            "trading; and the return of an instance is reported"
+        ),
+        gateway_b=True,
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        every_fix_gateway_lost=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -12653,6 +12679,72 @@ def check_second_copies_refused(prefix: Path, bin_dir: Path, running: dict[str, 
     log("  an order placed afterwards is accepted -- OK")
 
 
+# How long after the wait an alarm about the gateways may come, in seconds: the sequencer looks once a second.
+_GATEWAY_OUTAGE_MARGIN = 3.0
+
+
+def check_every_fix_gateway_lost(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                 log_dir: Path) -> None:
+    """Scenario 186."""
+    what = "every FIX gateway lost"
+    leader = "sequencer_primary"
+    config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
+    wait = float(installed_toml_section_value(config, "recovery", "gateway_outage_alarm_after_seconds"))
+    fix_protocol = 1
+
+    def told(message: str, since: int, timeout: float, settle: bool = False):
+        return component_event(leader, "sequencer_test_events", message, since, timeout, settle=settle, protocol=fix_protocol)
+
+    def protocols_down() -> float:
+        return float(sequencer_metric(config, "sequencer_gateway_protocols_down"))
+
+    began = _TEST_EVENTS.mark()
+    if not has_happened(expect_connection_made("fix_order_gateway_b", leader), _LOGON_TIMEOUT):
+        die(f"{what}: fix_order_gateway_b never connected to {leader}")
+    member = logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what)
+
+    killed_and_confirmed_dead("fix_order_gateway_b", proc_by_name, what)
+    time.sleep(wait + _GATEWAY_OUTAGE_MARGIN)
+    if told("GatewayOutageBegan", began, 0.0, settle=True) is not None or protocols_down() != 0:
+        die(f"{what}: {leader} raised the alarm although fix_order_gateway_a was up")
+    log(f"  one instance has been down for {wait + _GATEWAY_OUTAGE_MARGIN:.0f}s, and no alarm was raised -- OK")
+
+    began = _TEST_EVENTS.mark()
+    killed_at = time.monotonic()
+    killed_and_confirmed_dead("fix_order_gateway_a", proc_by_name, what)
+    member.close()
+    outage = told("GatewayOutageBegan", began, wait + _GATEWAY_OUTAGE_MARGIN)
+    after = time.monotonic() - killed_at
+    if outage is None:
+        die(f"{what}: {leader} did not report within {wait + _GATEWAY_OUTAGE_MARGIN:.0f}s that no FIX gateway is up")
+    if outage.milliseconds_down < wait * 1000 or outage.instances != 2 or outage.sessions != 1:
+        die(f"{what}: {leader} reported {outage}; it was to say that both instances had been down for at least {wait:.0f}s, and that 1 session ended")
+    if protocols_down() != 1:
+        die(f"{what}: the gauge sequencer_gateway_protocols_down reads {protocols_down()} during the outage, not 1")
+    log(f"  the loss of both was reported {after:.1f}s after the second was killed, with the one member session it ended -- OK")
+
+    status, replies, output = run_binary_client(bin_dir, binary_gateway_listen_port(prefix), "--cl-ord-id", f"no-fix-{datetime.now():%H%M%S}")
+    if status != 0 or len(replies) != 1:
+        die(f"{what}: a binary member's order was not answered once while no FIX gateway was up:\n{output}")
+    log("  a binary member's order is accepted meanwhile -- OK")
+
+    returned = _TEST_EVENTS.mark()
+    for name in ("fix_order_gateway_a", "fix_order_gateway_b"):
+        _, bin_name, gateway_config = next(entry for entry in launch_table if entry[0] == name)
+        proc_by_name[name] = launch_app(name, bin_name, gateway_config, bin_dir, log_dir)
+        app_procs[[entry[0] for entry in app_procs].index(name)] = (name, proc_by_name[name])
+        if name == "fix_order_gateway_a":
+            back = told("GatewayOutageEnded", returned, args.recovery_timeout)
+            if back is None:
+                die(f"{what}: {leader} did not report that a FIX gateway is up again")
+            if back.milliseconds_down < outage.milliseconds_down:
+                die(f"{what}: {leader} said the outage lasted {back.milliseconds_down} ms, less than when it raised the alarm")
+    if told("GatewayOutageBegan", returned, 0.0, settle=True) is not None or protocols_down() != 0:
+        die(f"{what}: {leader} still says that no FIX gateway is up")
+    logged_on_raw_member(prefix, MEMBER_COMP_ID, MEMBER_PASSWORD, what).close()
+    log(f"  the return of an instance was reported, after {back.milliseconds_down / 1000:.1f}s with none, and a member can log on again -- OK")
+
+
 def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -> None:
     """Scenario 183."""
     what = "binary member falls silent"
@@ -15977,6 +16069,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 check_binary_reports_lost_on_the_way(prefix, bin_dir)
             else:
                 check_binary_member_names_each_kind_of_number(prefix, bin_dir)
+
+        # ── Every instance of the FIX gateway lost (BUG-0281) ─────────────────
+        if scenario.every_fix_gateway_lost:
+            log("=== Both FIX gateway instances are killed, one after the other ===")
+            check_every_fix_gateway_lost(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
 
         # ── A second copy of each program (BUG-0408) ─────────────────────────
         if scenario.second_copies_refused:

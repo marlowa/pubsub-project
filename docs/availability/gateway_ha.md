@@ -399,8 +399,8 @@ session is still served by one instance.
   and neither is worth paying while a replay is rare.
 - **Disaster recovery.** A second site is not a third gateway instance. It is an open design question in the
   [roadmap](../roadmap.md).
-- **What happens to members' orders when their gateways are down for longer than the grace period?**
-  [BUG-0281](../bug_list.md#bug_0281). The next section sets out the question and the recommendation.
+- **What happens to members' orders when their gateways are down for longer than the grace period?** They are cancelled, as for any other
+  lost session. The next section gives the reasons, and says how an operator is told.
 
 ### When the gateways are down and the rest of the venue is not
 
@@ -444,7 +444,7 @@ members' day orders. If that proves too harsh, the remedy is a longer default gr
 was away. A FIX member can, by a ResendRequest, and a binary member is sent the reports it missed when it logs
 on ([A binary member names the last report it received](a_binary_member_names_the_last_report_it_received.md)).
 
-**When no instance of a gateway is up, an operator is told (decided 23 November 2026; to be built).** The members on
+**When no instance of a gateway is up, an operator is told (R-0256).** The members on
 it are told by their own sessions dropping, as above. The venue as a whole must also be told, because a whole class of
 members cannot trade, and that needs a person to decide what to do. The venue does not halt by itself: it cannot tell
 an outage of its own gateways from a fault in the network outside them, and a halt would stop the members who can
@@ -454,15 +454,21 @@ still trade as well.
    connection to it, so it knows at any moment which are up, and it is the one place that sees every gateway at once.
 2. **The outage is every instance of one protocol down at once,** both FIX gateway instances, for example. One instance
    down is a loss of resilience, reported as it is now: its members can log on at the other.
-3. **After a short wait, set in the sequencer's configuration,** a few seconds, so that an instance restarted at once,
+3. **After a short wait, set in the sequencer's configuration** as `[recovery] gateway_outage_alarm_after_seconds`, 10 seconds, so that an instance restarted at once,
    or a sequencer that has just taken the lead and is waiting for the gateways to connect, does not raise it.
 4. **How the operator is told.** One line at Critical, which reaches syslog, where production monitoring raises its
    alarms: it names the protocol, how long every instance has been down, and how many members' sessions were bound to
-   it. It is logged once when the outage begins, not repeatedly, and a second line at Critical says when the first
-   instance is back and how long the outage lasted. Beside it, a gauge of the protocols with no instance up, for
+   the last instances. It is logged once when the outage begins, not repeatedly, and a second line at Critical says when the first
+   instance is back and how long the outage lasted. Beside it, a gauge of the protocols with no instance up,
+   `sequencer_gateway_protocols_down`, for
    dashboards and alert rules where Prometheus is used, and a test event, so that a scenario can check it. Metrics are
    never the only way an operator hears of it, because Prometheus is optional.
 5. **The venue does nothing else.** It trades on for every member still connected; members' grace periods run on, as
    decided above; an operator who decides to halt uses the venue-wide halt that exists.
-6. **Scenarios.** Every FIX gateway instance stopped: the alarm after the wait, and the second line when one is started
-   again. One instance stopped: no alarm.
+6. **The end of the day is not an outage.** Once the end-of-day end is in the WAL the gateways stop, as they should, and the sequencer
+   reports nothing about them.
+7. **A new leading sequencer** starts the wait again. If the outage is still going on when the wait is over, it reports it too, because an
+   operator may be watching only that sequencer.
+
+`GatewayOutageRule` in `applications/sequencer` decides what is reported and when. `ha_test.py` scenario 186 kills one FIX gateway instance,
+which must raise nothing, then the other, which must be reported after the wait, and then starts them again.

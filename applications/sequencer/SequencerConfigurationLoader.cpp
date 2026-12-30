@@ -311,6 +311,11 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
         }
         toml.get_required_except("recovery.engine_stall_limit_seconds", config.engine_stall_limit_seconds);
         check_engine_stall_limit(config);
+        toml.get_required_except("recovery.gateway_outage_alarm_after_seconds", config.gateway_outage_alarm_after_seconds);
+        if (config.gateway_outage_alarm_after_seconds < 1) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: recovery.gateway_outage_alarm_after_seconds must be >= 1, got " +
+                                                        std::to_string(config.gateway_outage_alarm_after_seconds));
+        }
         toml.get_required_except("end_of_day.publishers", config.end_of_day_publishers);
         if (config.end_of_day_publishers < 0) {
             throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: end_of_day.publishers must not be negative, got " +

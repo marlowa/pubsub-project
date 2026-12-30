@@ -3,18 +3,17 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 38 (12 defects, 26 tasks) |
-| Closed | 370 |
+| Open | 37 (12 defects, 25 tasks) |
+| Closed | 371 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-2 high, 28 medium, 8 low.
+1 high, 28 medium, 8 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
 | [BUG-0222](#bug_0222) | high     | task   | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
-| [BUG-0281](#bug_0281) | high     | task   | No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
 | [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium   | task   | A member cannot ask the venue what it is holding |
@@ -1277,42 +1276,6 @@ time. Only if they are, huge pages for the large tables, with the choice between
 made from measurements. And the allocators' huge-page path exercised by a test on a machine with huge pages reserved.
 To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
 
-### BUG-0281: No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built {#bug_0281}
-
-| | |
-|---|---|
-| Severity | high |
-| Kind | task |
-| Found | 2026-11-21 |
-| Recorded | 2026-11-21 |
-| How | Andrew's review of gateway availability, with Codex |
-| Impact | If every instance of one protocol's gateway goes down, the members using that protocol cannot trade, and their day orders are cancelled when their grace periods run out, and nothing tells an operator that it has happened |
-| Description | When a member's gateways go down, the sequencer gives the member a grace period and then cancels its day orders. It was decided on 22 November 2026 that this happens whatever the cause, including an outage of the venue's own gateways. Still to be built is the alarm that tells an operator when no gateway has come back |
-
-**The question.** When a member's gateway instances are down because of a fault in the venue, the sequencer starts
-each of the member's sessions' cancel-on-disconnect grace periods, as it does for any lost gateway, and cancels the
-session's day orders when it runs out. Whether that is right for an outage the venue caused, or whether the grace period
-should stop, is not decided. Set out in full in [gateway_ha.md](availability/gateway_ha.md), section "When the gateways
-are down and the rest of the venue is not".
-
-**Decided (22 November 2026): the grace period goes on running whatever the cause,** which is what the sequencer does
-now; Andrew chose the recommendation. The member asked not to have live orders it cannot manage; the venue cannot reliably tell its own
-gateways' failure from a network fault; and the halt for a total loss of the gateways can then be the ordinary halt,
-which leaves the book as it is.
-
-**What is wanted, decided 23 November 2026: an operator is told; the venue does not halt by itself.** The leading
-sequencer notices when every configured instance of one protocol's gateway has been disconnected for longer than a
-short wait set in its configuration, logs one line at Critical, which reaches syslog, when that begins and another when
-the first instance is back, and keeps a gauge and sends a test event beside it. The design is in
-[gateway_ha.md](availability/gateway_ha.md), under "When no instance of a gateway is up, an operator is told". Chosen by
-Andrew over the venue halting by itself.
-
-**Left before this entry closes:** that alarm, built, and its two scenarios: every FIX gateway instance stopped, and
-one instance stopped, which must raise nothing.
-
-What it depended on is done: a binary member learns, after reconnecting, which of its orders were
-cancelled while it was away ([BUG-0046](#bug_0046)). To be done after the bugs agreed before it ([bug_review.md](bug_review.md)).
-
 ### BUG-0283: Parts of the framework library that the venue runs every day are not reached by any test {#bug_0283}
 
 | | |
@@ -1931,6 +1894,29 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0281: No alarm tells an operator when every instance of one protocol's gateway is down; the alarm is designed and not built {#bug_0281}
+
+| | |
+|---|---|
+| Severity | high |
+| Kind | task |
+| Found | 2026-11-21 |
+| Recorded | 2026-11-21 |
+| Fixed | 2026-12-30 -- the leading sequencer logs at Critical when every instance of one protocol's gateway has been down for 10 seconds, and again when one is back |
+| How | Andrew's review of gateway availability, with Codex |
+| Impact | If every instance of one protocol's gateway goes down, the members using that protocol cannot trade, and their day orders are cancelled when their grace periods run out, and nothing tells an operator that it has happened |
+| Description | When a member's gateways go down, the sequencer gives the member a grace period and then cancels its day orders. It was decided on 22 November 2026 that this happens whatever the cause, including an outage of the venue's own gateways. Still to be built is the alarm that tells an operator when no gateway has come back |
+
+**What was done.** `GatewayOutageRule` in `applications/sequencer` decides what is reported and when, and the leading sequencer logs it at Critical, sets the
+gauge `sequencer_gateway_protocols_down`, and sends a test event. The wait is `[recovery] gateway_outage_alarm_after_seconds`. The loss of
+one instance while another is up raises nothing, and neither do gateways that stop once the trading day has ended. The venue goes on trading. The rule is
+R-0256 in the functional specification, and the reasons are in [gateway_ha.md](availability/gateway_ha.md), "When no instance of a gateway is
+up, an operator is told". What happens to members' orders meanwhile is there too: their grace periods run whatever the cause of the loss.
+
+**How it is tested.** Scenario 186 kills one FIX gateway instance and requires no alarm, kills the other and requires one after the wait and not
+before, has a binary member trade meanwhile, and starts them again. With the rule made to ignore the instance that is up, on purpose, the scenario fails at its
+first check. The end of the day and a change of leading sequencer are checked by `GatewayOutageRuleTest`, not by a scenario.
 
 ### BUG-0325: A drop copy client that moves to the other instance while the publishers change leader may be sent some reports again unmarked {#bug_0325}
 

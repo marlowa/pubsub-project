@@ -80,6 +80,10 @@ orders_held_at_most_seconds = ${shared_orders_held_at_most_seconds}
 # sequencer, leading, judges that it has stopped working. See
 # docs/availability/a_matching_engine_that_stops_working.md, section 4.4.
 engine_stall_limit_seconds = ${shared_engine_stall_limit_seconds}
+# How long every gateway instance of one protocol, FIX or binary, may be down before this sequencer,
+# leading, tells an operator. See docs/availability/gateway_ha.md, "When no instance of a gateway is up,
+# an operator is told".
+gateway_outage_alarm_after_seconds = ${shared_gateway_outage_alarm_after_seconds}
 
 [end_of_day]
 # How many matching engine publishers the leading sequencer waits for after the end-of-day begin: it

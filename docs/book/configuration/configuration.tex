@@ -509,6 +509,10 @@ sequencer asks the engine for its progress once a second, so the limit must be a
 so that one late answer cannot make the engine seem stopped; and the limit plus one second must be
 no more than \texttt{orders\_held\_at\_most\_seconds}, so that a member waits no longer for the
 venue to act on a stopped engine than for any change of leading engine. \\
+\texttt{recovery.gateway\_\allowbreak{}outage\_\allowbreak{}alarm\_\allowbreak{}after\_\allowbreak{}seconds} & How long every gateway instance of one
+protocol, FIX or binary, may be down before the leading sequencer tells an operator that the members who use
+it cannot trade (\reqref{R-0256}). It should be longer than a gateway takes to be started again, and
+shorter than the members' grace periods, after which their day orders are cancelled. At least 1. \\
 \texttt{end\_of\_day.publishers} & How many matching engine publishers the leading sequencer waits
 for at the end of the day: it records the end of the day only once this many have said their copy
 of the log holds every record up to the start of the end of the day, or once the next setting's time

@@ -15,8 +15,8 @@
 #  Message ids 180 to 189, 210 to 215, 219 to 222, and 224 to 229 are the
 #  sequencer's, within the range 170 to 229 set aside for applications'
 #  test events; 216 to 218 are the matching engine's. That range is full,
-#  so the sequencer's further events take 240 to 249, which no message
-#  definition in the project uses. No two files may use the same id: the
+#  so the sequencer's further events take 240 to 244, and 256 and 257, which
+#  no other message definition in the project uses. No two files may use the same id: the
 #  listener refuses to start if they do.
 # ============================================================
 
@@ -447,4 +447,28 @@ message CommandRecordHaltWritten (id=244, version=1)
     i64 entries # the entries the record holds
     i64 capacity # the most it can hold
     i64 open_orders_capacity # the most orders that can be resting at once, each of which still has room for its cancel
+end
+
+# ------------------------------------------------------------
+#  256 -- GatewayOutageBegan
+#  The leading sequencer told an operator, in its Quill log at
+#  Critical, that no instance of one protocol's gateway has been up for
+#  longer than [recovery] gateway_outage_alarm_after_seconds
+#  (docs/availability/gateway_ha.md). Sent once for each outage.
+# ------------------------------------------------------------
+message GatewayOutageBegan (id=256, version=1)
+    i16 protocol # which protocol, from fix_common/GatewayIds.hpp
+    i64 instances # how many instances of its gateway are configured
+    i64 milliseconds_down # how long none had been up
+    i64 sessions # how many members' sessions ended when the last instances were lost
+end
+
+# ------------------------------------------------------------
+#  257 -- GatewayOutageEnded
+#  An instance of the protocol's gateway is up again, after a
+#  GatewayOutageBegan from the same sequencer, and an operator was told.
+# ------------------------------------------------------------
+message GatewayOutageEnded (id=257, version=1)
+    i16 protocol # which protocol, from fix_common/GatewayIds.hpp
+    i64 milliseconds_down # how long none was up
 end

@@ -285,6 +285,19 @@ whichever instance it is logged on to.
   \covers{ha_test:23}
 \end{requirement}
 
+\begin{requirement}{R-0256}{An operator is told when no gateway of one protocol is up}
+  Where every configured instance of the FIX gateway, or of the binary gateway, has been down for longer than a
+  configured time, the leading sequencer shall log so once at Critical, naming the protocol, and
+  shall log at Critical again when an instance is back. The loss of one instance while another is up shall not
+  raise this alarm, and neither shall the gateways stopping once the trading day has ended. The
+  venue shall go on trading for every other member.
+  \rationale{The members who use that protocol cannot reach the venue at all, and their day orders are
+  cancelled as their grace periods run out. A person has to decide what to do. The venue does
+  not halt trading by itself, because it cannot tell the loss of its own gateways from a fault in
+  the network outside them, and a halt would stop the members who can still trade.}
+  \covers{ha_test:186}
+\end{requirement}
+
 \subsection{Logging on}
 \label{subsec:gateway_logon}
 

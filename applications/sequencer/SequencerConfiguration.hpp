@@ -316,6 +316,15 @@ struct SequencerConfiguration {
     int32_t engine_stall_limit_seconds{3};
 
     /**
+     * @brief How long every gateway instance of one protocol may be down before this instance, leading, tells an operator.
+     *        `[recovery] gateway_outage_alarm_after_seconds`.
+     *
+     * Longer than an instance takes to be started again, and than the gateways take to connect to a sequencer that has just taken
+     * the lead, so that neither raises the alarm (GatewayOutageRule).
+     */
+    int32_t gateway_outage_alarm_after_seconds{10};
+
+    /**
      * @brief How many matching engine publishers the leading sequencer waits for at the end of day.
      *        `[end_of_day] publishers`.
      *

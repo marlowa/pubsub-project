@@ -49,6 +49,7 @@
 #include "EngineReportPosition.hpp"
 #include "FirmShares.hpp"
 #include "GatewayIds.hpp"
+#include "GatewayOutageRule.hpp"
 #include "HaltAndVoidRequests.hpp"
 #include "KeptReports.hpp"
 #include "MemberSessions.hpp"
@@ -913,6 +914,13 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // docs/venue/dividing_the_sequencer_and_matching_engine.md).
     EnginePresence presence_{std::chrono::seconds{config_.orders_held_at_most_seconds}, std::chrono::seconds{config_.automatic_recovery_limit_seconds},
                              presence_links_, get_logger()};
+
+    // Decides when an operator is told that every gateway instance of one protocol is down
+    // (docs/availability/gateway_ha.md, "When no instance of a gateway is up, an operator is told").
+    GatewayOutageRule gateway_outage_{configured_gateways(config_), std::chrono::seconds{config_.gateway_outage_alarm_after_seconds}};
+    pubsub_itc_fw::GaugeHandle gateway_outages_gauge_;
+    /// Tells an operator what GatewayOutageRule says there is to tell. Once a second.
+    void report_gateway_outages();
 
     // Whether the engine orders are routed to works: asked for its position once a second while this instance leads and
     // the engine takes orders, and judged by StalledEngineRule

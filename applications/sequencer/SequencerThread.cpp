@@ -273,6 +273,10 @@ void SequencerThread::on_initial_event() {
         "sequencer_thread", "sequencer_following_engine_without_progress_seconds",
         "How long the matching engine that follows has gone without applying a command while the leading engine moved on. Above the stall limit "
         "the venue has no working standby engine: a loss of resilience, not of service");
+    gateway_outages_gauge_ = get_reactor().metrics().register_gauge(
+        "sequencer_thread", "sequencer_gateway_protocols_down",
+        "How many protocols, FIX and binary, have had no gateway instance up for longer than the alarm's wait, as the leading sequencer sees it. "
+        "Members who use such a protocol cannot trade. Expected to be 0");
     engine_longest_without_progress_gauge_ = get_reactor().metrics().register_gauge(
         "sequencer_thread", "sequencer_engine_longest_without_progress_seconds",
         "The longest this sequencer, leading, has seen the matching engine orders are routed to go without applying a command it had, or without "
@@ -540,6 +544,7 @@ void SequencerThread::on_connection_established(pubsub_itc_fw::ConnectionID id) 
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "SequencerThread: gateway protocol={} instance={} connection {} established",
                    endpoint->protocol, endpoint->instance, id.get_value());
         reports_.gateway_connected(endpoint->protocol, endpoint->instance, id);
+        gateway_outage_.connected(endpoint->protocol, endpoint->instance, std::chrono::steady_clock::now());
         start_requests_kept_for(endpoint->protocol, endpoint->instance);
         // Tell it the acceptance state straight away. A transition-only design gets exactly
         // this case wrong: a gateway starting during an outage would otherwise assume the
@@ -681,6 +686,7 @@ void SequencerThread::on_connection_lost(const pubsub_itc_fw::ConnectionID& id, 
         for (const fix_common::SessionIdentity& identity : ended) {
             session_ended(identity, LoggedOutFlag{LoggedOutFlag::ConnectionLost});
         }
+        gateway_outage_.lost(protocol, instance, static_cast<int64_t>(ended.size()), std::chrono::steady_clock::now());
     } else if (engine_routing_.is_engine_connection(id)) {
         serving_.engine_connection_lost(id);
         presence_.catch_up_ended(id);
@@ -1514,6 +1520,7 @@ void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
         check_engine_absence();
         carry_out_due_session_cancels();
         carry_out_due_phase_change();
+        report_gateway_outages();
         return;
     }
 
@@ -1654,6 +1661,10 @@ void SequencerThread::on_role_changed(pubsub_itc_fw_app::Role new_role, int32_t 
     // Reports held for sessions not yet announced are the new leader's to send: it forwards what it kept while following.
     if (stops_leading) {
         reports_.stopped_leading();
+        gateway_outage_.stopped_leading();
+    }
+    if (new_role == pubsub_itc_fw_app::Role::leader) {
+        gateway_outage_.started_leading(std::chrono::steady_clock::now());
     }
     // Reading the engines' reports is paused only while leading: a follower keeps every report it is sent.
     update_report_reading();
@@ -2439,6 +2450,7 @@ void SequencerThread::after_noting(const VenueStateFromTheWal::Noted& noted, Ven
         // From now on every other component stops, so their leaving is expected: no Warning, no halt for an absent engine,
         // and no Error for a follower gone (docs/venue/start_and_end_of_day.md, section 4.4, item 5).
         note_the_day_has_ended();
+        gateway_outage_.note_the_day_has_ended();
         presence_.note_the_day_has_ended();
         if (replicated_wal_.has_value()) {
             replicated_wal_->note_the_day_has_ended();
@@ -3409,6 +3421,28 @@ int64_t SequencerThread::following_engine_instance() const {
         return 1;
     }
     return 0;
+}
+
+void SequencerThread::report_gateway_outages() {
+    for (const GatewayOutageRule::Report& outage : gateway_outage_.check(std::chrono::steady_clock::now())) {
+        const std::string_view protocol = outage.protocol == gateway_ids::fix_order_gateway ? "FIX" : "binary";
+        const int64_t milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(outage.lasted).count();
+        // Critical, so that both reach syslog and the people who run the venue: only they can decide what to do.
+        if (outage.kind == GatewayOutageRule::Report::Kind::OutageBegan) {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                       "SequencerThread: no {} gateway has been up for {:.1f} s: every one of the {} configured is down, and {} member session(s) ended when "
+                       "the last went. Members who use it cannot trade, and their day orders are cancelled as their grace periods run out. Trading goes on "
+                       "for every other member; an operator must decide what to do",
+                       protocol, static_cast<double>(milliseconds) / 1000.0, outage.instances, outage.sessions);
+            report(pubsub_itc_fw_app::GatewayOutageBegan{outage.protocol, outage.instances, milliseconds, outage.sessions});
+        } else {
+            PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Critical,
+                       "SequencerThread: a {} gateway is up again, after {:.1f} s with none: members who use it can log on and trade", protocol,
+                       static_cast<double>(milliseconds) / 1000.0);
+            report(pubsub_itc_fw_app::GatewayOutageEnded{outage.protocol, milliseconds});
+        }
+    }
+    gateway_outages_gauge_.set(static_cast<double>(gateway_outage_.outages()));
 }
 
 void SequencerThread::judge_following_engine() {

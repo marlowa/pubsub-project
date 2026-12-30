@@ -37,6 +37,7 @@ target_sources(sequencer PRIVATE
         EngineAbsenceRule.hpp
         EnginePresence.hpp
         EngineRoutedStamp.hpp
+        GatewayOutageRule.hpp
         HaltAndVoidRequests.hpp
         KeptReports.hpp
         MemberSessions.hpp
@@ -159,6 +160,7 @@ add_executable(sequencer_tests
         tests/EngineAbsenceRuleTest.cpp
         tests/RecoveryLimitRuleTest.cpp
         tests/StalledEngineRuleTest.cpp
+        tests/GatewayOutageRuleTest.cpp
         tests/BarredEngineRuleTest.cpp
         tests/KeptReportStoreTest.cpp
         tests/ReportsHeldForUnknownSessionsTest.cpp

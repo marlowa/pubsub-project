@@ -582,6 +582,16 @@ orders_held_at_most_seconds = 5
 # (docs/availability/a_matching_engine_that_stops_working.md, section 4.4, decision 2).
 engine_stall_limit_seconds = 3
 
+# How long every gateway instance of one protocol, FIX or binary, may be down before the leading
+# sequencer tells an operator that the members who use it cannot trade. It is longer than a gateway
+# takes to be started again, and than the gateways take to connect to a sequencer that has just taken
+# the lead, so that neither raises the alarm. Members' day orders are cancelled when their
+# grace periods run out, 30 seconds after the loss unless a member asked for another time, so the
+# alarm must come well before that. At least 1. Declared once here: both sequencers of the pair must
+# use the same figure (docs/availability/gateway_ha.md, "When no instance of a gateway is up, an
+# operator is told").
+gateway_outage_alarm_after_seconds = 10
+
 # The longest the leading sequencer waits, after the end-of-day begin, for the follower sequencer
 # and the matching engine publishers to hold every record up to it, before it writes the
 # end-of-day end with a copy still incomplete (docs/venue/start_and_end_of_day.md, section 4.2,
