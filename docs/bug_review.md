@@ -14,10 +14,10 @@ There are 31 open entries, and each is judged below. The figures:
 |---|---|
 | Breach of a named principle | 2: BUG-0119, BUG-0410; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 3: BUG-0121, BUG-0283, BUG-0069 |
-| Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
+| Decision needed from Andrew | 3: BUG-0229, BUG-0322, BUG-0411 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
-| Investigation | 10 |
+| Investigation | 9 |
 | Test or tool | 8 |
 
 **The decisions that would unblock the most.**
@@ -100,8 +100,8 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0356](bug_list.md#bug_0356) | No component has been seen to miss the end of the day; in the one run that came closest, it arrived 24 seconds after it was written |
 | [BUG-0314](bug_list.md#bug_0314) | It is a property no model checks yet; no run has shown the leading engine stop acting on commands |
 | [BUG-0113](bug_list.md#bug_0113) | The WAL is kept whole for the day and archived at the end of it, so its size is bounded by one day's trading, and the disk is sized to hold it. The recovery service that serves resends from its own store is decided, and is the largest piece of work after the plan |
+| [BUG-0411](bug_list.md#bug_0411) | Other members' orders are delayed for about 100 ms behind the cancel of 100,000 orders; nothing is lost |
 | [BUG-0216](bug_list.md#bug_0216) | A cost of a few microseconds at the median, within the venue's measured latency |
-| [BUG-0291](bug_list.md#bug_0291) | Other members' orders are delayed while one member is sent 100,000 reports at once; nothing is lost |
 | [BUG-0089](bug_list.md#bug_0089), [BUG-0059](bug_list.md#bug_0059), [BUG-0242](bug_list.md#bug_0242), [BUG-0060](bug_list.md#bug_0060) | Each is something the venue does not yet offer, stated in the specification or the entry; none is a fault in what it does |
 | [BUG-0362](bug_list.md#bug_0362) | Each check it would add can be run by hand before a release |
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
@@ -143,7 +143,7 @@ review recommends working on them.
 
 ## 1. Leadership, leases and the arbiters
 
-Five entries.
+Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -162,6 +162,7 @@ Four entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
+| [BUG-0411](bug_list.md#bug_0411): when a member with 100,000 open orders is cancelled, other members' orders wait up to about 100 ms | **Decision needed** | Scenario 132 with the gateway's count of late orders read every 50 ms, 30 December 2026: every late order was behind the cancel | Whether to have the sequencer write such a cancel as several commands, or to limit how many orders one member may have open, or neither |
 | [BUG-0113](bug_list.md#bug_0113): a request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it; lowered to medium on 28 November 2026, since the reads no longer hold up orders | **Decided**, its first step built | Since 23 November 2026 both reads are made by the sequencer's reading thread (`ha_test.py` scenarios 131 and 132), and `scripts/check_standards.py` permits neither on the sequencer's thread | The recovery service |
 | [BUG-0332](bug_list.md#bug_0332): with four sessions, orders still occasionally take over 10 milliseconds, from a stall of the follower sequencer and from the leading sequencer's thread being slow to take its messages | **Investigation** | Two of eight load runs on 11 December 2026, after BUG-0175 was fixed: 216 and 13 orders over 10 ms, from different causes | Runs with both sequencers sampled and the scheduler's events recorded, to find each cause |
 | [BUG-0356](bug_list.md#bug_0356): a component still catching up on the day's records when the trading day ends can miss the end of the day | **Investigation** | In one run on 21 December 2026 the end of the day arrived 24 seconds after it was written, and a publisher may stop after 10; none has been seen to miss it | A run in which the recorder does not hold the leading publisher up |
@@ -183,16 +184,15 @@ of it. BUG-0216 is a measurement.
 
 ## 4. The sequencer's handling of reports
 
-One entry.
+Zero entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0291](bug_list.md#bug_0291): while one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 ms | **Investigation** | Scenario 132, 23 November 2026: median 95 microseconds, 99.9th percentile 93 to 96 ms, while 100,000 reports were sent in about 400 ms | The delay attributed by measurement, stage by stage |
 
 
 ## 5. The gateways and what a member sees
 
-Nine entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -205,7 +205,7 @@ with the rest.
 
 ## 6. The framework: reactor, timers, allocators and threads
 
-Sixteen entries.
+Seven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -224,7 +224,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Eighteen entries.
+Eight entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -243,7 +243,7 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Twelve entries.
+Three entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|

@@ -441,8 +441,8 @@ _UNDELIVERED_ORDERS = 2000
 # wait for an acknowledgement may be, as a share of how long the read took. A read on the thread that sequences orders
 # holds up every order that arrives during it, which is more than one in a hundred of them here: measured on 23 November
 # 2026, a 122 ms read gave a 99th percentile of 66 ms, 54% of the read. Read off that thread, the 99th percentile was
-# 7.4 ms against a 408 ms read, 2%. The longest single wait does not tell the two apart: a few orders wait about 100 ms
-# either way, while the same processes forward the 100,000 reports (docs/bug_list.md, BUG-0291).
+# between 0.13 and 0.15 ms against reads of about 500 ms, on 30 December 2026. The longest single wait says nothing of the read: the trading
+# member's first orders wait up to 35 ms before the gateway has them, two seconds before the read starts (docs/bug_list.md, BUG-0291).
 _LONG_READ_ORDERS = 100_000
 # Scenario 168: the orders of the member that reads at once, enough for several batches of reports from the WAL.
 _QUICK_MEMBER_ORDERS = 2_000
@@ -492,7 +492,7 @@ _REPORTS_TO_RESEND = 40_000
 _STILL_ARRIVING_ORDERS = 20_000
 _LONG_READ_RATE = 2000
 _LONG_READ_SECONDS = 10
-_LONG_READ_LATENCY_SHARE = 0.25
+_LONG_READ_LATENCY_SHARE = 0.05
 # Scenario 134: the orders a FIX member places and has cancelled by logging out, so that its session holds twice as many
 # reports, an acknowledgement and a cancel for each, all of which it then asks to be sent again; a second FIX member on
 # the same gateway trading meanwhile, at _RESEND_TRADER_RATE orders a second for _RESEND_TRADER_SECONDS seconds, as the
@@ -16289,11 +16289,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
                 if _TEST_EVENTS.wait_for(cancelled, timeout=_LOAD_CANCELS_TIMEOUT, since=placed_from) is None:
                     die(f"{what}: the matching engine did not cancel the member's orders when it logged out, so it is owed nothing.")
                 log(f"  the member's {orders:,} orders were cancelled while it was away -- OK")
-            if not long_read and not still_arriving:
+            if not still_arriving:
                 # The engine has sent every cancel report, and the sequencer writes each as it arrives; a moment more, so
                 # that all of them are in the WAL before the member returns and every one is an undelivered report. A
                 # cancel report written after the session binds again is a live report, which section 3 of the design
-                # does not order against the others.
+                # does not order against the others. In the long read, the trading member would otherwise begin while the
+                # cancel reports are still arriving, and its first orders would wait behind them for up to about 100 ms, which
+                # has nothing to do with the read (docs/bug_list.md, BUG-0291).
                 time.sleep(_RAW_CLIENT_SETTLE)
 
             load = None

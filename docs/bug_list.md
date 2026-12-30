@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 410 |
+| Bugs recorded | 411 |
 | Open | 31 (12 defects, 19 tasks) |
-| Closed | 379 |
-| Next id | BUG-0411 |
+| Closed | 380 |
+| Next id | BUG-0412 |
 
 ## Open bugs by severity
 
@@ -24,7 +24,6 @@
 | [BUG-0184](#bug_0184) | medium   | defect | A paused connection sometimes went on delivering, failing PauseReadingIntegrationTest about one run in five |
 | [BUG-0242](#bug_0242) | medium   | task   | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0283](#bug_0283) | medium   | task   | Parts of the framework library that the venue runs every day are not reached by any test |
-| [BUG-0291](#bug_0291) | medium   | defect | While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds |
 | [BUG-0314](#bug_0314) | medium   | task   | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium   | task   | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0332](#bug_0332) | medium   | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
@@ -37,6 +36,7 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
+| [BUG-0411](#bug_0411) | medium   | defect | When a member with 100,000 open orders is cancelled, other members' orders wait up to about 100 milliseconds |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1240,39 +1240,6 @@ as not run are test events only the sequencer and the matching engine send, whic
 3. Each new test made to fail on purpose before it is trusted, and `coverage_baseline.txt` regenerated in the same
    commit.
 
-### BUG-0291: While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds {#bug_0291}
-
-| | |
-|---|---|
-| Severity | medium |
-| Found | 2026-11-23 |
-| Recorded | 2026-11-23 |
-| How | `ha_test.py` scenario 132, written for [BUG-0113](#bug_0113) |
-| Impact | One member's recovery slows other members who did nothing to cause it, which is unfair to them. The usual wait for an acknowledgement is about 95 microseconds; while a large answer is being sent, some orders wait a thousand times that. After a fault that disconnects many members together, there are many large answers one after another, at a time when members most want to trade. No order is lost |
-| Description | While the sequencer's reading thread sends one member a large batch of its reports, other members' orders wait longer for their acknowledgements, some for about 100 milliseconds. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
-
-**What was measured, 23 November 2026.** Scenario 132: a member owed 100,000 undelivered reports logs on again while a
-binary member trades at 2,000 orders a second. The reading thread reads and sends the 100,000 reports in about 408
-milliseconds. The trading member's waits for an acknowledgement, over its 20,000 orders: median 95 microseconds, 99th
-percentile 7.4 milliseconds, 99.9th percentile 96 milliseconds, longest 106 milliseconds.
-
-**What those figures mean while the answer is being sent.** They are shares of the whole ten seconds of the test, and the
-answer took 0.4 seconds of it, in which the member sent about 800 orders. About 200 orders waited 7.4 milliseconds or
-more, and about 20 waited 96 or more. If those fell within the 0.4 seconds, which was not measured, one order in four
-sent at that time waited 7 milliseconds or more, and one in forty about 100.
-
-**Not yet known: why.** The thread that sequences orders no longer reads the WAL for the answer. One candidate is the
-sequencer process's reactor, which carries every send of the process: the reading thread gives it 100,000 report
-messages in about 400 milliseconds, and the order path's own sends wait behind them in its queue. Another is the FIX
-gateway relaying the same 100,000 reports. Neither has been measured.
-
-**Also not known.** Whether anything limits how often one member can ask for a large answer. If nothing does, a member
-could slow the others by asking again and again.
-
-**What is wanted.** The delay attributed by measurement, stage by stage along the order path, as
-[latency_findings.md](operations/latency_findings.md) does for the order path; then, if it is the reactor's queue, the
-reading thread sending an answer at a pace the order path's sends are not held up by.
-
 ### BUG-0361: No one has checked that each of the framework library's tests fails when the code it tests is broken {#bug_0361}
 
 | | |
@@ -1729,7 +1696,63 @@ with high availability on, sends no report until it knows whether it leads, so s
 number of reports an engine may hold; or it records, for its next process, the command its incomplete catch-up started after, and that
 process sends again every report after it, marked as a possible repeat.
 
+### BUG-0411: When a member with 100,000 open orders is cancelled, other members' orders wait up to about 100 milliseconds {#bug_0411}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-30 |
+| Recorded | 2026-12-30 |
+| How | Measuring BUG-0291 with scenario 132 |
+| Impact | One member's logout or lost connection slows members who did nothing to cause it. The usual wait for an acknowledgement is about 92 microseconds; behind such a cancel some orders wait a thousand times that. No order is lost |
+| Description | The cancel of all of a member's orders is one command, and commands are applied one after another. Orders that arrive while the matching engine is cancelling, and while the reports of the cancels pass through the sequencers, wait until it is done |
+
+**What was measured, 30 December 2026.** A member with 100,000 open orders logs out, and another member starts to trade at 2,000 orders a second
+as soon as the matching engine has cancelled them. In three runs, between 210 and 225 of its first orders waited more than 1
+millisecond, and between 111 and 126 more than 50. Read stage by stage, those orders reach the leading sequencer in under 5 milliseconds; some
+leave it more than 5 milliseconds old; and their reports come back to it more than 50 milliseconds old, because they stand behind the cancel
+reports on the way from the engine. This covers only what follows the cancel itself. An order that arrives while the engine is still
+cancelling waits for the rest of the cancel as well, which was not measured.
+
+**Why it is so.** Every command is applied in the one order the sequencer gave it (V1), and a cancel of a member's orders is one command. The engine
+carries it out in pieces of 2,000 orders so that it goes on dealing with leases and queries, and applies no other command between the
+pieces ([pacing_the_engines_reports.md](availability/pacing_the_engines_reports.md), section 7.2).
+
+**What could be done.** The sequencer could write such a cancel as several commands, each for at most a given number of the session's orders,
+with other members' commands numbered between them. Both engines would still apply the same commands in the same order. The member's
+orders would then be cancelled over a slightly longer time, and one could trade in between. A limit on how many orders one member may have
+open would bound the delay instead. Which is wanted, if either, is a decision.
+
 ## Closed
+
+### BUG-0291: While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds {#bug_0291}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-11-23 |
+| Recorded | 2026-11-23 |
+| Fixed | 2026-12-30 -- not a defect: measured, no order waits even 1 millisecond while the 100,000 reports are sent. The waits seen in November come from the cancel of the member's orders, which is BUG-0411 |
+| How | `ha_test.py` scenario 132, written for [BUG-0113](#bug_0113) |
+| Impact | One member's recovery slows other members who did nothing to cause it, which is unfair to them. The usual wait for an acknowledgement is about 95 microseconds; while a large answer is being sent, some orders wait a thousand times that. After a fault that disconnects many members together, there are many large answers one after another, at a time when members most want to trade. No order is lost |
+| Description | While the sequencer's reading thread sends one member a large batch of its reports, other members' orders wait longer for their acknowledgements, some for about 100 milliseconds. The thread that sequences orders is not held up, and the cause of the delay has not been measured |
+
+**What was measured, 30 December 2026.** Scenario 132, with the binary gateway's count of late round trips read every 50 milliseconds. In
+each of three runs, every order that waited more than 1 millisecond, between 210 and 225 of them, was among the first few hundred the trading
+member sent. The other member logged on again, and was sent its 100,000 reports, two seconds later, and no order was late then.
+
+**Where the waits came from.** The trading member began as soon as the matching engine had cancelled the other member's 100,000 orders, while
+the reports of those cancels were still on their way through the sequencers. Its first orders waited behind them, for up to about 100
+milliseconds. That is a delay to other members, but of another kind and with another cause, and is BUG-0411.
+
+**With the two apart.** Scenario 132 has the trading member begin once every cancel report is in the WAL. In five runs its median wait was
+91 to 92 microseconds and its 99th percentile 131 to 145 microseconds, over ten seconds that include the large answer, which took about
+half a second; and the gateway counted no round trip above 1 millisecond in the two runs in which its count was read. The load client itself
+measures up to 35 milliseconds for the first 68 orders it sends, which the gateway does not see, so they wait before they reach it or in the
+client; that too is before the other member returns. The scenario fails if the 99th percentile is above 5% of the time the answer took.
+
+**How often a member can ask.** Nothing limits it, and one member's answers are sent one after another, never together. Since an answer holds
+up no order, asking again and again does not slow the others. Large answers to many members at the same moment were not measured.
 
 ### BUG-0409: A matching engine that missed a record in the middle of a catch-up asked again only for what came after it, and then followed or led without it {#bug_0409}
 
