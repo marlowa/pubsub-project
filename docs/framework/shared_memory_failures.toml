@@ -1,0 +1,219 @@
+# Everything that can fail in a connection through shared memory, in every way it can fail, whatever the other threads are doing at the time.
+#
+# scripts/check_shared_memory_failures.py takes every combination of a thing, a way it can fail and a situation, and refuses the file if one
+# has no answer or has two. It takes the values in the memory from the headers, so a new one has to be added here. It also refuses a test or
+# a model that does not exist, and a combination of a finished stage that has only a plan.
+#
+# An [[answer]] is for every combination of its things, ways and situations. "every" stands for all of them. It says what must happen, and has
+# one of:
+#   tests and models   what shows that it happens
+#   stage and planned  the stage in which it is to be built and tested, and how
+#   cannot_happen      the reason it cannot
+
+# The stages described in shared_memory_between_programs.md that are finished: 1 is the ring buffer inside one program, 2 is two programs
+# sharing it, 3 is the sequencer and the matching engine.
+stages_finished = 1
+
+[situations]
+"all awake" = "no thread is asleep, and no message has been begun and not completed"
+"reader asleep" = "the reading thread sleeps until there is a message"
+"writer waiting" = "a sending thread sleeps until there is room"
+"message unfinished" = "slots have been reserved for a message that is not complete"
+"closing" = "one program has been told that the connection is closed, and the other has not"
+
+# The kinds of thing, and the ways each can fail.
+[kinds]
+"value" = ["one wrong value", "hostile"]
+"thread" = ["stops for ever", "is held up and goes on"]
+"program" = ["dies", "is frozen and goes on"]
+"event" = ["happens"]
+
+# The values are the names in SharedRingBufferSenderPart.hpp and SharedRingBufferReaderPart.hpp. "words" is there the header and the content
+# of each message.
+[things]
+"layout_version" = "value"
+"slot_count_when_made" = "value"
+"published_reserved_position" = "value"
+"writer_waits_for_room" = "value"
+"read_position" = "value"
+"reader_sleeps" = "value"
+"marks" = "value"
+"words: the header of a message" = "value"
+"words: the content of a message" = "value"
+"a sending thread" = "thread"
+"the reading thread" = "thread"
+"the sending program" = "program"
+"the receiving program" = "program"
+"the socket closes though both programs run" = "event"
+"the news that a connection has closed comes after the next one is made" = "event"
+"a stranger takes the place of one of the programs" = "event"
+"the memory cannot be made" = "event"
+"the memory passed on is not the size or kind expected" = "event"
+"the memory is made shorter" = "event"
+"the whole machine is lost" = "event"
+
+[[answer]]
+things = ["layout_version", "slot_count_when_made"]
+ways = ["one wrong value", "hostile"]
+situations = "every"
+must_happen = "Nothing changes after the connection is made. A wrong value while it is being made means that shared memory is not used, and a socket is."
+stage = 2
+planned = "Two programs, one of which states another version or another number of slots, before and after the connection is made."
+
+[[answer]]
+things = ["published_reserved_position", "writer_waits_for_room", "read_position", "reader_sleeps", "marks"]
+ways = ["one wrong value"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "No message is lost, mixed with another or taken twice. Either messages go on, or the connection is closed."
+tests = ["SharedRingBufferEveryOrderTest.NoSingleDamageAtAnyPointLosesOrMixesAMessageOrStopsTheConnectionUnnoticed", "SharedRingBufferDamageStressTest.WithOneValueDamagedNoMessageIsLostOrMixedAndTheConnectionNeverStopsUnnoticed"]
+models = ["RingBufferAdversaryDamage", "RingBufferAdversaryDamageTwoWriters", "RingBufferDamage"]
+
+[[answer]]
+things = ["words: the header of a message"]
+ways = ["one wrong value"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "The message is refused and the connection closed, unless the value is written over or never read."
+tests = ["SharedRingBufferEveryOrderHeaderTest.NoDamageToAHeaderAtAnyPointLosesOrMixesAMessage"]
+models = ["RingBufferAdversaryDamage", "RingBufferDamage"]
+
+[[answer]]
+things = ["words: the content of a message"]
+ways = ["one wrong value", "hostile"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "A message of the right length is handed on with the content that was there, as it would be from a socket. The program that receives it checks it as it checks any message."
+tests = ["SharedRingBufferHostileTest.AHostileSenderCanOnlySendFalseMessagesOrBeRefused"]
+models = []
+
+[[answer]]
+things = ["published_reserved_position", "writer_waits_for_room", "marks", "words: the header of a message"]
+ways = ["hostile"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "The reader uses no memory but the connection's, takes no message longer than it allows, and always returns. It hands on false messages or refuses them."
+tests = ["SharedRingBufferHostileTest.AHostileSenderCanOnlySendFalseMessagesOrBeRefused"]
+models = []
+
+[[answer]]
+things = ["read_position", "reader_sleeps"]
+ways = ["hostile"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "The sender uses no memory but the connection's, and always returns. It sends, finds no room, or refuses the position."
+tests = ["SharedRingBufferHostileTest.AHostileReaderCanOnlyStopTheSender"]
+models = []
+
+[[answer]]
+things = ["published_reserved_position", "writer_waits_for_room", "read_position", "reader_sleeps", "marks", "words: the header of a message", "words: the content of a message"]
+ways = "every"
+situations = ["closing"]
+must_happen = "The program that has been told uses the memory no more. The other finishes what is complete, as if the connection were open, and then closes too."
+stage = 2
+planned = "Two programs, with values changed after one of them has closed the socket."
+
+[[answer]]
+things = ["a sending thread"]
+ways = ["stops for ever"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "If it had begun a message that holds up another, the connection is closed at the time limit. Otherwise the other messages go on."
+tests = ["SharedRingBufferEveryOrderTest.AThreadThatStopsForEverAtAnyPointHoldsUpNothingUnnoticed"]
+models = ["RingBufferAdversaryWriterStops"]
+
+[[answer]]
+things = ["the reading thread"]
+ways = ["stops for ever"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "A sender finds the ring buffer full. It is told so, or sleeps, and nothing unread is written over."
+tests = ["SharedRingBufferEveryOrderTest.AThreadThatStopsForEverAtAnyPointHoldsUpNothingUnnoticed"]
+models = ["RingBufferSleep"]
+
+[[answer]]
+things = ["a sending thread", "the reading thread"]
+ways = ["is held up and goes on"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "Every message arrives once, whole and in order, and no thread is left asleep."
+tests = ["SharedRingBufferEveryOrderTest.NothingIsLostMixedOrForgottenInAnyOrder", "SharedRingBufferStressTest.EveryMessageOfTwoWritersArrivesWholeAndInOrderAndNoThreadIsForgotten", "SharedRingBufferBothWaysStressTest.CommandsAndReportsNeverWaitForOneAnother"]
+models = ["RingBuffer", "RingBufferSleep", "RingBufferAdversary"]
+
+[[answer]]
+things = ["a sending thread", "the reading thread"]
+ways = "every"
+situations = ["closing"]
+must_happen = "The memory is not released while the thread may still use it, and the next connection has other memory."
+stage = 2
+planned = "Threads held up or stopped at every step of closing, under AddressSanitizer. RingBufferReconnect has shown it for the design."
+
+[[answer]]
+things = ["the sending program"]
+ways = ["dies"]
+situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
+must_happen = "Every message complete before it died is taken, and the one it was writing never is."
+tests = ["SharedRingBufferEveryOrderTest.WhateverWasCompleteWhenTheWritersDiedAtAnyPointIsTaken"]
+models = ["RingBuffer", "RingBufferAdversary"]
+
+[[answer]]
+things = ["the receiving program"]
+ways = ["dies"]
+situations = "every"
+must_happen = "The sender learns of it from the socket, wakes any thread that waits for room, and lets go of the memory."
+stage = 2
+planned = "The receiving program is killed at random moments, over and over. RingBufferSleep and RingBufferAdversary have shown it for the design."
+
+[[answer]]
+things = ["the sending program", "the receiving program"]
+ways = ["is frozen and goes on"]
+situations = "every"
+must_happen = "The other closes the connection when it has waited too long. The frozen program, when it goes on, finds the socket closed, and what it writes is seen by nobody."
+stage = 2
+planned = "Each program is stopped with SIGSTOP and let run again at random moments. RingBufferReconnect has shown it for the design."
+
+[[answer]]
+things = ["the sending program"]
+ways = ["dies"]
+situations = ["closing"]
+must_happen = "The same as when the connection closes first."
+stage = 2
+planned = "The sending program is killed just after the socket has been closed."
+
+[[answer]]
+things = ["the socket closes though both programs run", "the news that a connection has closed comes after the next one is made"]
+ways = "every"
+situations = "every"
+must_happen = "Both let go of the memory and connect again with other memory. Each command is applied once and in order."
+stage = 2
+planned = "The socket is closed at random moments, over and over, and the news of it held back. RingBufferReconnect has shown it for the design."
+
+[[answer]]
+things = ["a stranger takes the place of one of the programs", "the memory passed on is not the size or kind expected"]
+ways = "every"
+situations = ["all awake"]
+must_happen = "The connection is refused with an Error before the memory is used."
+stage = 2
+planned = "A program run as another user, and one that passes on memory of another size, without the seals, or that is an ordinary file."
+
+[[answer]]
+things = ["a stranger takes the place of one of the programs", "the memory passed on is not the size or kind expected", "the memory cannot be made"]
+ways = "every"
+situations = ["reader asleep", "writer waiting", "message unfinished", "closing"]
+cannot_happen = "It happens only while a connection is being made, before any message is sent on it."
+
+[[answer]]
+things = ["the memory cannot be made"]
+ways = "every"
+situations = ["all awake"]
+must_happen = "An alarm is raised, and the program uses a socket and goes on trading."
+stage = 3
+planned = "The scenario of the venue in which the memory cannot be made."
+
+[[answer]]
+things = ["the memory is made shorter"]
+ways = "every"
+situations = "every"
+must_happen = "The operating system refuses, because the memory is sealed."
+stage = 2
+planned = "Each program tries to shorten the memory, and to map for writing the part that is not its own."
+
+[[answer]]
+things = ["the whole machine is lost"]
+ways = "every"
+situations = "every"
+must_happen = "The programs on the other machine take over, as they do when the two are joined by a socket. Nothing in the memory is needed."
+stage = 3
+planned = "The scenario of the venue in which the leading sequencer and engine are killed together."

@@ -311,6 +311,9 @@ those the other writer has completed. If the thread never goes on and its progra
 So the reader looks at the published reserved position too. When slots have been reserved and the message there is still not complete **after a time limit**, the reader says so at Error and
 closes the connection. The limit must be far longer than a thread is ever held up in normal running, because closing a healthy connection costs a catch-up. One second is proposed, to be settled by the trial.
 
+A sending thread takes slots in its own program's memory first, and then publishes that they are taken, which is what starts the reader's clock. If it stopped for ever between the two, the reader would see nothing reserved, and another
+sender could find the ring buffer full and wait for ever. So a sender that finds it full publishes what has been reserved, whoever reserved it, before it waits.
+
 ### A connection is lost and made again quickly
 
 The news that a connection has closed and the news of the next one reach a thread through its queue, some time after they happen. The next connection may itself have closed before the thread
@@ -463,17 +466,18 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferSleep` | 3 | 2 messages | 3 | 21,542,703 |
 | `RingBufferSleep` | 3 | 2 messages | 2 | 5,039,715 |
 | `RingBufferSleep` | 2 | 4 messages | 6 | 1,783,524 |
-| `RingBufferAdversary`, nothing damaged | 2 | 2 messages | 2 | 967,016 |
-| `RingBufferAdversary`, one value damaged | 1 | 2 messages | 3 | 264,076 |
+| `RingBufferAdversary`, nothing damaged | 2 | 2 messages | 2 | 979,486 |
+| `RingBufferAdversary`, one value damaged | 1 | 2 messages | 3 | 264,132 |
 | `RingBufferAdversary`, one value damaged | 2 | 2 messages | 1 | 596,997 |
+| `RingBufferAdversary`, one writer stopping for ever | 2 | 1 message | 2 | 2,144,567 |
 | `RingBufferDamage` | 1 | 4 slots, messages of up to 2 | 4 | 125,752 |
 | `RingBufferReconnect` | 1 | not limited | 4 commands, over 4 connections | 46,083 |
 | `RingBufferBothWays` | 2 for commands, 1 for reports | 8 commands and 13 reports | 80 commands, each with up to 6 reports | 55,253 |
 
 The venue needs two writers.
 
-**What the models and the tests found.** Five parts of the design above come from them, or from trying to break the design while writing them: the check value in the header, the reading of the reserved position after a copy, the sender's
-own copy of that position, holding the memory from the moment the connection is made, and the reader's look at the position it published. The last was found by a test of the code, in a case no model had: a value damaged while a writer waits for room. The models have it, and `RingBufferAdversary` has damage together with every other failure of a single connection.
+**What the models and the tests found.** Six parts of the design above come from them, or from trying to break the design while writing them: the check value in the header, the reading of the reserved position after a copy, the sender's
+own copy of that position, holding the memory from the moment the connection is made, the reader's look at the position it published, and the publishing of a reservation by a sender that finds the ring buffer full. The reader's look was found by a test of the code, in a case no model had: a value damaged while a writer waits for room. The models have it, and `RingBufferAdversary` has damage together with every other failure of a single connection.
 
 **What no model checks:**
 
@@ -492,14 +496,14 @@ The code is `SharedRingBufferWriter` and `SharedRingBufferReader`, with the two 
 
 - **Each rule by itself** (`SharedRingBufferTest.cpp`). A test can act between any two steps of a thread, so each race and each kind of damage is made to happen on every run.
 - **In every order** (`SharedRingBufferEveryOrderTest.cpp`). Two writers and a reader run the real code, one at a time, and the test chooses which goes on before every single use of the shared memory. It tries every choice, as TLC does for a model.
-  Threads are stopped at most three times in one run when nothing goes wrong, twice when the sending program dies at any point, and once when any single value is damaged at any point, for four mixtures of short and long messages. That is
-  about 8 million runs, in about a minute. `check_standards.py` refuses a use of the shared memory that the test could not act before.
+  Threads are held up at most three times in one run when nothing goes wrong, twice when the sending program dies or one thread stops for ever at any point, and once when any single value is damaged at any point, for four mixtures of short and
+  long messages. That is about 11 million runs, in under two minutes. The test fails if a damage never struck while a thread was asleep, while one waited for room, or while a message was unfinished. `check_standards.py` refuses a use of the shared memory that the test could not act before.
 - **Against a hostile program** (`SharedRingBufferHostileTest.cpp`), described [above](#shared_memory_hostile).
 - **As hard as it can be run** (`SharedRingBufferStressTest.cpp`), with a few slots, so that it is nearly always full or empty, and every thread held up at random between its steps: two writers and a reader that sleep and wake one another;
   commands and reports going opposite ways; and two writers while one value chosen at random is damaged.
 - **ThreadSanitizer** finds nothing. Everything in the shared memory is atomic, so the test also passes ordinary memory from each writer to the reader, and ThreadSanitizer does report a race on that when the orderings are weakened on purpose.
 
-Fifteen faults have been put into the code on purpose, among them each ordering weakened and each needed check taken away, and the tests catch every one. The every-order test shows nothing about the orderings asked of the processor, because in it every step is seen by all at once. The stress tests and ThreadSanitizer are for those.
+Sixteen faults have been put into the code on purpose, among them each ordering weakened and each needed check taken away, and the tests catch every one. The every-order test shows nothing about the orderings asked of the processor, because in it every step is seen by all at once. The stress tests and ThreadSanitizer are for those.
 
 **How long a message takes.** With both ends in one program, both awake, and each on a core of its own, a message of 400 bytes takes 0.22 microseconds from one thread to the other, and 0.28 at the 99th percentile. That is the ring buffer
 alone. It leaves out everything a program does before and after, and is not the time the venue would take.
@@ -529,8 +533,9 @@ Each is made to fail on purpose:
 
 Speed is not enough. Shared memory is adopted for programs on one machine only when all of these are true:
 
-1. **Every combination of failure has an answer.** A table lists each thing that can fail, each way it can fail, and what the other threads are doing at the time. Each entry names the model and the test that cover it, and what must happen.
-   A script refuses an empty entry in every build. The entries come from the code where they can, so that a new value in the memory cannot be added without one.
+1. **Every combination of failure has an answer.** `shared_memory_failures.toml` lists each thing that can fail, each way it can fail, and what the other threads are doing at the time. Each answer says what must happen, and names the test that shows
+   it, or the stage in which it is to be built. In every build `check_shared_memory_failures.py` refuses a combination without an answer, and one of a finished stage that has only a plan. It takes the values in the memory from the code, so that
+   a new one cannot be added without its answers. It cannot tell that a whole kind of failure is missing from the lists, which is what condition 4 is for.
 2. **Each protection has been taken away on purpose, and something failed.**
 3. **Every rule against a [hostile program](#shared_memory_hostile) is built and tested**, with two real programs.
 4. **Random killing, freezing and damage, for hours, finds nothing.** If it finds something, the table was incomplete, and the table is corrected as well as the code.

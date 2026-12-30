@@ -215,6 +215,11 @@ def run_documentation_checks(source_dir):
         description="Checking the documentation for wording that is not to be used",
     )
     run_command(
+        [sys.executable, "scripts/check_shared_memory_failures.py"],
+        cwd=source_dir,
+        description="Checking that every combination of failures of shared memory has an answer",
+    )
+    run_command(
         [sys.executable, "scripts/check_bug_list.py"],
         cwd=source_dir,
         description="Checking the bug list, and every citation of a bug",

@@ -531,6 +531,8 @@ code* is still true. `check_wording.py` refuses words and phrases that readers h
 write instead. They are listed in `scripts/wording_not_to_use.toml`, and a word is added there each time one is corrected. It does not
 look at text marked as code, so a message quoted from a program's log is put in backquotes. It cannot find an unclear word that is not on the list.
 
+`check_shared_memory_failures.py` refuses the [table of what can fail in shared memory](../framework/shared_memory_between_programs.md#shared_memory_conditions) if any combination of failures has no answer.
+
 `check_doc_claims.py` exists because on 2026-08-31 five statements were found to be wrong, none of them by anyone
 reading the documentation. One section was headed "Planned Migration to `fix_codec` (not yet
 done)" five weeks after the migration landed. Another described a form as "not yet built" that

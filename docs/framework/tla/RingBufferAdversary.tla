@@ -16,15 +16,17 @@
 (* other, at any step: a mark, the position in a header, the published     *)
 (* reserved position, the reader's position, or the flag of any thread.    *)
 (* Then a thread that sleeps wakes by itself now and then, and the reader  *)
-(* closes the connection if a reserved message stays incomplete.           *)
+(* closes the connection if a reserved message stays incomplete. With      *)
+(* WriterStops a writer stops for ever at any step instead.                *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Writers, Waiters, Slots, Messages,
     InOrder,         \* TRUE: a write is seen before the thread's next read (memory_order_seq_cst)
     MarkAfterMessage,\* TRUE: a mark is never seen before the message it marks (a release store)
     LookAgain, Spurious,
-    Damages,
-    CheckHeader, CheckAfterCopy, CheckOwnPosition, TimeLimit, WakeByItself \* the rules that answer for damage
+    Damages,         \* how many times a value is overwritten, or a writer stops
+    WriterStops,     \* TRUE: a writer stops for ever, and its program goes on, instead of a value being overwritten
+    CheckHeader, CheckAfterCopy, CheckOwnPosition, TimeLimit, WakeByItself, PublishWhenFull \* the rules that answer for damage
 Reader == "reader"
 Threads == Writers \cup {Reader}
 Empty == <<"empty", 0, 99>>   \* 99: no position, because memory never written to has no right check value
@@ -101,7 +103,10 @@ WRoom(w) == \* saw: the reader's position read before; pos: the reserved positio
             /\ IF reserved < saw[w] + Slots THEN Go(w, "reserve") /\ pos' = [pos EXCEPT ![w] = reserved] /\ UNCHANGED <<died, due, signal>>
                ELSE IF w \in Waiters THEN Go(w, "set_flag") /\ UNCHANGED <<died, due, signal, pos>>
                ELSE Go(w, "queue") /\ Close("closed", w) /\ UNCHANGED pos
-    /\ UNCHANGED <<published, left, reserved, slot, mark, readTo, flag, buffer, sent, saw, next, got, received, tell, told, order>>
+    /\ published' = IF /\ PublishWhenFull /\ saw[w] >= last[w] /\ saw[w] <= reserved
+                       /\ reserved >= saw[w] + Slots /\ published < reserved
+                    THEN reserved ELSE published
+    /\ UNCHANGED <<left, reserved, slot, mark, readTo, flag, buffer, sent, saw, next, got, received, tell, told, order>>
 WReserve(w) == \* a compare-and-exchange, which also makes the thread's earlier writes seen
     /\ pc[w] = "reserve" /\ buffer[w] = <<>>
     /\ IF reserved = pos[w]
@@ -189,8 +194,12 @@ ClearFlag(t) ==
 WakesByItself(t) ==
     /\ WakeByItself /\ left < Damages /\ Alive(t) /\ pc[t] = "asleep" /\ ~signal[t] /\ signal' = [signal EXCEPT ![t] = TRUE]
     /\ UNCHANGED <<published, left, last, reserved, slot, mark, readTo, flag, buffer, pc, sent, pos, saw, next, got, received, tell, died, told, order, due>>
+\* A writer that has stopped for ever. What it wrote before that is still seen.
+Stop(w) ==
+    /\ WriterStops /\ left > 0 /\ died = "none" /\ left' = left - 1 /\ pc[w] \notin {"stopped", "stuck"} /\ Go(w, "stuck")
+    /\ UNCHANGED <<published, last, reserved, slot, mark, readTo, flag, buffer, signal, sent, pos, saw, next, got, received, tell, died, told, order, due>>
 Damage ==
-    /\ left > 0 /\ died = "none" /\ left' = left - 1
+    /\ ~WriterStops /\ left > 0 /\ died = "none" /\ left' = left - 1
     /\ \/ \E i \in 0..(Slots-1), v \in 0..(Total+1) : mark[i] # v /\ mark' = [mark EXCEPT ![i] = v] /\ UNCHANGED <<slot, published, readTo, flag>>
        \/ \E i \in 0..(Slots-1), v \in 0..Total : slot[i][3] # v /\ slot' = [slot EXCEPT ![i][3] = v] /\ UNCHANGED <<mark, published, readTo, flag>>
        \/ \E v \in 0..(Total+1) : published # v /\ published' = v /\ UNCHANGED <<slot, mark, readTo, flag>>
@@ -203,7 +212,7 @@ Step(t) ==
     /\ \/ LookAtQueue(t) \/ SetFlag(t) \/ Wake(t) \/ ClearFlag(t)
        \/ t \in Writers /\ (WLook(t) \/ WRoom(t) \/ WReserve(t) \/ WPublish(t) \/ WWrite(t) \/ WSeeFlag(t) \/ WLookAgain(t))
        \/ t = Reader /\ (RLook \/ RCopy \/ RAfterCopy \/ RRefuse \/ RTell \/ RSeeUsed \/ RSeeFlags \/ RLookAgain)
-Next == (\E t \in Threads : Step(t) \/ Seen(t) \/ WakeForNothing(t)) \/ (\E t \in Threads : WakesByItself(t)) \/ RTimeLimit \/ Damage
+Next == (\E t \in Threads : Step(t) \/ Seen(t) \/ WakeForNothing(t)) \/ (\E t \in Threads : WakesByItself(t)) \/ RTimeLimit \/ Damage \/ (\E w \in Writers : Stop(w))
         \/ Die("reader", {Reader}) \/ Die("writers", Writers)
 Spec == Init /\ [][Next]_vars /\ \A t \in Threads : WF_vars(Step(t)) /\ WF_vars(Seen(t)) /\ WF_vars(WakesByItself(t))
              /\ SF_vars(RTimeLimit) \* strong, because the time passes though the reader wakes now and then
@@ -218,6 +227,10 @@ WriterNeverForgotten ==
       /\ pc[Reader] = "asleep" /\ ~signal[Reader] /\ buffer[Reader] = <<>> /\ reserved = next)
 \* A connection is closed for damage only when there has been damage.
 NeverClosedForNothing == left = Damages => died # "damage"
-EveryMessageTaken == <>(died # "none" \/ Len(received) = Total)
-EndIsNoticed == (died # "none") ~> \A t \in Threads : ~Alive(t) \/ pc[t] = "stopped"
+\* The other writers have done all they had to, and nothing published waits.
+NothingHeldUp == /\ \E w \in Writers : pc[w] = "stuck"
+                 /\ \A w \in Writers : pc[w] \in {"stopped", "stuck"}
+                 /\ published = next
+EveryMessageTaken == <>(died # "none" \/ Len(received) = Total \/ NothingHeldUp)
+EndIsNoticed == (died # "none") ~> \A t \in Threads : ~Alive(t) \/ pc[t] \in {"stopped", "stuck"}
 =============================================================================

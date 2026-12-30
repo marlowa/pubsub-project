@@ -173,6 +173,9 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
             }
             last_read_position_ = read;
             if (reserved + slots > read + slot_count_) {
+                // The slots may be held by a thread that stopped for ever before it published them. The reader's time limit
+                // starts only once they are published, so this thread does it.
+                publish(reserved);
                 return SharedRingBufferSendOutcome::Full;
             }
             observer_(SharedRingBufferStep::WriterFoundRoom);
