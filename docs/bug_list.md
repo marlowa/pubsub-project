@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 33 (11 defects, 22 tasks) |
-| Closed | 375 |
+| Open | 32 (11 defects, 21 tasks) |
+| Closed | 376 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-1 high, 25 medium, 7 low.
+1 high, 24 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -34,7 +34,6 @@
 | [BUG-0361](#bug_0361) | medium   | task   | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium   | task   | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0367](#bug_0367) | medium   | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
-| [BUG-0371](#bug_0371) | medium   | task   | No scenario restarts every instance of a pair together |
 | [BUG-0373](#bug_0373) | medium   | task   | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
@@ -1692,24 +1691,6 @@ spin, and measure how its rate falls as the load rises. If the rate falls in pro
 processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
 the test. If it falls much faster, find what the polling threads are waiting for.
 
-### BUG-0371: No scenario restarts every instance of a pair together {#bug_0371}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-12-25 |
-| Recorded | 2026-12-25 |
-| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
-| Impact | R-0064, that a pair restarted as a whole does not start its generation again at the beginning, is stated and not checked. A defect in it would let a pair agree a generation the venue has already spent, and nothing would show it |
-| Description | When both instances of a pair are restarted together, the generation they agree must not start again at the beginning, or messages from the old generation could be taken as current. No scenario restarts both instances of a pair at once |
-
-**What is wanted.** A scenario that stops both instances of a pair, for example both sequencers, restarts them
-together, and asserts that the generation they agree is above every generation the venue has already used, and that
-nothing sent under an earlier generation is accepted. Requirement R-0064 in the book's arbiter section.
-
-The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
-
 ### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
 
 | | |
@@ -1786,6 +1767,29 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0371: No scenario restarts every instance of a pair together {#bug_0371}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| Fixed | 2026-12-30 -- scenario 188 kills every voter of the sequencer, matching engine and arbiter pairs at once, and requires that neither the sequencers nor the engines use an epoch again |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0064, that a pair restarted as a whole does not start its generation again at the beginning, is stated and not checked. A defect in it would let a pair agree a generation the venue has already spent, and nothing would show it |
+| Description | When both instances of a pair are restarted together, the generation they agree must not start again at the beginning, or messages from the old generation could be taken as current. No scenario restarts both instances of a pair at once |
+
+**How it is tested.** Scenario 188 first has each pair change leader, then kills both sequencers, both matching engines, both arbiters and the
+witness at the same moment, so that nothing running remembers an epoch, and starts them all again. Every epoch at which a sequencer or a
+matching engine then asks to lead, or leads, must be higher than every one its pair had used, and a member's order must be accepted.
+With every epoch file read back as empty, on purpose, the scenario fails because the sequencers use an old epoch again.
+
+**What it does not cover.** The arbiters, the matching engine publishers and the order activity recorders keep no epoch on disk, by design, so
+such a pair does begin again if every voter of the pair restarts together. Nothing outside those pairs and their voters compares their
+epochs, so no receiver refuses anything because of it. The book records this as a gap under R-0064. That a receiver refuses what is sent
+at an older epoch is R-0065, which the book says no scenario covers.
 
 ### BUG-0311: The build reruns only the model configurations that must fail, not the ones that must pass {#bug_0311}
 

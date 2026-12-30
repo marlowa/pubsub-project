@@ -268,8 +268,17 @@ those components rather than of members.
   place is the whole of the guarantee. This chapter does not settle which of the
   two the venue uses. The requirement holds either way, and one of them has to be
   chosen deliberately.}
-  \uncovered{no scenario restarts every instance of a group together}
+  \covers{ha_test:188}
 \end{requirement}
+
+\begin{gap}{}
+  The arbiters, the matching engine publishers and the order activity recorders keep
+  no epoch on disk. Such a pair begins its epochs again if every one of its voters
+  restarts together, which \reqref{R-0064} forbids. It does no harm as the
+  venue is now, because nothing outside the pair and its voters compares the epoch of any of
+  the three. The sequencers and the matching engines keep theirs on disk, and what
+  they send is refused if its epoch is older than one already seen.
+\end{gap}
 
 \begin{gap}{}
   A generation can go backwards. An arbiter that has restarted, and has not been

@@ -2000,6 +2000,9 @@ class Scenario(NamedTuple):
     # When True, the matching engine that follows and both arbiters are stopped with SIGSTOP while a member goes on sending
     # orders, so that nobody renews the leading engine's lease: see check_connected_engine_stops_when_its_lease_runs_out.
     connected_engine_loses_its_lease: bool = False
+    # When True, every instance of every pair, and the witness, are killed at the same moment and started again: see
+    # check_epochs_outlive_every_instance.
+    every_pair_restarted_at_once: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -7178,6 +7181,27 @@ _SCENARIOS: list[Scenario] = [
         me_ha=True,
         recovery_on_primary=True,
         connected_engine_loses_its_lease=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 188 -- every voter dies at the same moment, and no pair uses an epoch again.
+    #
+    # It asserts R-0064 (docs/bug_list.md, BUG-0371). Each pair first changes leader, so that its epoch is past the ones a pair starting from
+    # nothing would use. Then both sequencers, both matching engines, both arbiters and the witness are killed together, so that
+    # nothing running remembers an epoch, and started again. Every epoch at which a sequencer or a matching engine then asks to lead, or leads,
+    # must be higher than every one its pair had used, and the venue must trade. The arbiters are not held to it: they keep no epoch on disk, and
+    # nothing but the arbiters and the witness reads theirs (docs/availability/majority_leases.md, section 6).
+    Scenario(
+        number=188,
+        short_name="every_pair_restarted_at_once",
+        description="Both sequencers, both matching engines, both arbiters and the witness die together and are started again",
+        expected_outcome="neither the sequencers nor the matching engines use again an epoch they had used before, and the venue trades",
+        me_ha=True,
+        recovery_on_primary=True,
+        skip_baseline_orders=True,
+        every_pair_restarted_at_once=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -12716,6 +12740,10 @@ _LEASE_LAPSE_MARGIN = 0.5
 _LEASE_LAPSE_REPORTS_ON_THEIR_WAY = 0.25
 _LEASE_LAPSE_WATCHED = 3.0
 
+# Scenario 188. A pair that begins from nothing first uses epoch 1 or 2, one for each instance, so an epoch a pair has reached before it is
+# killed must be at least this for a pair that forgot it to be caught.
+_EPOCHS_A_NEW_PAIR_USES = 2
+
 
 def check_every_fix_gateway_lost(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
                                  log_dir: Path) -> None:
@@ -12855,6 +12883,93 @@ def check_connected_engine_stops_when_its_lease_runs_out(prefix: Path, proc_by_n
     if len(answered) < len(sent):
         die(f"{what}: {len(sent) - len(answered)} of {len(sent)} orders were not answered within {recovery_timeout:.0f}s of the voters running again")
     log(f"  the voters run again, and all {len(sent)} orders have been answered -- OK")
+
+
+def check_epochs_outlive_every_instance(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                        log_dir: Path) -> None:
+    """Scenario 188."""
+    what = "every pair restarted at once"
+    engines = (resolved(ENGINE_LEADING_AT_START), resolved(ENGINE_FOLLOWING_AT_START))
+    # Each pair with the instance that leads at the start first.
+    pairs = {"arbiter": ("arbiter_primary", "arbiter_secondary"), "sequencer": ("sequencer_primary", "sequencer_secondary"),
+             "matching engine": engines}
+    every_voter = [entry[0] for entry in launch_table if entry[0] == "witness" or any(entry[0] in pair for pair in pairs.values())]
+
+    def start(name: str) -> None:
+        _, bin_name, config = next(entry for entry in launch_table if entry[0] == name)
+        proc_by_name[name] = launch_app(name, bin_name, config, bin_dir, log_dir)
+        app_procs[[entry[0] for entry in app_procs].index(name)] = (name, proc_by_name[name])
+
+    def epochs(pair: tuple[str, ...], since: int) -> list[int]:
+        """The epochs at which an instance of the pair asked to lead, or led, among the events read since then."""
+        library = _TEST_EVENTS.messages
+        return [event.message.epoch for event in _TEST_EVENTS.events[since:] if event.component in pair and (
+            (isinstance(event.message, library.LeaseChanged) and event.message.change == library.LeaseChange.AskingToLead)
+            or (isinstance(event.message, library.RoleChanged) and event.message.to_role == library.LeadershipRole.Leader))]
+
+    beginning = 0
+    for pair, (first, second) in pairs.items():
+        killed_at = _TEST_EVENTS.mark()
+        killed_and_confirmed_dead(first, proc_by_name, what)
+        if not await_expectation(expect_leads(second), args.failover_timeout, killed_at)[0]:
+            die(f"{what}: {second} did not take the lead of the {pair} pair when {first} was killed")
+        start(first)
+        if not await_expectation(expect_started(first), args.recovery_timeout, killed_at)[0]:
+            die(f"{what}: {first} did not start again")
+    log("  each pair has changed leader once, and has both its instances -- OK")
+
+    for name in every_voter:
+        if proc_by_name[name].poll() is not None:
+            die(f"{what}: {name} is not running, so it cannot be killed")
+    for name in every_voter:
+        proc_by_name[name].kill()
+    for name in every_voter:
+        proc_by_name[name].wait()
+        if Path(f"/proc/{proc_by_name[name].pid}").exists():
+            die(f"{what}: {name} is still running after SIGKILL")
+    log(f"  SIGKILL -> {', '.join(every_voter)}, all at once, and each is confirmed dead")
+    # What they sent before they died is read first, so that it is not taken for something their successors said.
+    all_read = time.monotonic() + 1.0
+    while time.monotonic() < all_read:
+        _TEST_EVENTS.pump(0.05)
+    keep_their_epoch = {pair: instances for pair, instances in pairs.items() if pair != "arbiter"}
+    used = {pair: max(epochs(instances, beginning)) for pair, instances in keep_their_epoch.items()}
+    if min(used.values()) < _EPOCHS_A_NEW_PAIR_USES:
+        die(f"{what}: the epochs used so far are {used}; a pair that began again from nothing might use a higher one, so the scenario would test nothing")
+
+    restarted = _TEST_EVENTS.mark()
+    for name in every_voter:
+        start(name)
+    for pair, instances in pairs.items():
+        deadline = time.monotonic() + args.recovery_timeout
+        while not any(await_expectation(expect_leads(name), 0.0, restarted)[0] for name in instances):
+            if time.monotonic() > deadline:
+                die(f"{what}: neither instance of the {pair} pair led within {args.recovery_timeout:.0f}s of being started again")
+            _TEST_EVENTS.pump(0.05)
+    member = None
+    deadline = time.monotonic() + args.recovery_timeout
+    accepted = None
+    while accepted is None and time.monotonic() < deadline:
+        # A logon, or an order, may be refused while the gateway finds its sequencer again, so each is tried afresh.
+        member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+        member.connect()
+        member.logon(reset_seq_num=True)
+        if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is not None:
+            member.new_order_single(f"after-all-{datetime.now():%H%M%S%f}")
+            accepted = member.receive_until("8", timeout=_RAW_REPLY_TIMEOUT)
+            if accepted is not None and accepted.get(39) != "0":
+                accepted = None
+        member.close()
+        _TEST_EVENTS.pump(0.5)
+    if accepted is None:
+        die(f"{what}: no order was accepted within {args.recovery_timeout:.0f}s of the pairs leading again")
+    log("  every pair has a leader again, and a member's order is accepted -- OK")
+
+    for pair, instances in keep_their_epoch.items():
+        since = epochs(instances, restarted)
+        if min(since) <= used[pair]:
+            die(f"{what}: the {pair} pair had used epochs up to {used[pair]}, and used {min(since)} after every instance was started again (R-0064)")
+        log(f"  the {pair} pair had used epochs up to {used[pair]}, and has used {sorted(set(since))} since -- OK")
 
 
 def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -> None:
@@ -16191,6 +16306,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.connected_engine_loses_its_lease:
             log("=== Nobody renews the leading matching engine's lease, while orders go on arriving ===")
             check_connected_engine_stops_when_its_lease_runs_out(prefix, proc_by_name, args.recovery_timeout)
+
+        # ── Every voter of every pair dies at once (R-0064) ───────────────────
+        if scenario.every_pair_restarted_at_once:
+            log("=== Every instance of every pair, and the witness, die at the same moment ===")
+            check_epochs_outlive_every_instance(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
 
         # ── A second copy of each program (BUG-0408) ─────────────────────────
         if scenario.second_copies_refused:
