@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 408 |
-| Open | 35 (11 defects, 24 tasks) |
-| Closed | 373 |
+| Open | 33 (11 defects, 22 tasks) |
+| Closed | 375 |
 | Next id | BUG-0409 |
 
 ## Open bugs by severity
 
-1 high, 26 medium, 8 low.
+1 high, 25 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -26,7 +26,6 @@
 | [BUG-0242](#bug_0242) | medium   | task   | The venue has no list of the instruments it trades, and identifies an instrument on an order only by free-text Symbol |
 | [BUG-0283](#bug_0283) | medium   | task   | Parts of the framework library that the venue runs every day are not reached by any test |
 | [BUG-0291](#bug_0291) | medium   | defect | While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds |
-| [BUG-0311](#bug_0311) | medium   | task   | The build reruns only the model configurations that must fail, not the ones that must pass |
 | [BUG-0314](#bug_0314) | medium   | task   | Nothing checks that a leading matching engine whose follower has died goes on acting on commands |
 | [BUG-0322](#bug_0322) | medium   | task   | What the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided |
 | [BUG-0332](#bug_0332) | medium   | defect | With four sessions, orders still occasionally take over 10 milliseconds, once because the follower sequencer stalled and once because the leading sequencer's thread was slow to take its messages |
@@ -47,7 +46,6 @@
 | [BUG-0280](#bug_0280) | low      | task   | Huge pages are not used for the large tables the order path reads at random, and the allocators' huge-page path has never run on the development machine |
 | [BUG-0296](#bug_0296) | low      | defect | A test of the administration service's subscriber to the technical events sometimes times out waiting for the publisher that leads |
 | [BUG-0301](#bug_0301) | low      | task   | Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are |
-| [BUG-0312](#bug_0312) | low      | task   | The long run of the lease model that matches the code is not repeated on any schedule |
 
 ---
 
@@ -279,50 +277,6 @@ more), in `libraries/pubsub_itc_fw/include/pubsub_itc_fw/VoterPeerContact.hpp`.
 **What to do.** Add a progress property to `FollowerBehindHA.tla`, with the fairness it needs stated as the
 assumptions the findings already list for the leadership models (prompt delivery, a bound on epochs), and model the
 two waits as separate steps if the property depends on their order.
-
-### BUG-0312: The long run of the lease model that matches the code is not repeated on any schedule {#bug_0312}
-
-| | |
-|---|---|
-| Severity | low |
-| Kind | task |
-| Found | 2026-12-06 |
-| Recorded | 2026-12-06 |
-| How | An outside review of the model checking, checked against `docs/availability/tla/findings.md` |
-| Impact | A change to `MajorityLeaseHA.tla` or its configuration could break the result the findings cite for the code, and it would go unnoticed until someone reran the model by hand |
-| Description | The findings cite one run of the lease model as matching the code: promises kept on disk and candidates sending their requests again. TLC visited 413,573,651 states in about 47 minutes and found both safety properties hold. That run is too long for every build, and nothing repeats it |
-
-**Where.** The result is in the table in section 4.2 of `docs/availability/tla/findings.md`, with the chance that two
-states shared a fingerprint (0.4% from the fingerprints seen, 8% by TLC's cautious formula).
-
-**The model has changed since the run.** The run was made on 7 November 2026. On 21 November the leading sequencer's statement was added to
-`MajorityLeaseHA.tla`, behind the constant `SequencerDenies`, which `MajorityLeaseHA.cfg` sets to `FALSE`. With it `FALSE` no action of the
-statement can happen, so the result should be the same, but the model as it is now has not been run with this configuration.
-
-**What to do.** Run the model once more as it is now, and record the result, with a checksum of `MajorityLeaseHA.tla` and of
-`MajorityLeaseHA.cfg` beside it that `scripts/check_doc_claims.py` compares with the files. A later change to either then fails the
-documentation checks until the run has been repeated. A run on a schedule is not wanted: repeating it on a model that has not changed says
-little.
-
-### BUG-0311: The build reruns only the model configurations that must fail, not the ones that must pass {#bug_0311}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-12-06 |
-| Recorded | 2026-12-06 |
-| How | An outside review of the model checking, checked against `CMakeLists.txt` and the scripts |
-| Impact | A change to a specification can stop a property holding where the findings say it holds, and the build stays green |
-| Description | The install step runs `scripts/tla_trace_pages.py`, which reruns every recorded counterexample and fails if one stops failing or its trace changes. Nothing reruns the configurations in which the properties are supposed to hold: `MajorityLeaseHA.cfg`, `FollowerBehindHA.cfg`, and the framework's slab, queue, pool chain, free list and handover checks. `scripts/check_pool_free_list_tla.py` exists, and nothing in the build calls it; the rest are commands written in the findings |
-
-**What to do.** Run the committed passing configurations as they are, not smaller stand-ins: they already finish in
-seconds (slab, queue, handover) or a couple of minutes (pool chain), and a smaller stand-in can pass while the
-configuration the findings cite fails. Run them where the counterexamples are rerun, so that they are skipped, with
-the same message, when Java or `tla2tools.jar` is missing. The long lease run is [BUG-0312](#bug_0312).
-
-The passing results also have no requirement naming them in the functional specification. R-0145 is deliberately
-about the counterexamples, so a new requirement is needed rather than a wider R-0145.
 
 ### BUG-0301: Sixteen functions in the scripts other than `ha_test.py` are long enough to be better split, and are allowed by the list of pylint exceptions until they are {#bug_0301}
 
@@ -1832,6 +1786,50 @@ R-0101 in the book's chapter on the shape of recovery.
 The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
 
 ## Closed
+
+### BUG-0311: The build reruns only the model configurations that must fail, not the ones that must pass {#bug_0311}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| Fixed | 2026-12-30 -- the install step checks every configuration that finishes within minutes, and fails if one gives another result than the one recorded |
+| How | An outside review of the model checking, checked against `CMakeLists.txt` and the scripts |
+| Impact | A change to a specification can stop a property holding where the findings say it holds, and the build stays green |
+| Description | The install step runs `scripts/tla_trace_pages.py`, which reruns every recorded counterexample and fails if one stops failing or its trace changes. Nothing reruns the configurations in which the properties are supposed to hold: `MajorityLeaseHA.cfg`, `FollowerBehindHA.cfg`, and the framework's slab, queue, pool chain, free list and handover checks. `scripts/check_pool_free_list_tla.py` exists, and nothing in the build calls it; the rest are commands written in the findings |
+
+**What was done.** `scripts/check_tla_models.py` runs fifteen configurations: all fourteen of the framework's, and the liveness check of a
+stalled matching engine. One that must hold must do so over the recorded number of distinct states, and one made to fail must break the
+recorded property. The install step runs it after the counterexamples, and it is skipped in the same cases. The first run takes about
+five minutes on 32 cores. A configuration is run again only when its specification, the configuration or `tla2tools.jar` has
+changed. The longer runs are bound to their files by checksum ([BUG-0312](#bug_0312)). The requirement is R-0257.
+
+**How it is tested.** With a bound of `QueueOfEmptySlabs.cfg` lowered on purpose the build fails, because fewer states are visited; with
+its rule switched off it fails, because `NoUseAfterFree` is broken. `scripts/tests/test_check_tla_models.py` covers the rest of what TLC can report.
+
+### BUG-0312: The long run of the lease model that matches the code is not repeated on any schedule {#bug_0312}
+
+| | |
+|---|---|
+| Severity | low |
+| Kind | task |
+| Found | 2026-12-06 |
+| Recorded | 2026-12-06 |
+| Fixed | 2026-12-30 -- the run was repeated on the model as it is, with the same result, and a change to the model or its configuration now fails the documentation checks |
+| How | An outside review of the model checking, checked against `docs/availability/tla/findings.md` |
+| Impact | A change to `MajorityLeaseHA.tla` or its configuration could break the result the findings cite for the code, and it would go unnoticed until someone reran the model by hand |
+| Description | The findings cite one run of the lease model as matching the code: promises kept on disk and candidates sending their requests again. TLC visited 413,573,651 states in about 47 minutes and found both safety properties hold. That run is too long for every build, and nothing repeats it |
+
+**What was done.** The run was repeated on 30 December 2026: 413,573,651 distinct states, the same number as before, and both safety properties
+hold. Section 4.2 of `docs/availability/tla/findings.md` records the SHA-256 checksums of `MajorityLeaseHA.tla` and `MajorityLeaseHA.cfg`
+beside the result, and `scripts/check_doc_claims.py` compares them with the files. The other two long results, for rule 11
+and for a matching engine that has stopped working, are bound to their files in the same way. They were not run again: apart from comments,
+their specifications are the ones the results were obtained with.
+`FollowerBehindHA.cfg` holds the budgets of the run whose result is recorded.
+
+**How it is tested.** With one constant of `EngineStallHA.cfg` changed on purpose, `check_doc_claims.py` fails and names the document and the file.
 
 ### BUG-0372: No scenario checks that a leader whose lease runs out while it stays connected stops acting at once {#bug_0372}
 

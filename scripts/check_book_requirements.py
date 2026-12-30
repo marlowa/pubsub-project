@@ -12,6 +12,8 @@ What it enforces:
 * every scenario a requirement claims to be verified by exists in ``scripts/ha_test.py``;
 * every TLA+ counterexample a requirement claims to be verified by (``tla:NAME``) is listed in ``scripts/tla_trace_pages.py``, which reruns each one at
   install time;
+* every TLA+ configuration a requirement claims to be verified by (``tla-model:NAME``) is listed in ``scripts/check_tla_models.py``, which checks each one
+  at install time;
 * every scenario in ``ha_test.py`` verifies at least one requirement.  Reported, and fatal only under ``--strict``.
 
 It also counts the gaps the book records, and checks that every defect a gap cites exists in ``docs/bug_list.md`` and is still open there.  A gap is a
@@ -31,6 +33,7 @@ _LEDGER = _PROJECT_ROOT / "docs" / "book" / "requirement_ids.txt"
 _HA_TEST = _PROJECT_ROOT / "scripts" / "ha_test.py"
 _BUG_LIST = _PROJECT_ROOT / "docs" / "bug_list.md"
 _TLA_TRACE_PAGES = _PROJECT_ROOT / "scripts" / "tla_trace_pages.py"
+_TLA_MODELS = _PROJECT_ROOT / "scripts" / "check_tla_models.py"
 
 _ID_PATTERN = re.compile(r"^R-\d{4}$")
 
@@ -125,9 +128,12 @@ def read_scenarios(path: Path) -> set[int]:
     return {int(n) for n in re.findall(r"^\s*number=(\d+),", path.read_text(), re.M)}
 
 
-def read_counterexamples(path: Path) -> set[str]:
-    """The names of the TLA+ counterexamples tla_trace_pages.py reruns: the first argument of each Counterexample entry."""
-    return set(re.findall(r"Counterexample\(\s*'([^']+)'", path.read_text()))
+def read_tla_checks() -> set[str]:
+    """What a requirement may claim to be verified by in TLA+: ``tla:NAME`` for each counterexample tla_trace_pages.py reruns, which is the first
+    argument of a Counterexample entry, and ``tla-model:NAME`` for each configuration check_tla_models.py checks, the first of a Model entry."""
+    counterexamples = re.findall(r"Counterexample\(\s*'([^']+)'", _TLA_TRACE_PAGES.read_text())
+    models = re.findall(r"Model\('([^']+)'", _TLA_MODELS.read_text())
+    return {f"tla:{name}" for name in counterexamples} | {f"tla-model:{name}" for name in models}
 
 
 def check(req_path: Path) -> tuple[list[str], list[str]]:
@@ -141,7 +147,7 @@ def check(req_path: Path) -> tuple[list[str], list[str]]:
     allocated, ledger_problems = read_ledger(_LEDGER)
     problems.extend(ledger_problems)
     scenarios = read_scenarios(_HA_TEST)
-    counterexamples = read_counterexamples(_TLA_TRACE_PAGES)
+    tla_checks = read_tla_checks()
 
     seen: dict[str, str] = {}
     claimed: set[int] = set()
@@ -168,14 +174,13 @@ def check(req_path: Path) -> tuple[list[str], list[str]]:
             problems.append(f"{where}: says nothing about what verifies it -- use \\covers or \\uncovered")
 
         for reference in req.get("covers", []):
-            tla = re.fullmatch(r"tla:([\w-]+)", reference)
-            if tla is not None:
-                if tla.group(1) not in counterexamples:
-                    problems.append(f"{where}: claims TLA+ counterexample {tla.group(1)}, which {_TLA_TRACE_PAGES.name} does not list")
+            if re.fullmatch(r"tla(-model)?:[\w-]+", reference):
+                if reference not in tla_checks:
+                    problems.append(f"{where}: claims {reference}, which neither {_TLA_TRACE_PAGES.name} nor {_TLA_MODELS.name} lists")
                 continue
             match = re.fullmatch(r"ha_test:(\d+)", reference)
             if match is None:
-                problems.append(f"{where}: coverage '{reference}' is not of the form ha_test:N or tla:NAME")
+                problems.append(f"{where}: coverage '{reference}' is not of the form ha_test:N, tla:NAME or tla-model:NAME")
                 continue
             number = int(match.group(1))
             claimed.add(number)

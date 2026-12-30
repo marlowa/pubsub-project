@@ -70,6 +70,23 @@ The descriptions, the counterexamples and the full results are in
   tla:behind-7-arbiter-does-not-know-it-is-behind}
 \end{requirement}
 
+\begin{requirement}{R-0257}{The build checks every model that must hold and finishes within minutes}
+  The build shall check each TLA+ configuration that finishes within minutes, of the framework's
+  allocators and queues as well as of the high availability design, and shall fail if one no longer
+  gives the recorded result: every property holding over the recorded number of states, or
+  the recorded property broken where the configuration leaves out a rule on purpose. A configuration that takes
+  longer shall be recorded with a checksum of the files it was run with, and the project's checks shall
+  fail when one of those files has changed since.
+  \rationale{A change to a TLA+ description can stop a property holding where the recorded results say it
+  holds, and rerunning the counterexamples alone would not show it. The number of states is part of
+  the result because a change can also make a description reach fewer states than it should, and every property
+  then holds of what is left. The longest check takes about an hour, which is too long for
+  every build, and repeating it on files that have not changed would say nothing new.}
+  \covers{tla-model:PoolChain, tla-model:PoolChainTwoNodes, tla-model:PoolFreeList,
+  tla-model:EngineStallLiveHA, tla-model:SlabReclaim, tla-model:FollowerHandOver,
+  tla-model:QueueOfEmptySlabs, tla-model:PoolFreeValidation}
+\end{requirement}
+
 The counterexamples reproduced are those of both descriptions: seven of
 \texttt{MajorityLeaseHA.tla} and seven of \texttt{FollowerBehindHA.tla}.
 \texttt{scripts/tla\_trace\_pages.py} reruns them at install time, and writes a web

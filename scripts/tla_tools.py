@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """
 tla_tools.py -- finds tla2tools.jar, the TLA+ tools, for the scripts that run the TLA+ model checker:
-check_pool_free_list_tla.py and tla_trace_pages.py.
+check_tla_models.py and tla_trace_pages.py.
 """
 
 from __future__ import annotations

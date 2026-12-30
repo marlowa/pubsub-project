@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 35 open entries, and each is judged below. The figures:
+There are 33 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 35 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
 | Investigation | 10 |
-| Test or tool | 13 |
+| Test or tool | 11 |
 
 **The decisions that would unblock the most.**
 
@@ -237,8 +237,6 @@ Eighteen entries.
 | [BUG-0374](bug_list.md#bug_0374): no scenario separates the two instances of a pair, in both directions or in one | **Test or tool**, a missing scenario | R-0086 and R-0087 are marked as covered by nothing | The two scenarios, and a means of cutting the connection between two processes |
 | [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |
 | [BUG-0376](bug_list.md#bug_0376): no scenario withholds a record from a component catching up | **Test or tool**, a missing scenario | R-0101 is checked by unit tests only | The scenario, with a test hook that withholds a record |
-| [BUG-0311](bug_list.md#bug_0311): the build reruns only the model configurations that must fail, not the ones that must pass | **Test or tool** | The install step runs `tla_trace_pages.py`, which reruns the counterexamples only; nothing in the build calls `check_pool_free_list_tla.py` | Run the committed passing configurations where the counterexamples are rerun, and give them a requirement of their own |
-| [BUG-0312](bug_list.md#bug_0312): the long run of the lease model that matches the code is not repeated on any schedule | **Test or tool** | Section 4.2 of `docs/availability/tla/findings.md`: 413,573,651 states in about 47 minutes, run once | One run of the model as it is now, and a checksum of its files beside the result, which the documentation checks compare |
 
 **Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at

@@ -50,10 +50,11 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainBeyondNeed.cfg PoolChain.tla
 ```
 
-To check the three pool free-list configurations as one test, run
-`python3 scripts/check_pool_free_list_tla.py` from the repository root. The command exits successfully
-only when the tagged free-list and free-validation models pass and the no-counter model reports the
-expected `FreeListSound` violation. Pass `--jar path/to/tla2tools.jar` if the jar is not available
+The install step runs every configuration in this directory, through `scripts/check_tla_models.py`, and fails unless each gives the
+result recorded below: the number of distinct states for one that holds, and the property broken for one made to fail. It does not
+repeat one whose files have not changed since it last passed. To run them all again, run
+`python3 scripts/check_tla_models.py --output-dir build/tla_models --again` from the repository root, with
+`--only PoolFreeList`, for example, for one of them. Pass `--jar path/to/tla2tools.jar` if the jar is not available
 through `TLA2TOOLS_JAR` or `THIRDPARTY_DIR`.
 
 `-deadlock` turns off TLC's check that some step is always possible: the specifications stop when their

@@ -396,6 +396,18 @@ the browser's own fonts where there is no network.
 - a constant listed for a counterexample does not appear in its specification's `.cfg` file, which is how
   a misspelt name is caught instead of silently leaving the default in place.
 
+**The models that must hold are checked too.** The install step then runs `scripts/check_tla_models.py`, which runs every TLA+
+configuration that finishes within minutes: those of the framework's allocators, queues and hand-over in `docs/framework/tla/`, and
+the liveness check of a stalled matching engine in `docs/availability/tla/`. The install fails if one that must hold breaks a property or
+visits a different number of states from the one the findings give, or if one made to fail no longer breaks its property. The first
+run takes a few minutes. After that, a configuration is run again only when its specification, the configuration itself or
+`tla2tools.jar` has changed.
+
+Three configurations of the leadership design take from about twenty minutes to an hour, and are run by hand:
+`MajorityLeaseHA.cfg`, `FollowerBehindHA.cfg` and `EngineStallHA.cfg`. `docs/availability/tla/findings.md` records the checksum of the files
+each was run with, and `scripts/check_doc_claims.py` fails when one of those files has changed since. The run then has to be
+repeated, and its result and the new checksum recorded.
+
 **What it needs.** Java 11 or later, and `tla2tools.jar` from release 1.8.0 of the TLA+ tools, published
 at `https://github.com/tlaplus/tlaplus/releases`. The jar is taken from `-DTLA2TOOLS_JAR`, then the
 `TLA2TOOLS_JAR` environment variable, then `$THIRDPARTY_DIR/tla2tools-1.8.0/tla2tools.jar`. On a host with

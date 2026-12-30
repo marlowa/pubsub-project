@@ -440,6 +440,9 @@ kept by the leader separately, and is enough on its own.
 4. Instance 1 stops leading, and the passive arbiter, which never received the statement, becomes active
    and elects instance 2.
 
+<!-- verify: sha256 docs/availability/tla/FollowerBehindHA.tla 3e1542210e708f950bb562f86a5b540dc59b9989ccbdce2356bcaed9c5ef780e -->
+<!-- verify: sha256 docs/availability/tla/FollowerBehindHA.cfg f9a122a871d17797a36da7147dc3ac8ce350e9abe649aedb000aa687e754872b -->
+
 **The fix holds.** With both arbiters needed, the active arbiter's confirmation being enough on its own once the
 link has been down for D, and an arbiter that may be behind granting nothing, `LeaderHoldsActed` holds over
 301,843,316 distinct states, which took 22.6 minutes on 32 workers. That run is exhaustive with one command,
@@ -510,8 +513,16 @@ finished (`PairLeaseAgent::promise_recorded`). After a restart during the same b
 back and votes at once, rather than waiting out a lease period. The vote it gave itself is not kept. This is
 `InstancesKeepPromises = TRUE` in `MajorityLeaseHA.tla`, under which rule 6 applies to voter 3 only.
 
+A comment before each long result in this document gives the SHA-256 checksums of the specification and the configuration
+it was obtained with. `scripts/check_doc_claims.py` compares them with the files, and fails when one has changed since: the run must then be
+repeated, and its result recorded with the new checksums. These are the runs too long for the build, which checks the shorter
+configurations itself (`scripts/check_tla_models.py`).
+
 Two runs check it, with the budgets of the first row of section 2.3: one instance crash, one restart of voter 3
 and one link failure, with `MaxEpoch = 0`.
+
+<!-- verify: sha256 docs/availability/tla/MajorityLeaseHA.tla ff2d009ea4c08b64a1cff693ecfa40f76173821a7e4a958f973efc8c8b421cca -->
+<!-- verify: sha256 docs/availability/tla/MajorityLeaseHA.cfg aa72d834904f20f9f33d6aa5dfa11b1fc2f5dbc5e28ccb57ed814844390f0858 -->
 
 | `CandidateResends` | Distinct states | Time on 30 workers | Result |
 |--------------------|----------------:|-------------------:|--------|
@@ -519,7 +530,8 @@ and one link failure, with `MaxEpoch = 0`.
 | `TRUE`, as in the code | 413,573,651 | 47 minutes | Both safety properties hold |
 
 TLC estimates the chance that two states of the second run shared a fingerprint, so that one was never checked, at
-0.4% from the fingerprints it saw, and at 8% by its more cautious calculation.
+between 0.4% and 1.1% from the fingerprints it saw, depending on the fingerprint function it chose for the run, and at 8% by its more cautious
+calculation. The second run takes 1 hour 25 minutes on 22 workers.
 
 The check was made to fail on purpose. In a copy of the specification in which a crash loses the kept promise, while
 `InstancesKeepPromises = TRUE` still lets the restarted instance vote at once, `AtMostOneActing` is broken within
@@ -583,6 +595,9 @@ statement is a property of the code that receives it, not of the lease rules, an
 Every run is exhaustive within the budgets given, with every rule of the design on and each instance keeping its
 promises on disk, as in `MajorityLeaseHA.cfg`. Lease is 2 ticks.
 
+<!-- verify: sha256 docs/availability/tla/MajorityLeaseHA.tla ff2d009ea4c08b64a1cff693ecfa40f76173821a7e4a958f973efc8c8b421cca -->
+<!-- verify: sha256 docs/availability/tla/EngineStallHA.cfg e18191ace1c886ac57bf41205fc42fc3d344adad374266d291df9440c12c74c1 -->
+
 | Run | Failures allowed | `MaxEpoch` | `CandidateResends` | Distinct states | Time on 28 workers | Result |
 |-----|------------------|-----------:|--------------------|----------------:|-------------------:|--------|
 | Safety | One instance crash, one restart of voter 3 | 0 | `FALSE` | 126,076,755 | 25 minutes | All three safety properties hold |
@@ -628,4 +643,4 @@ removes behaviours, so the liveness results of section 2.3 still hold.
 | File | What it is |
 |------|------------|
 | `EngineStallHA.cfg` | The first safety run of 5.3. Change the constants as the table says to reproduce the others. |
-| `EngineStallLiveHA.cfg` | The second liveness run of 5.3. |
+| `EngineStallLiveHA.cfg` | The second liveness run of 5.3, which the install step repeats when either file changes (`scripts/check_tla_models.py`). |

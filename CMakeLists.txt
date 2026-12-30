@@ -520,6 +520,11 @@ endif()
 # web page that steps through them into ${CMAKE_BINARY_DIR}/tla_pages, which is installed beside
 # the Doxygen output. The whole run takes a few seconds.
 #
+# scripts/check_tla_models.py then runs the committed configurations that finish within minutes, in docs/framework/tla/ and
+# docs/availability/tla/, and fails if any gives a result other than the one the findings record. It keeps a record of what
+# has passed in ${CMAKE_BINARY_DIR}/tla_models, and repeats a configuration only when something its result depends on has changed.
+# The first run takes a few minutes, and a later one with nothing changed under a second.
+#
 # TLC needs Java and tla2tools.jar, release 1.8.0 from https://github.com/tlaplus/tlaplus/releases.
 # The jar is taken from -DTLA2TOOLS_JAR, then the TLA2TOOLS_JAR environment variable, then
 # $THIRDPARTY_DIR/tla2tools-1.8.0/tla2tools.jar. Without Java or the jar the step is skipped with
@@ -548,6 +553,15 @@ if(ENABLE_TLA_PAGES AND Java_JAVA_EXECUTABLE AND _pubsub_tla_jar AND EXISTS "${_
         COMMENT "Reproducing the TLA+ counterexamples with TLC"
         VERBATIM
     )
+    add_custom_target(check_tla_models
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/scripts/check_tla_models.py"
+                --output-dir "${CMAKE_BINARY_DIR}/tla_models"
+                --jar "${_pubsub_tla_jar}"
+                --java "${Java_JAVA_EXECUTABLE}"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        COMMENT "Checking the TLA+ models with TLC"
+        VERBATIM
+    )
 
     install(CODE "
         message(STATUS \"Reproducing the TLA+ counterexamples...\")
@@ -558,6 +572,14 @@ if(ENABLE_TLA_PAGES AND Java_JAVA_EXECUTABLE AND _pubsub_tla_jar AND EXISTS "${_
         if(NOT _tla_result EQUAL 0)
             # Fatal for the same reason as Doxygen: a warning scrolls past unnoticed.
             message(FATAL_ERROR \"The TLA+ counterexample check failed with exit code \${_tla_result}\")
+        endif()
+        message(STATUS \"Checking the TLA+ models...\")
+        execute_process(
+            COMMAND \"${CMAKE_COMMAND}\" --build \"${CMAKE_BINARY_DIR}\" --target check_tla_models
+            RESULT_VARIABLE _tla_models_result
+        )
+        if(NOT _tla_models_result EQUAL 0)
+            message(FATAL_ERROR \"The check of the TLA+ models failed with exit code \${_tla_models_result}\")
         endif()
     ")
 
