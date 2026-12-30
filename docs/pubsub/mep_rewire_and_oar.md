@@ -58,7 +58,7 @@ Steps:
 **Wrinkle A — shared-WAL truncation across two topics (IMPORTANT).** The MEP has ONE WAL holding
 BOTH `orders` and `execution_reports` records. Each `TopicPublisher` computes `min_cursor` over
 *its own* subscribers and would call `topic_truncate_wal` for *its* floor -- but truncating to the
-orders floor could delete ER records a slow ER subscriber still needs (and vice versa). So the MEP
+orders floor could delete execution report records a slow execution report subscriber still needs (and vice versa). So the MEP
 must truncate to the **global min across BOTH publishers' subscribers**. Options: (a) the MEP's
 `topic_truncate_wal` ignores the per-publisher value and instead computes/keeps a running
 `min(orders_floor, er_floor)` and truncates to that; or (b) expose a `min_cursor()` getter on

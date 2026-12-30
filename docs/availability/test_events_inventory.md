@@ -136,7 +136,7 @@ ascending sequence number stays as it was, because it reads a message the engine
 | 67, 74 | `run_scenario` | me_log | "accepted NOS" \| f"ClOrdID={held} " | the engine accepted a given order, once (or not at all, or not twice) | **Event**: OrderOutcome(cl_ord_id, accepted) for orders sent with inject_order; the member's New report where the order went through a gateway (decision 2) |
 | 67, 74 | `run_scenario` | me_log | "accepted NOS" \| f"ClOrdID={never_sent} " | the engine accepted a given order, once (or not at all, or not twice) | **Event**: OrderOutcome(cl_ord_id, accepted) for orders sent with inject_order; the member's New report where the order went through a gateway (decision 2) |
 | 68 | `run_scenario` | me_log | "accepted NOS" \| f"ClOrdID={c} " | the engine accepted a given order, once (or not at all, or not twice) | **Event**: OrderOutcome(cl_ord_id, accepted) for orders sent with inject_order; the member's New report where the order went through a gateway (decision 2) |
-| 70 | `run_scenario` | me_log | "sent cancel ER" \| f"ClOrdID={cancel} " | the engine cancelled the order while the member was away | **Member**: the Canceled report the member receives on its return |
+| 70 | `run_scenario` | me_log | `sent cancel ER` \| f"ClOrdID={cancel} " | the engine cancelled the order while the member was away | **Member**: the Canceled report the member receives on its return |
 | 72 | `run_scenario` | me_log | "dropping NOS" | the engine did not drop orders when it had no connection for reports | **Event**: OrderApplied for each order, at a checkpoint (the member receives nothing at that moment by design) |
 | 23 | `run_scenario` | me_log | "accepted NOS OrderID=ME-ORD-" | how many orders the engine accepted in the in-flight scenario | **Member**: the execution reports the member receives, counted at the client |
 | 23 | `run_scenario` | me_log | "ExecType=Canceled" | nothing cancelled the member's orders when its gateway died | **Member**: the execution reports the member receives after reconnecting: none Canceled |
@@ -249,7 +249,7 @@ connection.
 
 | Scenarios | Function | Log | Phrase or helper | Proves | Replaced by |
 |---|---|---|---|---|---|
-| 22 scenarios | `run_scenario` | me_secondary_log | "ME-primary replication connection" \| "established" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
+| 22 scenarios | `run_scenario` | me_secondary_log | `ME-primary replication connection` \| "established" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
 | general | `run_scenario` | seq_primary_log | "SequencerThread: matching engine order connection" \| "established" | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
 | 71 | `run_scenario` | gw_log | _SEQUENCER_CONNECTION_CLOSED | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
 | 71 | `run_scenario` | gw_log | _SEQUENCER_CONNECTION_CLOSED | a connection between components was made, lost or made again | **Event**: ConnectionChanged(service, made or lost) from the framework's connection classes; for the engine's report connections, ReportsHeld and ReportsReleased |
@@ -360,7 +360,7 @@ were missed by it:
 |---|---|---|---|---|---|
 | nearly all | `wait_for_me_ord` | me_log | "ME-ORD-N": the engine's order number reaching a target | B | **Member**: the New report for each order, at the client (moved) |
 | several | `wait_for_accepted_count` | me_log | "accepted NOS OrderID=ME-ORD-", counted | B | **Member**: New reports at the client, counted (moved) |
-| 50 | `run_scenario` | me_log | "UnknownOrder" and "sent cancel ER" after the member's session is dropped | B | **Event**: `OrderOutcome` (Cancelled, CancelRefusedUnknown): the member has gone (moved) |
+| 50 | `run_scenario` | me_log | "UnknownOrder" and `sent cancel ER` after the member's session is dropped | B | **Event**: `OrderOutcome` (Cancelled, CancelRefusedUnknown): the member has gone (moved) |
 | all | `wait_for_fix_logon` | gw_log | the gateway's lines for a logon established, refused, or opened at unconfirmed numbering | I | **Event**: `SessionEstablished`, with whether the numbering was confirmed, or `LogonRefused`, with the reason (moved) |
 | 44, 45 | `run_scenario` | refuser_log | "refusing to start" and "[ha] enabled = false" from a component that refuses to start | operator message | **Stays** (decision 8, A): what is checked is that an operator is told |
 | 47 | `run_scenario` | each sequencer's log | "ha_enabled=false", the reason each leads | operator message | **Stays** (decision 8, A): what is checked is that an operator is told |

@@ -110,7 +110,7 @@ engine limits its order connections from the sequencers to 1,024.
 to start if the waiting-sends limit is less than four times the pacing limit, as the gateways already
 do for their paced resend.
 
-## 4. A connection for reports lost while reports are owed
+## 4. A connection for reports lost while reports are still to be written
 
 Separate from pacing, and agreed as decision 3. Today, when a connection for
 reports is closed, the engine carries on sending on it and the reactor drops every report. The reactor
@@ -121,7 +121,7 @@ The proposal: when a connection for reports is lost, the engine stops sending on
 Error naming the sequencer and the range of commands whose reports were sent on it and may not have
 been written. Pacing means a catch-up should never cause this. It still covers a connection lost for
 any other reason, including the follower sequencer's connection under section 3.4. It meets the
-principle in BUG-0234: a report the venue owes reaches the member, or the venue knows and says which
+principle in BUG-0234: every report the venue produces for a member reaches it, or the venue knows and says which
 did not.
 
 ## 5. Steps, and how each is known to be right

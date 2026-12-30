@@ -210,6 +210,11 @@ def run_documentation_checks(source_dir):
         description="Checking what the documentation says about the code",
     )
     run_command(
+        [sys.executable, "scripts/check_wording.py"],
+        cwd=source_dir,
+        description="Checking the documentation for wording that is not to be used",
+    )
+    run_command(
         [sys.executable, "scripts/check_bug_list.py"],
         cwd=source_dir,
         description="Checking the bug list, and every citation of a bug",

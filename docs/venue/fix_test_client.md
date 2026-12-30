@@ -20,7 +20,7 @@ logs page shows the latest 1000 lines. Nothing is written to the console, not ev
 |-----------|------|
 | `FixEngine` | Wraps `SocketInitiator`; owns FIX session lifecycle; exposes `SessionStatus` |
 | `FixApplication` | `quickfix.Application` implementation; routes inbound messages to blotter and capture queue via registered listener |
-| `BlotterStore` | Thread-safe; accumulates all outbound NOS and inbound ER messages for the session; parses ER fields into `BlotterRow` records |
+| `BlotterStore` | Thread-safe; accumulates all outbound NOS and inbound execution report messages for the session; parses execution report fields into `BlotterRow` records |
 | `MessageCapture` | Writer thread drains `LinkedBlockingQueue<Message>` to a timestamped log file in `output/`; active while a script is running |
 | `LogBuffer` | Logback `AppenderBase`; copies every `ILoggingEvent` into a 1000-line ring buffer; pushes new entries to SSE subscriber queues |
 | `MaskingLog` | Wraps QuickFIX/J's log and replaces the value of `Password` (554) with `***` before a message is written |

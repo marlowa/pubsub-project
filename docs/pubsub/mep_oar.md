@@ -16,7 +16,7 @@ sequencing and WAL persistence. Two categories of downstream consumers exist tha
 current system does not serve:
 
 - **Market data** — needs both the order stream (NOS + OCR) and the execution report stream
-  (ER) at low latency relative to other non-core consumers.
+  at low latency relative to other non-core consumers.
 - **OAR (Order Activity Recorder)** — needs the execution report stream, from which it makes an
   event for each outcome of an order and publishes it to the external messaging system, Apache
   Kafka or Apache Pulsar (section 7).
@@ -268,7 +268,7 @@ port (7003/7004) used between the two sequencer instances.
 | 7031 | sequencer secondary | external WAL subscriber listener |
 
 Both MEP primary and MEP secondary connect to both ports (keeping connections warm for
-failover), exactly as the ME and gateway connect to both sequencer instances.
+failover), exactly as the matching engine and gateway connect to both sequencer instances.
 
 ### 5.2 How the sequencer serves a publisher
 
@@ -377,7 +377,7 @@ Key properties:
 | Topic name | PDU IDs included | Consumers |
 |---|---|---|
 | `orders` | 1000 (NOS), 1001 (OCR) | market data |
-| `execution_reports` | 1002 (ER) | OAR, market data |
+| `execution_reports` | 1002 (execution report) | OAR, market data |
 | `technical_events` | 153 (`TechnicalEvent`) | OAR, market data, and any component that only needs to know the venue's phase ([trading_day_plan.md](../venue/trading_day_plan.md), section 4.3) |
 
 MEP listens on separate ports per topic (see port table). A subscriber subscribes to exactly
@@ -756,10 +756,10 @@ This section says only where OAR sits beside the matching engine publisher:
 | 7002 | gateway → sequencer secondary (order PDUs) |
 | 7003 | sequencer peer-to-peer WAL replication (primary listens) |
 | 7004 | sequencer peer-to-peer WAL replication (secondary listens) |
-| 7010 | sequencer → gateway ER forwarding (gateway inbound) |
-| 7020 | sequencer → ME order PDUs (ME inbound) |
-| 7021 | ME → sequencer ER listener (sequencer inbound) |
-| 7022 | ME → sequencer secondary ER listener |
+| 7010 | sequencer → gateway execution report forwarding (gateway inbound) |
+| 7020 | sequencer → matching engine order PDUs (matching engine inbound) |
+| 7021 | matching engine → sequencer execution report listener (sequencer inbound) |
+| 7022 | matching engine → sequencer secondary execution report listener |
 | 7030 | sequencer primary external WAL subscriber listener (MEP connects here) |
 | 7031 | sequencer secondary external WAL subscriber listener |
 | 7040 | MEP primary "orders" topic inbound listener |

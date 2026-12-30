@@ -358,7 +358,7 @@ first and with `--secondary-engine-first`, before the next starts.
    (`BinaryRejections.hpp`); both gateways' existing refusals use the same functions. A new order is rejected with
    `OrdRejReason` 6 and a cancel refused with `CxlRejReason` 6, each with the text "ClOrdID already used today".
 
-   Each gateway's forwarding now says which refusal, if any, the member is owed (`fix_common::GatewayRefusal`): the
+   Each gateway's forwarding now says which refusal, if any, to send the member (`fix_common::GatewayRefusal`): the
    store is full, or a command with the same comp id and `ClOrdID` is already waiting for its answer. The second is
    refused at once with the same rejection, logged at Info, and not sent. A cancel a gateway generates itself when a
    member disconnects is sent whatever the store says, as before; its `ClOrdID` comes from the gateway's own counter.

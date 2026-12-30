@@ -148,7 +148,7 @@ catalog: a record is served on a topic if and only if its pdu id is a declared m
 
 The **matching engine publisher** (`applications/matching_engine_publisher/`) is the reference publisher. It tails the
 order flow and republishes it on three topics — `orders` (new-order and cancel PDUs),
-`execution_reports` (ERs), and `technical_events` (each `TechnicalEvent`: the venue's phase, trading
+`execution_reports`, and `technical_events` (each `TechnicalEvent`: the venue's phase, trading
 day, and whether trading is halted) — for downstream consumers that do not sit on the low-latency
 core path.
 

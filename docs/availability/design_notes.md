@@ -120,12 +120,12 @@ the engine is voided rather than skipped by a filter ([voided_commands.md](voide
 section 4). The measurement is in [process_death.md](process_death.md), "What measurement has ruled
 out".
 
-Hardware and kernel remain healthy. We use a **Shared Memory (SHM) Journal** approach for high-speed local recovery.
+Hardware and kernel remain healthy. We use a **Shared Memory Journal** approach for high-speed local recovery.
 
 * **Mechanism:** State changes are written to a /dev/shm segment.
 * **Mechanical Sympathy:** Like **Aeron Log Buffers**, this uses lock-free
     ring buffers for sub-microsecond latency.
-* **Zero-Copy Persistence:** The Linux kernel preserves the SHM segment even
+* **Zero-Copy Persistence:** The Linux kernel preserves the shared memory segment even
     if the process crashes.
 * **Poison Pill Filter:** Recovery logic identifies if a specific sequence
     caused a crash loop and skips it.
@@ -164,7 +164,7 @@ Total silence from a node requires a "Last Resort" failover.
 (section 10). The rest rests on the shared-memory journal of section 7, which was ruled out.
 
 A 2-node HA system without fencing or an arbiter is fundamentally unsafe.
-By using an **Aeron-like SHM Journal**, we solve 99% of failures (software
+By using an **Aeron-like shared memory Journal**, we solve 99% of failures (software
 crashes) locally and instantly. This allows the **Leader-Follower network
 protocol** to remain simple, acting only as the fallback for the rare 1% of
 hardware disasters.

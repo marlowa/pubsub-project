@@ -12,7 +12,7 @@ Each slice leaves the system in a working state. Slices 1–8 and 10 are complet
 | 4 | Snapshot (single, no rolling) | ✓ Done |
 | 5 | Move FixSession ↔ ClOrdID mapping into sequencer state | ✓ Done |
 | 6 | Single-host failover infrastructure (leader-follower state machine) | ✓ Done |
-| 7 | Network WAL replication (leader streams records; follower acks; ER gated on ack) | ✓ Done |
+| 7 | Network WAL replication (leader streams records; follower acks; execution report gated on ack) | ✓ Done |
 | 8 | Arbiter implementation — replaces file-based fencing with real lease+epoch arbiter; PSA+witness topology | ✓ Done |
 | 9 | Dual snapshots, snapshot validation, operational polish | Not started |
 | 10 | WAL multi-subscriber generalisation + the matching engine publisher (`MatchingEnginePublisher`); topic pub/sub over the WAL | ✓ Done |
@@ -210,7 +210,7 @@ when.
 - **Transport encryption on the binary order gateway and the internal PDU paths** — undecided, awaiting
   a security specialist. The binary order gateway authenticates with SCRAM but has no TLS listener, so
   it is not equivalent to the FIX gateway on this point. The wider question is whether order-flow
-  PDUs need encrypting on the internal hops too (gateway to sequencer, sequencer to ME, WAL
+  PDUs need encrypting on the internal hops too (gateway to sequencer, sequencer to matching engine, WAL
   replication, topic streams — all plain TCP today), which pulls against the latency work above.
   Nothing to be built until the question is settled.
 
@@ -298,11 +298,11 @@ Kept as a record of what the "Active / Next" and "Deferred" lists used to hold.
 
 - **fix-test-client smoke test** (item 15) — done 2026-07-05. `fix_client_smoke_test.py`
   (stdlib only) drives the REST/Groovy API: NOS burst, cancels, then a heavy idempotent loop,
-  and validates sent-versus-acked from the script output because the blotter records inbound ERs
+  and validates sent-versus-acked from the script output because the blotter records inbound execution reports
   only. Verified live at 128 orders plus 3 cancels.
 
 - **Burst test with WAL replication active** (item 17) — done 2026-07-05.
-  `fix_client_burst_test.py` submits N orders with `ha_enabled = true`, waits for every New ER,
+  `fix_client_burst_test.py` submits N orders with `ha_enabled = true`, waits for every New execution report,
   and scans the sequencer log delta for WAL-path distress. Verified at 50,000 orders,
   ~34,500 orders/s, zero drops, no slab or pool exhaustion — `pending_er_` and the WAL TCP
   channel absorbed the burst. A 1M-order run via `perf_run.py`'s multi-client driver also passed.
@@ -316,7 +316,7 @@ Kept as a record of what the "Active / Next" and "Deferred" lists used to hold.
 - **Matching Engine HA wiring** (item 19) — done 2026-07-05. Role config and a second instance,
   `BookUpdate` replication, arbiter-mediated promotion keyed by `(component-group, instance_id)`,
   and WAL reconciliation before cancel-on-failover. `ha_test.py` scenario 16 passes, as does a run
-  with 15,000 orders WAL-committed during the failover gap and all replayed to the promoted ME.
+  with 15,000 orders WAL-committed during the failover gap and all replayed to the promoted matching engine.
 
 ### Known Issues
 

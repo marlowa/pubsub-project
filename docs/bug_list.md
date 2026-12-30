@@ -2847,7 +2847,7 @@ yet to be sent, which it now had twice.
 
 **Principle.** Breaks R-0005 and V8: the member is not sent every report, and is sent some twice with the wrong numbers.
 
-### BUG-0379: In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports owed to it, because the member read more slowly than they were sent {#bug_0379}
+### BUG-0379: In one run of scenario 132, the FIX gateway closed a returning member's connection after 30,028 of the 100,000 reports produced while it was away, because the member read more slowly than they were sent {#bug_0379}
 
 | | |
 |---|---|
@@ -5177,8 +5177,8 @@ read after shutdown; and both HA suites were run on it.
 | Description | The gateway keeps a copy of every command until it is answered, and sends the copies again when a new leader announces itself or a connection to an instance is established again, because a command can be lost while the leader changes. Here no leader changed: the follower sequencer's report connection reached the gateway after orders had started, and the gateway sent all 1,936 unanswered commands again to the leader, which already held every one, and answered each with the report its WAL holds |
 | Fixed | 2026-12-03 -- when a connection for answers is made, the gateway waits for the first `OrderAcceptance` on it before sending its unanswered commands again; only the leading sequencer sends one, so a follower's connection sends nothing again. Both gateways, through `UnansweredCommands`, whose tests show a follower's connection sending nothing, the leader's sending every copy once, and a new leader heard on a new connection sending every copy once, not twice |
 
-**What was seen.** On 3 December 2026 at 06:17:36, in the third run of `callgrind_run.py`: the gateway logged "sequencer
-ER inbound connection 9 established", the secondary sequencer having logged "gateway protocol=1 instance=1 connection
+**What was seen.** On 3 December 2026 at 06:17:36, in the third run of `callgrind_run.py`: the gateway logged `sequencer
+ER inbound connection 9 established`, the secondary sequencer having logged "gateway protocol=1 instance=1 connection
 705 established" at 06:17:35.93, and then "finished sending again 1936 unanswered command(s) to the primary sequencer".
 The primary sequencer logged, for each, "command ClOrdID=ord65 from comp_id='CLIENT-2' sent again is answered by the
 report the WAL holds as record 166, forwarded again marked as a possible repeat". The matching engine accepted 2,000
@@ -9131,7 +9131,7 @@ first, and the choice between at least two directions is for Andrew:
   more, as the sequencer's reading thread already paces what it sends a follower ([BUG-0172](#bug_0172));
 - or the engine keeps every report it has not had written, and sends them again when the connection is made again.
 
-**Principle.** A report the venue owes a member reaches the member, or the venue knows and says which did not.
+**Principle.** Every report the venue produces for a member reaches the member, or the venue knows and says which did not.
 
 **Decided 2026-11-09: the engine paces its reports during a catch-up.** It applies a batch of commands, sends
 their reports, asks its connection for reports to say when everything sent has been written, and applies the next
@@ -9680,7 +9680,7 @@ R-0126, with the reasoning in `docs/availability/process_death.md`. `launch.py` 
 `--max-consecutive-failures` counts *failed starts*, and a component dying every ten minutes starts
 perfectly every time, which is why it never fired. `devenv.py` passes 2.
 
-**Why judging the instance is the load-bearing part**, and not merely tidier: there are two obvious
+**Why the instance has to be judged**: there are two obvious
 repairs and neither works alone. Leave failover at fifteen seconds and the flap gives silent holes.
 Make failover fast, which [BUG-0029](#bug_0029) asks for, and each death promotes the peer instead
 -- and `open_orders_on_promotion` is `cancel`, so every one of those promotions cancels the whole
@@ -10161,7 +10161,7 @@ logs from the failing run were overwritten by the scenarios that followed it, wh
 thing to fix about the next occurrence.
 
 **Why it is suspected of belonging to that day's change.** [BUG-0077](#bug_0077)'s fix stopped a
-catch-up from re-pointing the sequencer's ME order connection unless the asker is being promoted.
+catch-up from re-pointing the sequencer's matching engine order connection unless the asker is being promoted.
 That removed a side effect which had been quietly restoring the routing to a restarting engine, and
 scenario 26 is the scenario where the engine restarts and nothing else promotes -- so it is the one
 most exposed to a gap in what replaced it.
@@ -11869,7 +11869,7 @@ it was started, scenario 82 passed with either engine leading first.
 `sequencer_primary` tried to connect to each gateway, failed because they were not yet listening, and retried every
 2 seconds. `binary_order_gateway_a` connected to the sequencers for orders at 11:00:06.88. The member logged on, its
 session was announced, and its 1,000 orders were sequenced and answered by the engine at 11:00:08.54. The
-sequencer then logged "gateway protocol=2 instance=1 not connected -- dropping ER seq=1", and so on for every report,
+sequencer then logged `gateway protocol=2 instance=1 not connected -- dropping ER seq=1`, and so on for every report,
 in `SequencerThread::send_er_to_origin_gateway`. Its connection for reports came up at 11:00:09.18. No report was sent
 later: in 30 seconds the member received none.
 
@@ -13930,8 +13930,8 @@ primary matching engine's reactor thread waited twice in 40 seconds while Promet
 
 **What happens.** The matching engine receives orders on a connection the sequencer opens to it, and
 sends its reports back on connections it opens to each sequencer. When an order arrives and neither
-connection for reports is established, `MatchingEngineThread` logs *"no sequencer ER connections
-established -- dropping NOS"* and returns without acting on the order. Cancels are dropped the same
+connection for reports is established, `MatchingEngineThread` logs `no sequencer ER connections
+established -- dropping NOS` and returns without acting on the order. Cancels are dropped the same
 way, with *"dropping OCR"*.
 
 **How it was reached.** At startup the engine's first attempt to connect to the sequencers' report
@@ -14652,7 +14652,7 @@ as do 1, 19, 22, 42, 59 and 60.
    connection 6 to the secondary engine, recorded as the standby.
 2. While the matching engines' leases churned, the secondary engine asked to catch up on connection 6.
    A follower does not serve a catch-up, but it makes that connection its engine order connection and
-   clears the standby (`handle_me_position_request`, *"re-pointed ME order connection"*). From then on
+   clears the standby (`handle_me_position_request`, `re-pointed ME order connection`). From then on
    nothing refers to connection 5.
 3. The secondary engine announced that it was a follower, so connection 6 was withdrawn from order
    routing: *"this sequencer knows of no leader to hand it"*.
@@ -15323,7 +15323,7 @@ every record to the member that placed it --- and then the announcement lands an
 follower that will serve nobody.
 
 **The sequencer does not decline it.** `handle_me_position_request` serves any asker while the
-sequencer leads, and the request is itself what re-points the sequencer's ME order connection. That
+sequencer leads, and the request is itself what re-points the sequencer's matching engine order connection. That
 is deliberate: on a promotion the engine asks before the sequencer knows to route to it. So the
 obvious guard --- refuse a catch-up to an instance that is not the one being routed to --- would
 break the case the mechanism exists for, and this needs a way to tell the two apart rather than a
@@ -15436,7 +15436,7 @@ The third change, and the one the entry was opened for. A catch-up done at start
 reports as it applies. The encoded reports are held -- encoded, because an `ExecutionReport`'s
 strings point into the decode arena and do not outlive the record that produced them -- and then
 
-- **released** in `adopt_leader_role()`, because an instance that is going to serve owes those
+- **released** in `adopt_leader_role()`, because an instance that is going to serve must send those
   members their reports;
 - **discarded** in `enter_follower_state()`, the single funnel into that state, because the leader
   answered them from its own catch-up and this instance serves nobody.
@@ -15894,8 +15894,8 @@ cleanly leaves a FIN and is recovered from; one that is killed with unread data 
 RST, raises `EPOLLERR`, and is not. Nothing in the application chooses between them.
 
 **This is the cause of [BUG-0076](#bug_0076)**, which records scenario 10 failing inside the suite
-and passing on its own, with the message *"sequencer_primary did not re-establish ME connection
-within 10s after ME restart"*. That entry offers two readings --- a timeout that is too short, or a
+and passing on its own, with the message `sequencer_primary did not re-establish ME connection
+within 10s after ME restart`. That entry offers two readings --- a timeout that is too short, or a
 reconnect that degrades with the size of the log --- and it is neither. Whether a SIGKILLed engine
 leaves a FIN or an RST is a timing matter, which is exactly why the same scenario passes in one
 suite run and fails in the next. BUG-0076 stays open until the fix is verified against it.
@@ -15927,7 +15927,7 @@ deployment:
 |---|---|---|
 | orders answered | 0 of 47 | **47 of 47** |
 | orders never answered | 13 | **0** |
-| ME order connections established | 1 | **9** -- one at startup, one per cycle |
+| matching engine order connections established | 1 | **9** -- one at startup, one per cycle |
 
 **It also puts a number on how often the broken path was taken.** Two of the eight kills produced a
 socket error and six a clean close, so roughly a quarter of process deaths went the way that never
@@ -16062,7 +16062,7 @@ seq_no 630406 and 631120 were never delivered
 Those 715 records were never missing. **The stream is deliberately filtered.**
 `SequencerThread::stream_wal_record_to_me` forwards only `NewOrderSingle` and
 `OrderCancelRequest`, and says why in a comment: execution report envelopes "are outputs, not
-inputs, and are not streamed to the ME during catch-up". So the engine receives a subset of
+inputs, and are not streamed to the matching engine during catch-up". So the engine receives a subset of
 [P+1, Q] by design, and a contiguity check over what arrives is wrong by construction.
 
 **Three readings of the requirement, of which only one is implementable.**
@@ -18124,8 +18124,8 @@ reports, zero `PossDupFlag`, zero `SequenceReset`, zero `OrigSendingTime`. Scena
 `inflight_gateway_death`, produces an identical 579-byte Logon-only output.
 
 The cause is straightforward once seen. The scenario sends its baseline orders, waits for their
-reports, and only then drops the session -- so at the moment of the drop the venue owes the
-member nothing. Nothing is missed, so the member has no gap to notice, sends no ResendRequest,
+reports, and only then drops the session -- so at the moment of the drop the member has
+every report. Nothing is missed, so the member has no gap to notice, sends no ResendRequest,
 and there is nothing to resend. `orders_during_override=0` and `orders_after_override=0` ensure
 no traffic arrives during the window either.
 

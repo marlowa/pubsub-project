@@ -370,11 +370,11 @@ Incremented on the one path that puts an order on the book, immediately after
 `order_book_.emplace`, and deliberately not at entry to `handle_new_order_single`. That
 function has three paths that must not count:
 
-- **Reconciling**, which replays the WAL into the book without emitting an ER. Counting it
+- **Reconciling**, which replays the WAL into the book without emitting an execution report. Counting it
   would make the series jump by the whole replayed backlog at each failover, and an order
   rate derived from it would show a spike that never happened.
 - **Follower**, which discards order PDUs outright — the primary is authoritative.
-- The **duplicate-ClOrdID rejection**, which sends a rejection ER and books nothing.
+- The **duplicate-ClOrdID rejection**, which sends a rejection execution report and books nothing.
 
 Cancels are not counted. A cancel is a different operation on an order that already exists,
 and folding the two into one number leaves neither rate readable. If cancel throughput is
@@ -408,12 +408,12 @@ into a number describing neither. That is true of every metric here, since all o
 per-instance, so it is a querying habit rather than a reason to fold the protocol into the
 name.
 
-**What it excludes, and why.** It ends when the encoded ER is handed to the reactor to send,
+**What it excludes, and why.** It ends when the encoded execution report is handed to the reactor to send,
 not when the client receives it. What happens after that — kernel, wire, client — the gateway
 cannot observe, and it is not what the venue is answerable for.
 
-**Which ER stops the clock.** Only the one acknowledging a new order (`OrdStatus=New`).
-Every ER for an order carries the same ingress stamp, so a later `Canceled` one would
+**Which execution report stops the clock.** Only the one acknowledging a new order (`OrdStatus=New`).
+Every execution report for an order carries the same ingress stamp, so a later `Canceled` one would
 otherwise be recorded as a round trip lasting as long as the order rested on the book. A
 cancel's own round trip is a different measurement of a different thing.
 
@@ -459,16 +459,16 @@ the lowest bucket and report the same percentile whatever the truth was.
 The measurement starts in the gateway and ends in the gateway, but the order visits the
 sequencer and the matching engine in between, so the start time has to travel with it. It
 rides on the `WalRecord` envelope as `gateway_ingress_ns`, alongside the routing metadata
-already there — **not** in the ER PDU, which is DD-derived and must stay a genuine FIX50SP2
+already there — **not** in the execution report PDU, which is DD-derived and must stay a genuine FIX50SP2
 subset, so a nanosecond ingress stamp cannot be smuggled in as an invented tag.
 
 1. The gateway stamps it when it takes the order off the client. The FIX gateway does so at
    its raw-socket read, before parsing; the binary gateway at entry to its client PDU
-   dispatch, after the ER and authentication branches. Both are the earliest point at which
+   dispatch, after the execution report and authentication branches. Both are the earliest point at which
    the process has the order in hand, which is what makes the two comparable.
 2. The sequencer passes it to the matching engine on the order's envelope. The engine puts
    it on the envelope of every report it sends of that command, and the sequencer stamps it
-   onto the ER envelope it sends to the gateway. Nothing is kept for the order on the way:
+   onto the execution report envelope it sends to the gateway. Nothing is kept for the order on the way:
    the time travels with the command and comes back with the report. A report that may
    repeat one already sent goes to the gateway without it.
 3. The gateway subtracts it from the current time just before the send.
