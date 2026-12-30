@@ -127,6 +127,16 @@ class TestEventChannel : private tell_the_test::EventSenderInterface {
     void lease_granted_to(int32_t pair_id, int64_t instance, int32_t epoch);
 
     /**
+     * @brief This third voter refused an instance of a pair a lease.
+     *
+     * @param[in] pair_id  The pair.
+     * @param[in] instance The instance refused.
+     * @param[in] epoch    The epoch it asked for.
+     * @param[in] reason   The name of the reason given to it.
+     */
+    void lease_refused_to(int32_t pair_id, int64_t instance, int32_t epoch, std::string_view reason);
+
+    /**
      * @brief Sends an event an application defines in a DSL file of its own, for the venue's ideas the library does
      *        not name.
      *

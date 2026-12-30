@@ -374,6 +374,7 @@ were missed by it:
 | `RoleChanged` | A | the library's `ReplicatedWal` for sequencers, the matching engine, and the arbiter |
 | `LeaseChanged` | A | the library's `PairLeaseAgent`: asking to lead, granted a lease, lease ran out, no leader, resuming the lead |
 | `LeaseGrantedTo` | A | the arbiter, when the active arbiter grants an instance a lease |
+| `LeaseRefusedTo` | A | the arbiter, when the active arbiter refuses an instance a lease, with the reason |
 | `OrderApplied` | B | the matching engine, only when a test asks |
 | `OrderOutcome` | B | the matching engine, for orders no member will hear of |
 | `CatchUp` | C | the matching engine, at each stage of catching up |

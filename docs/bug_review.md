@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 30 open entries, and each is judged below. The figures:
+There are 29 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 30 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
 | Investigation | 9 |
-| Test or tool | 8 |
+| Test or tool | 7 |
 
 **The decisions that would unblock the most.**
 
@@ -222,7 +222,7 @@ what the venue does rather than every log line. BUG-0280 is a measurement.
 
 ## 7. Tests and tooling
 
-Eight entries.
+Seven entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
@@ -231,7 +231,6 @@ Eight entries.
 | [BUG-0267](bug_list.md#bug_0267): `ha_test.py` is one script of 15,000 lines | **Test or tool** | The script has 17,570 lines, and its checks are in one function; every pylint message it gives is on the list of exceptions, as this entry's | A package, `scripts/ha_test/`, with the machinery every scenario shares in one module and each group of scenarios in its own, with the same command line and the same results for every scenario |
 | [BUG-0301](bug_list.md#bug_0301): sixteen functions in the other scripts are long enough to be better split | **Test or tool** | Each is on the list of pylint exceptions with the reason "To be split under BUG-0301"; most are a script's `main`, of 100 to 400 lines | Split each into a function for each of its steps, taking its entries off the list |
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
-| [BUG-0373](bug_list.md#bug_0373): no scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter | **Test or tool**, a missing scenario | R-0059 and R-0060 are marked as covered by nothing | The two scenarios |
 | [BUG-0374](bug_list.md#bug_0374): no scenario separates the two instances of a pair, in both directions or in one | **Test or tool**, a missing scenario | R-0086 and R-0087 are marked as covered by nothing | The two scenarios, and a means of cutting the connection between two processes |
 | [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |
 

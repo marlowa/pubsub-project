@@ -165,7 +165,7 @@ those components rather than of members.
   promise made before is certain to have run out. The leader of each group
   renews with its peer meanwhile, so the wait costs nothing while a pair has both
   instances running.}
-  \uncovered{no scenario asks a freshly started arbiter about a group it has not been told of}
+  \covers{ha_test:193}
 \end{requirement}
 
 \begin{requirement}{R-0060}{Silence from an arbiter is not read as the absence of one}
@@ -176,7 +176,7 @@ those components rather than of members.
   an absent arbiter and acts anyway creates the second leader the silence was
   preventing. A component therefore leads only on a grant, never on the absence
   of an answer.}
-  \uncovered{no scenario has a component hear nothing from any voter and checks that it does not lead}
+  \covers{ha_test:192}
 \end{requirement}
 
 \begin{requirement}{R-0061}{Entitlement is held under a lease and lapses unless renewed}

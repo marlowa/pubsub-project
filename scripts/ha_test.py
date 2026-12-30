@@ -497,6 +497,11 @@ _LONG_READ_LATENCY_SHARE = 0.05
 # most its 99th percentile wait for an acknowledgement may be.
 _BIG_CANCEL_SECONDS = 5
 _BIG_CANCEL_MOST_P99_MS = 5.0
+# Scenarios 192 and 193: the number the sequencers' pair is configured with; how many lease periods the follower is watched for while no
+# arbiter answers it; and how far apart, in seconds, two events sent at the same moment on different connections may be read.
+_SEQUENCER_PAIR_ID = 1
+_SILENT_ARBITERS_LEASE_PERIODS = 3
+_ANOTHER_CONNECTION_MARGIN = 0.5
 # Scenario 134: the orders a FIX member places and has cancelled by logging out, so that its session holds twice as many
 # reports, an acknowledgement and a cancel for each, all of which it then asks to be sent again; a second FIX member on
 # the same gateway trading meanwhile, at _RESEND_TRADER_RATE orders a second for _RESEND_TRADER_SECONDS seconds, as the
@@ -2019,6 +2024,11 @@ class Scenario(NamedTuple):
     # When True, a member with _LONG_READ_ORDERS open orders logs out while another trades: see
     # check_big_cancel_delays_no_other_member.
     big_cancel_delays_no_other_member: bool = False
+    # When True, both arbiters are stopped with SIGSTOP and the leading sequencer killed: see check_silent_arbiters_give_no_lead.
+    silent_arbiters_give_no_lead: bool = False
+    # When True, both arbiters and the leading sequencer are killed and the arbiters started again: see
+    # check_new_arbiter_grants_nothing_at_first.
+    new_arbiter_grants_nothing_at_first: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -7291,6 +7301,44 @@ _SCENARIOS: list[Scenario] = [
         binary_gateway=True,
         skip_baseline_orders=True,
         big_cancel_delays_no_other_member=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 192 -- arbiters that stay silent are not taken to mean that nobody else may lead.
+    #
+    # It asserts R-0060 (docs/bug_list.md, BUG-0373). Both arbiters are stopped with SIGSTOP, so that a component's connections to them stay
+    # open and nothing it asks is answered, and the leading sequencer is killed. The follower must ask, and must not lead for
+    # several lease periods. Once the arbiters run again, the active one grants nothing until a lease period after it becomes active,
+    # and the follower must then be granted the lead, which it can only be if it has gone on asking. Both arbiters are let run,
+    # because one that has lost touch with the other answers nobody until it hears from it
+    # (docs/availability/a_follower_behind_does_not_lead.md).
+    Scenario(
+        number=192,
+        short_name="silent_arbiters_give_no_lead",
+        description="Both arbiters are connected and answer nothing, and the leading sequencer dies: the follower goes on asking and does not lead",
+        expected_outcome="the follower does not lead while no arbiter answers it, and leads once they run again and the active one grants it a lease",
+        skip_baseline_orders=True,
+        silent_arbiters_give_no_lead=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 193 -- an arbiter that has just started grants nothing until every promise made before has run out.
+    #
+    # It asserts R-0059 (docs/bug_list.md, BUG-0373). Both arbiters are killed, and then the leading sequencer. Once the sequencer that is left is asking to lead, the
+    # arbiters are started again, knowing nothing of what they had promised, and the active one is asked at once. It must
+    # refuse, saying that it is restarting, and grant nothing to any instance until one lease period after it became active; the
+    # sequencer must not lead before that grant.
+    Scenario(
+        number=193,
+        short_name="new_arbiter_grants_nothing_at_first",
+        description="An arbiter that has just started is asked for a lease, and refuses until one lease period has passed",
+        expected_outcome="the arbiter refuses the sequencer, grants it a lease no sooner than one lease period after becoming active, and only then does it lead",
+        skip_baseline_orders=True,
+        new_arbiter_grants_nothing_at_first=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -13290,6 +13338,101 @@ def check_epochs_outlive_every_instance(prefix: Path, args, proc_by_name: dict, 
         log(f"  the {pair} pair had used epochs up to {used[pair]}, and has used {sorted(set(since))} since -- OK")
 
 
+def lease_period_of_the_sequencers(prefix: Path) -> float:
+    """The lease period the sequencers and the arbiters use, in seconds."""
+    return int(installed_toml_section_value(prefix / "etc" / "sequencer" / "sequencer_secondary.toml", "lease", "period_milliseconds")) / 1000.0
+
+
+def check_survivor_leads_only_once_granted(what: str, timeout: float, since: int, lease_period: float) -> str:
+    """Waits for sequencer_secondary to lead, and ends the scenario unless an arbiter became active, granted it a lease no sooner than one
+    lease period later, and it led only after that grant, among the events since @p since. Returns the arbiter that granted it."""
+    if not await_expectation(expect_leads("sequencer_secondary"), timeout, since)[0]:
+        die(f"{what}: sequencer_secondary did not lead within {timeout:.0f}s of the arbiters running")
+    library = _TEST_EVENTS.messages
+    leading = _TEST_EVENTS.find(leads(library, "sequencer_secondary"), since=since)
+    # The arbiter's event and the sequencer's come on different connections, so the grant may be read just after the lead it gave.
+    granted = _TEST_EVENTS.wait_for(granted_to(library, None, _SEQUENCER_PAIR_ID, 2), timeout=_ANOTHER_CONNECTION_MARGIN, since=since)
+    if granted is None:
+        die(f"{what}: sequencer_secondary leads, but no arbiter said that it granted it a lease")
+    arbiter = granted.component
+    active = _TEST_EVENTS.find(leads(library, arbiter), since=since)
+    if active is None:
+        die(f"{what}: {arbiter} granted sequencer_secondary a lease, but never said that it had become active")
+    waited = granted.arrived - active.arrived
+    if waited < lease_period - _ANOTHER_CONNECTION_MARGIN:
+        die(f"{what}: {arbiter} granted a lease {waited:.2f}s after it became active, sooner than the lease period of {lease_period:.1f}s, so a "
+            "promise made before could still have held (R-0059)")
+    if leading.arrived < granted.arrived - _ANOTHER_CONNECTION_MARGIN:
+        die(f"{what}: sequencer_secondary led {granted.arrived - leading.arrived:.2f}s before it was granted a lease (R-0060)")
+    log(f"  {arbiter} granted sequencer_secondary a lease {waited:.2f}s after becoming active, a lease period being {lease_period:.1f}s, and only then "
+        "did it lead -- OK")
+    return arbiter
+
+
+def check_silent_arbiters_give_no_lead(prefix: Path, proc_by_name: dict, failover_timeout: float) -> None:
+    """Scenario 192."""
+    what = "silent arbiters"
+    lease_period = lease_period_of_the_sequencers(prefix)
+    arbiters = ("arbiter_primary", "arbiter_secondary")
+    try:
+        for name in arbiters:
+            os.kill(proc_by_name[name].pid, signal.SIGSTOP)
+            state = stopped_state_within(proc_by_name[name].pid, 1.0)
+            if state != "T":
+                die(f"{what}: {name} is in state {state!r} a second after SIGSTOP, not stopped")
+        log(f"  SIGSTOP -> {', '.join(arbiters)}: their connections are open, and they answer nothing")
+        killed_at = _TEST_EVENTS.mark()
+        killed_and_confirmed_dead("sequencer_primary", proc_by_name, what)
+        if not await_expectation(expect_lease("sequencer_secondary", "NoLeader"), failover_timeout, killed_at)[0]:
+            if await_expectation(expect_leads("sequencer_secondary"), 0.0, killed_at)[0]:
+                die(f"{what}: sequencer_secondary took the lead though nobody had granted it a lease (R-0060)")
+            die(f"{what}: sequencer_secondary did not say within {failover_timeout:.0f}s that no voter had answered it")
+        if not await_expectation(expect_lease("sequencer_secondary", "AskingToLead"), 0.0, killed_at)[0]:
+            die(f"{what}: sequencer_secondary never asked to lead, so that it does not lead shows nothing")
+        watched = _SILENT_ARBITERS_LEASE_PERIODS * lease_period
+        if await_expectation(expect_leads("sequencer_secondary"), watched, killed_at)[0]:
+            die(f"{what}: sequencer_secondary took the lead though nobody had granted it a lease (R-0060)")
+        for name in arbiters:
+            if await_expectation(expect_connection_lost("sequencer_secondary", name), 0.0, killed_at)[0]:
+                die(f"{what}: sequencer_secondary lost its connection to {name}, so it was told that the arbiter was gone, and this was not silence")
+        log(f"  sequencer_secondary asked, was answered by nobody, and did not lead for a further {watched:.0f}s -- OK")
+    finally:
+        resumed_at = _TEST_EVENTS.mark()
+        for name in arbiters:
+            os.kill(proc_by_name[name].pid, signal.SIGCONT)
+    log(f"  SIGCONT -> {', '.join(arbiters)}")
+    check_survivor_leads_only_once_granted(what, failover_timeout, resumed_at, lease_period)
+
+
+def check_new_arbiter_grants_nothing_at_first(prefix: Path, args, proc_by_name: dict, app_procs: list, launch_table: list, *, bin_dir: Path,
+                                              log_dir: Path) -> None:
+    """Scenario 193."""
+    what = "new arbiter"
+    lease_period = lease_period_of_the_sequencers(prefix)
+    killed_at = _TEST_EVENTS.mark()
+    for name in ("arbiter_primary", "arbiter_secondary", "sequencer_primary"):
+        killed_and_confirmed_dead(name, proc_by_name, what)
+    # The sequencer asks only once its own promise to the dead leader has run out. An arbiter started before then could grant nothing sooner
+    # than a lease period because nobody asked it, and that would show nothing about the arbiter.
+    if not await_expectation(expect_lease("sequencer_secondary", "AskingToLead"), args.failover_timeout, killed_at)[0]:
+        die(f"{what}: sequencer_secondary did not ask to lead within {args.failover_timeout:.0f}s of the leader's death")
+    started_at = _TEST_EVENTS.mark()
+    for name in ("arbiter_primary", "arbiter_secondary"):
+        _, bin_name, config = next(entry for entry in launch_table if entry[0] == name)
+        proc_by_name[name] = launch_app(name, bin_name, config, bin_dir, log_dir)
+        app_procs[[entry[0] for entry in app_procs].index(name)] = (name, proc_by_name[name])
+    arbiter = check_survivor_leads_only_once_granted(what, args.failover_timeout, started_at, lease_period)
+    library = _TEST_EVENTS.messages
+    granted_at = next(index for index, event in enumerate(_TEST_EVENTS.events) if index >= started_at and granted_to(
+        library, arbiter, _SEQUENCER_PAIR_ID, 2)(event))
+    refusals = [event.message for event in _TEST_EVENTS.events[started_at:granted_at] if event.component == arbiter
+                and isinstance(event.message, library.LeaseRefusedTo) and event.message.pair_id == _SEQUENCER_PAIR_ID]
+    if not any(refusal.instance == 2 and refusal.reason == "restarting" for refusal in refusals):
+        die(f"{what}: {arbiter} did not refuse sequencer_secondary because it was restarting, so it may not have been asked while it waited; "
+            f"it refused {refusals}")
+    log(f"  {arbiter} was asked by sequencer_secondary while it waited, and refused, saying that it was restarting -- OK")
+
+
 def check_binary_member_falls_silent(prefix: Path, bin_dir: Path, engine: str) -> None:
     """Scenario 183."""
     what = "binary member falls silent"
@@ -16660,6 +16803,14 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if not has_happened(expect_connection_made("binary_order_gateway_a", "sequencer_primary"), _BINARY_READY_TIMEOUT):
                 die("big cancel: binary_order_gateway_a never connected to the primary sequencer")
             check_big_cancel_delays_no_other_member(prefix, bin_dir, me_log.stem)
+
+        # ── Arbiters that are silent, and one that has just started (BUG-0373) ─
+        if scenario.silent_arbiters_give_no_lead:
+            log("=== Both arbiters are silent when the leading sequencer dies ===")
+            check_silent_arbiters_give_no_lead(prefix, proc_by_name, args.failover_timeout)
+        if scenario.new_arbiter_grants_nothing_at_first:
+            log("=== An arbiter that has just started is asked for a lease ===")
+            check_new_arbiter_grants_nothing_at_first(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
 
         # ── A second copy of each program (BUG-0408) ─────────────────────────
         if scenario.second_copies_refused:

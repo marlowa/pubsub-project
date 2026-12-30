@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 411 |
-| Open | 30 (11 defects, 19 tasks) |
-| Closed | 381 |
+| Open | 29 (11 defects, 18 tasks) |
+| Closed | 382 |
 | Next id | BUG-0412 |
 
 ## Open bugs by severity
 
-1 high, 22 medium, 7 low.
+1 high, 21 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -32,7 +32,6 @@
 | [BUG-0361](#bug_0361) | medium   | task   | No one has checked that each of the framework library's tests fails when the code it tests is broken |
 | [BUG-0362](#bug_0362) | medium   | task   | The release check runs no test under ThreadSanitizer or AddressSanitizer, and runs the HA suite with the primary matching engine first only |
 | [BUG-0367](#bug_0367) | medium   | defect | A polling reactor delivered a fifth of a 100,000-message soak in 60 seconds on a loaded machine, failing PollingReactorLosesNothingOverAHundredThousandSends; alone the test takes 0.3 seconds |
-| [BUG-0373](#bug_0373) | medium   | task   | No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter |
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
@@ -1614,24 +1613,6 @@ spin, and measure how its rate falls as the load rises. If the rate falls in pro
 processor the reactor's threads get, the 60-second wait is simply too short for a loaded machine, and the fix is in
 the test. If it falls much faster, find what the polling threads are waiting for.
 
-### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task |
-| Found | 2026-12-25 |
-| Recorded | 2026-12-25 |
-| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
-| Impact | R-0059 and R-0060 are stated and not checked: an arbiter that does not know a pair must decline rather than guess, and a component that hears nothing from any voter must not take silence to mean that no one leads |
-| Description | A newly started arbiter that is asked about a pair it has not yet been told of must decline to answer rather than guess. And a component that hears nothing from any arbiter must not lead because of that silence. No scenario checks either |
-
-**What is wanted.** Two scenarios. In the first, an arbiter is restarted and asked about a pair before it has
-heard from either instance, and the run asserts that it declines, and that no instance takes the lead on its answer
-(R-0059). In the second, a component is cut off from every arbiter, and the run asserts that it does not lead (R-0060).
-
-The scenario must assert what the requirement states, not merely name it: a scenario that names a requirement without asserting it makes the count of verified requirements report coverage that does not exist.
-
 ### BUG-0374: No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one {#bug_0374}
 
 | | |
@@ -1696,6 +1677,37 @@ number of reports an engine may hold; or it records, for its next process, the c
 process sends again every report after it, marked as a possible repeat.
 
 ## Closed
+
+### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task |
+| Found | 2026-12-25 |
+| Recorded | 2026-12-25 |
+| Fixed | 2026-12-30 -- scenario 193 asks an arbiter that has just started for a lease, and it refuses for one lease period (R-0059). Scenario 192 has both arbiters answer nothing, and the sequencer that asks them goes on asking and does not lead (R-0060) |
+| How | Writing the scenarios BUG-0068 listed as missing, when it was split on 25 December 2026 |
+| Impact | R-0059 and R-0060 are stated and not checked: an arbiter that does not know a pair must decline rather than guess, and a component that hears nothing from any voter must not take silence to mean that no one leads |
+| Description | A newly started arbiter that is asked about a pair it has not yet been told of must decline to answer rather than guess. And a component that hears nothing from any arbiter must not lead because of that silence. No scenario checks either |
+
+**Scenario 193, an arbiter that has just started (R-0059).** Both arbiters are killed, and then the leading sequencer. Once the sequencer
+that is left is asking to lead, the arbiters are started again, knowing nothing of what they had promised. The scenario fails unless the
+active arbiter refuses the sequencer with the reason that it is restarting, grants it a lease no sooner than one lease period after becoming
+active, and the sequencer leads only after that grant. The refusal is a new test event, `LeaseRefusedTo`, which the arbiter sends.
+
+**Scenario 192, arbiters that are silent (R-0060).** Both arbiters are stopped with SIGSTOP, which leaves every connection to them open
+and unanswered, and the leading sequencer is killed. The sequencer that is left must ask to lead, say that no voter has answered, and not
+lead for three more lease periods. When the arbiters run again it must be granted the lead, which it can only be if it has gone on asking.
+
+**Both arbiters have to come back.** An arbiter that has lost touch with the other for more than two lease periods answers nobody until it hears
+from it again, because the other may have confirmed a leader's statement that this one lacks
+([a_follower_behind_does_not_lead.md](availability/a_follower_behind_does_not_lead.md)). So one arbiter alone does not give the sequencers a leader
+in either scenario.
+
+**The checks were made to fail on purpose.** With an arbiter that does not wait a lease period, both scenarios fail, 193 because the lease
+was granted after 1.9 seconds. With a sequencer that takes a lease period of silence for a grant, or one that stops asking once nobody has
+answered, scenario 192 fails.
 
 ### BUG-0411: When a member with 100,000 open orders is cancelled, other members' orders wait up to about 100 milliseconds {#bug_0411}
 

@@ -193,6 +193,9 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
     // The instance last granted a lease in each pair, so that a change of leader is logged and a
     // renewal is not.
     std::map<int32_t, int64_t> last_granted_to_;
+    // The instance last refused a lease in each pair, and why, so that the test is told once of an instance that goes on
+    // asking.
+    std::map<int32_t, std::pair<int64_t, pubsub_itc_fw::LeaseRefusalReason>> last_refused_to_;
 
     pubsub_itc_fw::ConnectionID peer_active_connection() const;
     void adopt_role(ArbiterRole new_role);

@@ -147,6 +147,18 @@ TEST_F(TestEventChannelTest, AGrantByAThirdVoterIsSentWithEveryField) {
     EXPECT_EQ(event.epoch, 17);
 }
 
+TEST_F(TestEventChannelTest, ARefusalByAThirdVoterIsSentWithEveryField) {
+    channel_.on_connection_established(to_test_);
+    channel_.lease_refused_to(4, 2, 18, "restarting");
+    ASSERT_EQ(links_.sent.size(), 2U);
+    EXPECT_EQ(links_.sent[1].pdu_id, LeaseRefusedTo::message_pdu_id);
+    const auto event = decoded<LeaseRefusedToView>(links_.sent[1]);
+    EXPECT_EQ(event.pair_id, 4);
+    EXPECT_EQ(event.instance, 2);
+    EXPECT_EQ(event.epoch, 18);
+    EXPECT_EQ(event.reason, "restarting");
+}
+
 TEST_F(TestEventChannelTest, AnotherConnectionMadeOrLostIsReportedWithTheReasonItWasLost) {
     channel_.on_connection_established(to_test_);
     EXPECT_FALSE(channel_.on_connection_lost(elsewhere_, "peer closed connection"));
@@ -219,6 +231,7 @@ TEST_F(TestEventChannelTest, OnceTheConnectionIsLostNothingMoreIsSent) {
     channel_.role_changed("sequencer", 1, LeadershipRole::Leader, LeadershipRole::Follower, 2);
     channel_.lease_changed("SequencerThread", 1, LeaseChange::RanOut, Voter::NoVoter, 2);
     channel_.lease_granted_to(1, 1, 2);
+    channel_.lease_refused_to(1, 2, 3, "restarting");
     EXPECT_FALSE(channel_.on_connection_established(elsewhere_));
     EXPECT_FALSE(channel_.on_connection_lost(elsewhere_));
     EXPECT_FALSE(channel_.on_framework_pdu_message(checkpoint_request(to_test_, 3)));

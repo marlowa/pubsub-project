@@ -215,3 +215,17 @@ message ClientFellBehind (id=154, version=1)
     string client     # the client: for an order gateway, a member's comp id
     i64    waiting    # how many messages were waiting, or held, for it
 end
+
+# ------------------------------------------------------------
+#  155 -- LeaseRefusedTo
+#  An arbiter refused an instance of a pair a lease. Sent when the
+#  instance or the reason differs from the last refusal in the pair, so
+#  that an instance which goes on asking, and is refused each time for
+#  the same reason, is reported once.
+# ------------------------------------------------------------
+message LeaseRefusedTo (id=155, version=1)
+    i32    pair_id      # the pair, by the number every voter in it is configured with
+    i64    instance     # the instance refused
+    i32    epoch        # the epoch it asked for
+    string reason       # why, as the refusal sent to it says: a name of LeaseRefusalReason, in lease_messages.dsl
+end

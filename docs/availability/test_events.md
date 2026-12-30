@@ -333,6 +333,8 @@ leading, five runs of 6,000 orders and the first discarded: the medians of four 
   granted it a lease within a lease period, or restarts having been leading and asks to lead again at once;
 - `LeaseGrantedTo`, sent by the active arbiter when it grants a lease to a different instance of a pair from the one
   it last granted one to;
+- `LeaseRefusedTo`, sent by the active arbiter when it refuses an instance of a pair a lease, with the reason, if the
+  instance or the reason is not the one it last refused in that pair;
 - `ConnectionChanged`, sent by `TestEventChannel` itself for each of its thread's other connections made or lost
   after the connection to the test was made.
 

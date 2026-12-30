@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #include <fmt/format.h>
 
@@ -569,6 +570,14 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
     send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "ArbiterThread: group={} refused instance {} at epoch {} ({})", pair_name(request.pair_id),
                request.candidate_instance_id, request.epoch, pubsub_itc_fw::to_string(refusal.reason));
+    if (test_events_.has_value()) {
+        const std::pair<int64_t, pubsub_itc_fw::LeaseRefusalReason> refused{request.candidate_instance_id, refusal.reason};
+        const auto [last, first_refusal] = last_refused_to_.try_emplace(request.pair_id, refused);
+        if (first_refusal || last->second != refused) {
+            last->second = refused;
+            test_events_->lease_refused_to(request.pair_id, request.candidate_instance_id, request.epoch, pubsub_itc_fw::to_string(refusal.reason));
+        }
+    }
 }
 
 bool ArbiterThread::record_component_statement(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::LeaseRequestView& request) {

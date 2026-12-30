@@ -109,6 +109,18 @@ void TestEventChannel::lease_granted_to(int32_t pair_id, int64_t instance, int32
     send(LeaseGrantedTo::message_pdu_id, event);
 }
 
+void TestEventChannel::lease_refused_to(int32_t pair_id, int64_t instance, int32_t epoch, std::string_view reason) {
+    if (!connected()) {
+        return;
+    }
+    LeaseRefusedTo event{};
+    event.pair_id = pair_id;
+    event.instance = instance;
+    event.epoch = epoch;
+    event.reason = reason;
+    send(LeaseRefusedTo::message_pdu_id, event);
+}
+
 void TestEventChannel::connection_changed(const ConnectionID& connection, ConnectionChange change, std::string_view reason) {
     if (!connected()) {
         return;
