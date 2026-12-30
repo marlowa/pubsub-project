@@ -75,6 +75,9 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamagePositionShared.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoTimeLimit.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageTwice.cfg RingBufferDamage.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWays.cfg RingBufferBothWays.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysSequencerWaits.cfg RingBufferBothWays.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysTooSmall.cfg RingBufferBothWays.tla
 ```
 
 The install step runs every configuration in this directory, through `scripts/check_tla_models.py`, and fails unless each gives the
@@ -568,3 +571,36 @@ or the reader's position. Damage to the content of a message is not modelled, be
 
 **Checks that are not needed.** With any one of `CheckLength`, `CheckLaterMark` and `CheckPosition` turned off, every property still holds, over 71,075, 69,415 and 82,241 distinct states, because the others
 catch the same damage. They find it sooner and say what is wrong.
+
+---
+
+## 11. Commands one way and reports the other: RingBufferBothWays.tla {#ring_buffer_both_ways}
+
+**The code.** None yet. The sequencer's own thread takes reports and sends new commands, and closes the connection if it has no room. Another of its threads sends the commands of a catch-up first, and waits for room. The engine
+sends every report of one command before it takes the next, and takes none while too many reports have not been taken. Messages are only counted, because sections 6 and 7 check how they are passed.
+
+**The properties.**
+
+| Property | Meaning |
+|---|---|
+| `NeverStopsForEver` | In the end every command has been applied and every report taken, or the connection has been closed |
+| `ReportsAlwaysHaveRoom` | The engine never finds the ring buffer for reports full |
+| `CatchUpNeverCloses` | The connection is not closed while a catch-up is going on |
+
+**As designed:** every property holds.
+
+| Room for commands | Room for reports | Commands | Most reports for one | The engine pauses at | Distinct states | Result |
+|---|---|---|---|---|---|---|
+| 3 | 5 | 12 | 3 | 3 | 836 | holds (the configuration as committed) |
+| 8 | 13 | 80 | 6 | 8 | 55,253 | holds |
+
+`ReportsAlwaysHaveRoom` depends on the size: there must be room for one report fewer than the number the engine pauses at, and for all the reports of one more command.
+
+**Made to fail.**
+
+| Change | Property TLC found violated |
+|---|---|
+| The thread that takes reports waits for room to send a command (`RingBufferBothWaysSequencerWaits.cfg`) | `NeverStopsForEver` |
+| There is room for one report fewer (`RingBufferBothWaysTooSmall.cfg`) | `ReportsAlwaysHaveRoom` |
+
+An engine that waits for room, where the design has it close the connection, does not stop for ever, even with room for a single report. What matters is that the thread taking the reports never waits.

@@ -6,7 +6,7 @@ operating system does. They have not been tested in the venue.
 
 **In short:** every failure studied has an answer, and most of the answers are the same one. When anything about the memory is in
 doubt, the connection is closed, and the venue already recovers from a closed connection between a sequencer and an engine. The design has
-been checked by [five models](#shared_memory_models), which found faults in it that are now corrected. Andrew's
+been checked by [six models](#shared_memory_models), which found faults in it that are now corrected. Andrew's
 [decisions](#shared_memory_decisions) are recorded below, and so is [what is least certain](#shared_memory_least_certain).
 
 ## The parts of the venue this concerns
@@ -209,7 +209,7 @@ take reports, neither would ever go on. That cannot happen, because one side nev
 room to send a command. `WalReadingThread` may wait, but it is a separate thread, and the sequencer goes on taking reports meanwhile. So reports are always taken, the engine
 always goes on, and room for commands always comes. **This is a rule the code must keep:** a thread that takes messages from one ring buffer never waits for room in another.
 
-This has been reasoned out and is not covered by a model, each of which has messages going one way only.
+A [model](tla/findings.md#ring_buffer_both_ways) with messages going both ways confirms it, and finds both programs waiting for ever when the sequencer's own thread is allowed to wait.
 
 ### How large the ring buffer must be
 
@@ -218,7 +218,7 @@ This has been reasoned out and is not covered by a model, each of which has mess
 - **Large enough for the longest pause to be ridden out.** 32 MB, the limit in force now, holds about 80,000 commands of 400 bytes. At 10,000 commands a second that is a pause of 8 seconds,
   and at 100,000 a second 0.8 of a second.
 - **In the direction of the reports**, large enough for the 4,096 reports at which the engine pauses, and for those still to come from the command it is part of the way through, which cancels
-  at most 2,000 orders before it looks again. 32 MB is more than ten times that.
+  at most 2,000 orders before it looks again. The same model finds the ring buffer full when it is one slot smaller than that. 32 MB is more than ten times as large.
 
 **Recommended: 32 MB for each direction**, which keeps the limit where it is now. That is 64 MB on each machine, because only the sequencer and the engine that share a machine use it, and none of it is given back while the
 connection lasts. Today's queues take memory only when messages wait.
@@ -230,6 +230,9 @@ with sockets. A catch-up does not make it worse, because it goes at the engine's
 
 - **For the follower engine** the cost is that there is no engine ready to take over. That is a loss of resilience, and trading goes on.
 - **For the leading engine** members wait for their answers, because the venue cannot go faster than the engine that leads.
+
+Closing the connection of the leading engine is what happens now, and it stays so. The other choice is to take no new orders until the engine has caught up. That is a larger change to how the venue behaves, with questions of its own, such as what
+becomes of orders a gateway has already accepted. It is worth studying only if this is seen to happen in use.
 
 **Recommended:** each closing because of a full ring buffer is an Error in the log and raises an alarm, and a metric shows how full each ring buffer is, so that an operator sees it filling before it is full.
 
@@ -250,6 +253,13 @@ as far as the first incomplete one, and only then acts on the loss. That is what
 | The follower engine | Nothing is lost that matters. It catches up from the WAL when it returns |
 
 Neither answer needs anything new. The venue has never been able to rely on the last messages of a dead program arriving.
+
+### The socket closes and both programs are still running
+
+An administrator may close it, or a fault in one of the programs. **The socket decides:** when it closes, for whatever reason, the connection through the memory is over as well, even though the memory is sound. Each program is told, reads the
+complete messages left, lets go of the memory, and connects again with a new socket and new memory. Neither ever goes on using memory whose socket has closed, because it would no longer be told if the other program died.
+
+It is the same the other way round: a program that gives up on the memory, because it is full or damaged, closes the socket, and that is how the other learns of it.
 
 ### A program dies while writing a message
 
@@ -379,19 +389,22 @@ If a check fails, the program says so at Error and closes the connection. "Neede
 ### The memory cannot be set up
 
 It could fail because there is not enough memory, because the socket's file cannot be made, or because the two programs are from different builds and do not
-agree on the layout, which each checks before using it. The program then uses an ordinary TCP connection and raises an alarm
+agree on the layout. Each states the version of the layout it was built with, and they use the memory only if the two are the same. Otherwise the program uses an ordinary TCP connection and raises an alarm
 ([decision 1](#shared_memory_decisions)).
 
 ## What else the change affects
 
-- **Other messages must not starve.** The application thread would have two places to look: the ring buffer, and its queue, which holds everything
-  else, the timers that renew its lease included. It takes a limited number of messages from one and then looks at the other.
+- **Other messages must not be kept waiting.** The application thread would have two places to look: the ring buffer, and its queue, which holds everything
+  else, the timers that renew its lease included. The rule: it takes messages from the ring buffer until there are none or it has taken 64, then does the same with the queue, and so on in turn. It sleeps only
+  when it has found both empty, one after the other, after setting its flag. So a timer waits for at most 64 commands and whatever is before it in the queue. A command that cancels many orders is already divided into pieces, between which the thread
+  looks at its queue.
 - **A connection's events keep their order.** Being told that a connection is made or lost still comes through the queue. The thread reads the ring buffer only
   between the two, except for the last reading described above.
 - **An application thread that is asleep has to be woken**, which takes several microseconds. See [decision 2](#shared_memory_decisions).
 - **The tests that cut a connection would stop working on this one.** `libblock_sends_to_ports.so` replaces the calls that write to a socket, and
-  scenarios use it to discard an engine's reports. The ring buffer needs a way to do the same, or those scenarios would pass without testing anything.
+  scenarios use it to discard an engine's reports. The ring buffer needs a way for a test to discard the messages of one connection, and another to make it count as full, or those scenarios would pass without testing anything.
 - **ThreadSanitizer cannot see two programs at once.** The ring buffer has to be tested with both ends in one program as well.
+- **Two metrics are added:** how full each ring buffer is, and how long slots stay reserved before their message is complete.
 - **Four metrics** would measure nothing on this connection, and need replacing: `reactor_command_latency_nanoseconds`,
   `reactor_send_path_nanoseconds`, `reactor_receive_path_nanoseconds` and `itc_queue_latency_nanoseconds`. `order_path_elapsed_nanoseconds` goes on
   working, because both programs read the same clock.
@@ -408,6 +421,7 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferAdversary` | Both of those together, with messages completed out of order, threads woken for no reason, and a writer that closes the connection when the ring buffer is full | The same, all at once |
 | `RingBufferReconnect` | Connections closed at any step, with the news arriving late and in either order, and a sender frozen in the middle of a copy | Each command is applied once and in order, and no memory is used after it has been released |
 | `RingBufferDamage` | One value in the memory overwritten with any other at any step | Every message handed on is the next one, whole, and the connection never stops without anyone noticing |
+| `RingBufferBothWays` | Commands one way and reports the other, at any speeds, during a catch-up and after it | The two directions never wait for one another for ever, and a catch-up never closes the connection |
 
 **The sizes covered**, every one without a fault found:
 
@@ -424,6 +438,7 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferAdversary` | 2 | 2 messages | 3 | 1,868,461 |
 | `RingBufferDamage` | 1 | 4 slots, messages of up to 2 | 4 | 126,793 |
 | `RingBufferReconnect` | 1 | not limited | 4 commands, over 4 connections | 46,083 |
+| `RingBufferBothWays` | 2 for commands, 1 for reports | 8 commands and 13 reports | 80 commands, each with up to 6 reports | 55,253 |
 
 The venue needs two writers.
 
@@ -435,14 +450,13 @@ own copy of that position, and holding the memory from the moment the connection
 - **The C++.** None is written. A model checks the method and not the code.
 - **Larger sizes than those above.** A fault that needs more threads, slots or messages would not be found.
 - **That the C++ asks the processor for the right ordering.** `RingBufferSleep` and `RingBufferAdversary` show which orderings are needed on an x86 processor. Processors that reorder one write with another are not covered.
-- **Everything at once with damage or with reconnecting.** Those two are separate models, each with one writer. Damage with two writers is not covered.
-- **Messages going both ways**, and so [the two directions waiting for one another](#shared_memory_backpressure).
+- **Everything at once with damage, with reconnecting, or with messages going both ways.** Those are separate models. Damage with two writers is not covered, so the tests of the code must cover it.
 - **Speed, and how long anything takes.** A time limit in a model passes at any moment it is allowed to.
 
 ## How the code is to be checked
 
 **The ring buffer by itself**, with both ends in one program: unit tests, ThreadSanitizer, and a long run with writers and reader going as fast as they can on a ring buffer of a few slots,
-so that it is nearly always full or empty, with threads held up at random between any two steps. The orderings are checked by hand against the rules of C++, as for the framework's other lock-free code.
+so that it is nearly always full or empty, with threads held up at random between any two steps. The same is done with two ring buffers going opposite ways, both kept nearly full, and with two writers while values are damaged. The orderings are checked by hand against the rules of C++, as for the framework's other lock-free code.
 
 **The venue, by scenarios.** Each is made to fail on purpose:
 
@@ -454,6 +468,7 @@ so that it is nearly always full or empty, with threads held up at random betwee
 | Each is frozen past its lease, then let run | Nothing is acted on after the lease has gone, and a new connection has new memory |
 | The follower engine is frozen under load | The ring buffer fills, the connection is closed with an alarm, orders are not held up, and the engine catches up |
 | A program is killed part of the way through a message | The other never takes that message |
+| The socket is closed while both programs run | Both let go of the memory, connect again with new memory, and no order is lost |
 | A thread is held up for ever part of the way through a message | The connection is closed at the time limit, and trading goes on |
 | Each value the checks answer for is damaged in turn | The connection is closed with an Error, no order is lost, and trading goes on |
 | The memory cannot be made | An alarm is raised, and orders are answered by way of a socket |
@@ -464,13 +479,11 @@ so that it is nearly always full or empty, with threads held up at random betwee
 
 ## What is least certain {#shared_memory_least_certain}
 
-The points where a second opinion would help most:
-
-1. **Is one second the right time limit** for a message that has been reserved and not completed? Too short closes healthy connections, and too long holds up the venue's leading engine.
-2. **Is the argument that the two directions cannot wait for one another complete?** It rests on one rule, and no model checks it.
-3. **Is closing the connection the right answer when the leading engine's ring buffer is full?** It is what happens now. The other choice, to take no new orders until the engine has caught up, is not studied.
-4. **Is anything missing from the failures above?**
-5. **Is the saving worth it?** It is at most about 40 microseconds of a round trip of 120 to 140, on one of the venue's connections, and it adds lock-free code that must be right.
+1. **The time limit for a message that has been reserved and not completed.** One second is where the trial starts. The trial measures how long slots stay reserved under load, and the limit is set from that.
+   When in doubt it should be longer, because closing a healthy connection costs a catch-up.
+2. **How many messages a thread takes before it looks at its queue.** 64 is where the trial starts.
+3. **Whether the saving is worth it.** It is at most about 40 microseconds of a round trip of 120 to 140, on one of the venue's connections, and it adds lock-free code that must be right.
+   Only the measurements can say, and the shared memory is not adopted without them.
 
 ## Decisions {#shared_memory_decisions}
 
