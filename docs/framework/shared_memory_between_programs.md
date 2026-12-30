@@ -262,7 +262,8 @@ agree on the layout, which each checks before using it. The program then uses a 
 
 ## How the answers are to be checked
 
-**By models in TLA+, before any code:**
+**By models in TLA+, before any code.** Both are written, both hold, and each finds the faults put in on purpose
+([findings](tla/findings.md#shared_ring)):
 
 1. Two writers and a reader on a ring that wraps round, where any of them may stop for ever at any step. No message is read before it
    is complete, none is lost, read twice or read out of order, and none is overwritten before it is read. The model must fail when a mark does not say
@@ -270,7 +271,8 @@ agree on the layout, which each checks before using it. The program then uses a 
 2. The flag for sleeping, and the flag for waiting for room. A reader never sleeps for ever with a message waiting. The model must fail when the second
    look is taken away.
 
-TLA+ assumes that every thread sees every write at once, so a model does not check the ordering the processor has to be told to keep. That is checked by hand
+The second model also lets each thread's writes be seen late, as an x86 processor does, and then finds a reader asleep with a message waiting.
+So it shows why the strongest ordering is needed. No model checks that the C++ asks for it. That is checked by hand
 against the rules of C++, as for the framework's other lock-free code, and by ThreadSanitizer.
 
 **By scenarios, with the trial.** Each is made to fail on purpose:

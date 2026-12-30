@@ -48,6 +48,16 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainHandOutBeforeLink.cfg PoolChain.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainPlainStore.cfg PoolChain.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config PoolChainBeyondNeed.cfg PoolChain.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRing.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingNoCompareAndSwap.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingNoRoomCheck.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingMarkFirst.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingMarkWithoutPosition.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingMarksAmongMessages.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingStopAtClose.cfg SharedRing.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingSleep.cfg SharedRingSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingSleepNoSecondLook.cfg SharedRingSleep.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config SharedRingSleepWritesSeenLate.cfg SharedRingSleep.tla
 ```
 
 The install step runs every configuration in this directory, through `scripts/check_tla_models.py`, and fails unless each gives the
@@ -375,3 +385,75 @@ three pools exist where two would serve.
 ---
 
 Back to [the framework](../README.md).
+
+---
+
+## 6. A ring in memory shared by two programs: SharedRing.tla {#shared_ring}
+
+**The code.** None yet. The design is in [shared_memory_between_programs.md](../shared_memory_between_programs.md): two threads of one program
+send messages to one thread of another through a ring in memory that both can see. A writer reserves room with a compare-and-swap, copies its
+message in, and last of all marks it complete. The sending program may die at any step.
+
+**The properties.**
+
+| Property | Meaning |
+|---|---|
+| `ReceivedInOrderAndWhole` | Each message received is whole, and is the next in the order the room was reserved: none is lost, repeated, mixed with another, or read before it was complete |
+| `NothingCompleteLeftBehind` | A reader told that the connection has closed still receives every message that was complete at that moment, up to the first that was not |
+
+**As designed** (`SharedRing.cfg`): every property holds.
+
+| Cells | Messages from each of two writers | Cells a message takes | Distinct states | Time on 28 workers | Result |
+|---|---|---|---|---|---|
+| 3 | 3 | 1 or 2 | 1,293,778 | 2 s | holds (the configuration as committed) |
+| 4 | 4 | 1 or 2 | 29,221,030 | 63 s | holds |
+
+In the committed configuration all six messages can be received, over ten cells or more, so the ring is gone round at least three times.
+
+**Made to fail**, each by a configuration of its own:
+
+| Change | Configuration | Property TLC found violated |
+|---|---|---|
+| Room is reserved by a read and then a write | `SharedRingNoCompareAndSwap.cfg` | `ReceivedInOrderAndWhole` |
+| A writer does not look whether there is room | `SharedRingNoRoomCheck.cfg` | `ReceivedInOrderAndWhole` |
+| A message is marked complete before it is copied in | `SharedRingMarkFirst.cfg` | `ReceivedInOrderAndWhole` |
+| A mark says only "complete", and not for which position | `SharedRingMarkWithoutPosition.cfg` | `ReceivedInOrderAndWhole` |
+| The marks are kept among the messages' bytes | `SharedRingMarksAmongMessages.cfg` | `ReceivedInOrderAndWhole` |
+| The reader stops as soon as it is told of the close | `SharedRingStopAtClose.cfg` | `NothingCompleteLeftBehind` |
+
+---
+
+## 7. Sleeping and waking at the ends of the ring: SharedRingSleep.tla {#shared_ring_sleep}
+
+**The code.** None yet. The design is the one of section 6. A thread about to sleep sets a flag, looks once more, and sleeps only if there is still nothing for
+it to do. The other end looks at the flag after each message, and signals. Each program can only read what the other writes, so a flag is
+cleared by the thread that set it. The sleeping thread's wake-up once a second is left out, so the result does not depend on it.
+
+**Writes that are seen late.** A processor may let a thread read before its own earlier write can be seen by others. This specification can give
+each thread a store buffer that does that, as x86 processors have, so that here TLC checks why the strongest ordering is needed. It does not cover
+processors that also reorder one write with another, and it does not check that the C++ asks for the ordering.
+
+**The properties.**
+
+| Property | Meaning |
+|---|---|
+| `NeverTooMany` | No more messages are in the ring than it has room for |
+| `ReaderNeverForgotten` | The reader is not asleep, unsignalled, with a message waiting, unless a writer is about to look at its flag |
+| `WriterNeverForgotten` | No writer is asleep, unsignalled, while the reader is asleep too, unless another writer is about to wake the reader |
+| `EveryMessageTaken` | Every message sent is taken in the end |
+
+**As designed** (`SharedRingSleep.cfg`): every property holds.
+
+| Writers | Messages the ring holds | Messages from each writer | Distinct states | Result |
+|---|---|---|---|---|
+| 2 | 2 | 3 | 58,361 | holds (the configuration as committed) |
+| 2 | 1 | 3 | 50,530 | holds |
+| 2 | 3 | 4 | 125,227 | holds |
+| 3 | 1 | 2 | 842,729 | holds |
+
+**Made to fail.**
+
+| Change | Property TLC found violated |
+|---|---|
+| A thread sleeps without looking again (`SharedRingSleepNoSecondLook.cfg`) | `ReaderNeverForgotten`; each checked alone, `WriterNeverForgotten` and `EveryMessageTaken` |
+| A thread looks before its own write can be seen (`SharedRingSleepWritesSeenLate.cfg`) | `ReaderNeverForgotten`; each checked alone, `WriterNeverForgotten` and `EveryMessageTaken` |

@@ -71,10 +71,12 @@ MODELS = [
     Model('PoolChainTwoNodes', 'PoolChain', _FRAMEWORK, states=16_538_971),
     Model('PoolFreeList', 'PoolFreeList', _FRAMEWORK, states=13_654_140),
     Model('EngineStallLiveHA', 'MajorityLeaseHA', _AVAILABILITY, states=1_380_685),
+    Model('SharedRing', 'SharedRing', _FRAMEWORK, states=1_293_778),
     Model('SlabReclaim', 'SlabReclaim', _FRAMEWORK, states=1_140_536),
     Model('FollowerHandOver', 'FollowerHandOver', _FRAMEWORK, states=255_528),
     Model('QueueOfEmptySlabs', 'QueueOfEmptySlabs', _FRAMEWORK, states=170_289),
     Model('PoolFreeValidation', 'PoolFreeList', _FRAMEWORK, states=105_256),
+    Model('SharedRingSleep', 'SharedRingSleep', _FRAMEWORK, states=58_361),
     Model('SlabReclaimBeforeBug0157', 'SlabReclaim', _FRAMEWORK, broken='NoUseAfterFree'),
     Model('QueueOfEmptySlabsNoKeepBack', 'QueueOfEmptySlabs', _FRAMEWORK, broken='NoUseAfterFree'),
     Model('PoolFreeListNoCounter', 'PoolFreeList', _FRAMEWORK, broken='FreeListSound'),
@@ -82,6 +84,14 @@ MODELS = [
     Model('PoolChainHandOutBeforeLink', 'PoolChain', _FRAMEWORK, broken='EveryNodeInTheChain'),
     Model('PoolChainPlainStore', 'PoolChain', _FRAMEWORK, broken='NoPoolLost'),
     Model('PoolChainBeyondNeed', 'PoolChain', _FRAMEWORK, broken='NoPoolBeyondNeed'),
+    Model('SharedRingNoCompareAndSwap', 'SharedRing', _FRAMEWORK, broken='ReceivedInOrderAndWhole'),
+    Model('SharedRingNoRoomCheck', 'SharedRing', _FRAMEWORK, broken='ReceivedInOrderAndWhole'),
+    Model('SharedRingMarkFirst', 'SharedRing', _FRAMEWORK, broken='ReceivedInOrderAndWhole'),
+    Model('SharedRingMarkWithoutPosition', 'SharedRing', _FRAMEWORK, broken='ReceivedInOrderAndWhole'),
+    Model('SharedRingMarksAmongMessages', 'SharedRing', _FRAMEWORK, broken='ReceivedInOrderAndWhole'),
+    Model('SharedRingStopAtClose', 'SharedRing', _FRAMEWORK, broken='NothingCompleteLeftBehind'),
+    Model('SharedRingSleepNoSecondLook', 'SharedRingSleep', _FRAMEWORK, broken='ReaderNeverForgotten'),
+    Model('SharedRingSleepWritesSeenLate', 'SharedRingSleep', _FRAMEWORK, broken='ReaderNeverForgotten'),
 ]
 
 
