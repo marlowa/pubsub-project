@@ -1165,6 +1165,22 @@ TEST_F(MatchingEngineStateMachineTest, ACancelBookCommandCancelsTheOrdersPlacedA
     EXPECT_TRUE(book_.consistency_problem().empty());
 }
 
+// Whether two engines sent the same reports, in the same order, with the same ExecIDs.
+void expect_the_same_reports(const std::vector<RecordedReport>& one_call, const std::vector<RecordedReport>& in_pieces) {
+    ASSERT_EQ(one_call.size(), in_pieces.size());
+    for (size_t index = 0; index < one_call.size(); ++index) {
+        EXPECT_EQ(one_call[index].exec_id, in_pieces[index].exec_id) << "report " << index;
+        EXPECT_EQ(one_call[index].cl_ord_id, in_pieces[index].cl_ord_id) << "report " << index;
+        EXPECT_EQ(one_call[index].sequence_number, in_pieces[index].sequence_number) << "report " << index;
+        EXPECT_EQ(one_call[index].exec_type, in_pieces[index].exec_type) << "report " << index;
+    }
+}
+
+// The first and only command of a session's cancel: every order placed by then, and more allowed than any test places.
+MatchingEngineStateMachine::SessionCancel whole_cancel(const fix_common::SessionIdentity& session, int64_t sequence_number) {
+    return MatchingEngineStateMachine::SessionCancel{session, sequence_number, 1000};
+}
+
 // CancelSessionOrders cancels every order of the one session, in the order they were placed, except its GoodTillCancel
 // and GoodTillDate orders, which the member placed to outlive its connection; another session's orders stay. Each is
 // reported as CancelBook's are, and as an outcome of Cancelled named by the order's own ClOrdID.
@@ -1185,7 +1201,7 @@ TEST_F(MatchingEngineStateMachineTest, ACancelSessionOrdersCommandCancelsTheSess
     outputs_.outcomes.clear();
 
     const MatchingEngineStateMachine::SessionOrdersCancelled result =
-        machine_.apply_cancel_session_orders(member, 7, taken_at + 9, trading_day, CommandSource::live);
+        machine_.apply_cancel_session_orders(whole_cancel(member, 7), 7, taken_at + 9, trading_day, CommandSource::live);
 
     EXPECT_TRUE(result.applied);
     EXPECT_EQ(result.orders_cancelled, 1);
@@ -1210,12 +1226,63 @@ TEST_F(MatchingEngineStateMachineTest, ACancelSessionOrdersCommandCancelsTheSess
     EXPECT_TRUE(book_.consistency_problem().empty());
 }
 
+// A session's cancel written as several commands, with other commands applied in between: each cancels at most the number it
+// allows, oldest first; an order the member cancels itself in between is passed over, one it places after the first command
+// stays; and a process that applied none of the earlier commands cancels the same orders from the later ones.
+TEST_F(MatchingEngineStateMachineTest, ASessionsOrdersAreCancelledByAsManyCommandsAsItTakes) {
+    OrderBook restarted_book;
+    ASSERT_FALSE(restarted_book.open(dir_ + "/restarted.region", region_capacity, map_capacity));
+    RecordingOutputs restarted_outputs;
+    MatchingEngineStateMachine restarted{restarted_book, second_identifiers_, restarted_outputs, logger_};
+    const auto command = [](int64_t first) { return MatchingEngineStateMachine::SessionCancel{member, first, 1}; };
+    // What the first process did up to the second command, done in the other by commands of its own, so that nothing is left
+    // from a first command in its memory.
+    for (const char* name : {"ORD-A", "ORD-B", "ORD-C"}) {
+        const int64_t seq_no = 2 + (name[4] - 'A');
+        machine_.apply_new_order(new_order(name), seq_no, taken_at, trading_day, member, CommandSource::live);
+        if (seq_no != 2) {
+            restarted.apply_new_order(new_order(name), seq_no, taken_at, trading_day, member, CommandSource::live);
+        }
+    }
+    const MatchingEngineStateMachine::SessionOrdersCancelled first =
+        machine_.apply_cancel_session_orders(command(5), 5, taken_at, trading_day, CommandSource::live);
+    EXPECT_EQ(first.orders_cancelled, 1);
+    EXPECT_FALSE(first.none_left);
+    EXPECT_FALSE(book_.contains(OrderKey::make(member, "ORD-A")));
+
+    // Placed after the first command, in the slot ORD-A left.
+    for (MatchingEngineStateMachine* machine : {&machine_, &restarted}) {
+        machine->apply_new_order(new_order("ORD-D"), 6, taken_at, trading_day, member, CommandSource::live);
+        machine->apply_cancel(cancel_of("ORD-B", "CXL-B"), 7, taken_at, trading_day, member, CommandSource::live);
+    }
+    outputs_.reports.clear();
+    restarted_outputs.reports.clear();
+    const MatchingEngineStateMachine::SessionOrdersCancelled second =
+        machine_.apply_cancel_session_orders(command(5), 8, taken_at, trading_day, CommandSource::live);
+    EXPECT_EQ(second.orders_cancelled, 1);
+    EXPECT_FALSE(second.none_left) << "it cancelled as many as it might have";
+    EXPECT_EQ(restarted.apply_cancel_session_orders(command(5), 8, taken_at, trading_day, CommandSource::live).orders_cancelled, 1);
+    ASSERT_EQ(outputs_.reports.size(), 1U);
+    EXPECT_EQ(outputs_.reports[0].cl_ord_id, "ORD-C") << "ORD-B was cancelled by the member";
+    expect_the_same_reports(outputs_.reports, restarted_outputs.reports);
+
+    const MatchingEngineStateMachine::SessionOrdersCancelled last =
+        machine_.apply_cancel_session_orders(command(5), 9, taken_at, trading_day, CommandSource::live);
+    EXPECT_EQ(last.orders_cancelled, 0);
+    EXPECT_TRUE(last.none_left);
+    EXPECT_EQ(last.cancelled_in_all, 2);
+    EXPECT_TRUE(restarted.apply_cancel_session_orders(command(5), 9, taken_at, trading_day, CommandSource::live).none_left);
+    EXPECT_TRUE(book_.contains(OrderKey::make(member, "ORD-D"))) << "placed after the first command";
+    EXPECT_TRUE(restarted_book.contains(OrderKey::make(member, "ORD-D")));
+    EXPECT_TRUE(book_.consistency_problem().empty());
+}
+
 // The same command met again in a catch-up is not applied again, and one met only in a catch-up cancels the same orders,
 // with its reports marked as possible repeats.
 TEST_F(MatchingEngineStateMachineTest, ACancelSessionOrdersCommandIsAppliedOnceAndFromACatchUpAsARepeat) {
     machine_.apply_new_order(new_order("ORD-A"), 2, taken_at, trading_day, member, CommandSource::live);
-    ASSERT_TRUE(machine_.apply_cancel_session_orders(member, 3, taken_at, trading_day, CommandSource::live).applied);
-    EXPECT_FALSE(machine_.apply_cancel_session_orders(member, 3, taken_at, trading_day, CommandSource::catch_up).applied);
+    ASSERT_TRUE(machine_.apply_cancel_session_orders(whole_cancel(member, 3), 3, taken_at, trading_day, CommandSource::live).applied);
+    EXPECT_FALSE(machine_.apply_cancel_session_orders(whole_cancel(member, 3), 3, taken_at, trading_day, CommandSource::catch_up).applied);
 
     OrderBook caught_up_book;
     ASSERT_FALSE(caught_up_book.open(dir_ + "/caught_up_session.region", region_capacity, map_capacity));
@@ -1224,7 +1291,7 @@ TEST_F(MatchingEngineStateMachineTest, ACancelSessionOrdersCommandIsAppliedOnceA
     caught_up.apply_new_order(new_order("ORD-A"), 2, taken_at, trading_day, member, CommandSource::catch_up);
     caught_up_outputs.reports.clear();
     const MatchingEngineStateMachine::SessionOrdersCancelled result =
-        caught_up.apply_cancel_session_orders(member, 3, taken_at, trading_day, CommandSource::catch_up);
+        caught_up.apply_cancel_session_orders(whole_cancel(member, 3), 3, taken_at, trading_day, CommandSource::catch_up);
     EXPECT_EQ(result.orders_cancelled, 1);
     ASSERT_EQ(caught_up_outputs.reports.size(), 1U);
     EXPECT_EQ(caught_up_outputs.reports[0].repeat, ReportIsRepeat::yes);
@@ -1474,17 +1541,6 @@ MatchingEngineStateMachine::CancelFinished finish_in_pieces(MatchingEngineStateM
     }
 }
 
-// Whether two engines sent the same reports, in the same order, with the same ExecIDs.
-void expect_the_same_reports(const std::vector<RecordedReport>& one_call, const std::vector<RecordedReport>& in_pieces) {
-    ASSERT_EQ(one_call.size(), in_pieces.size());
-    for (size_t index = 0; index < one_call.size(); ++index) {
-        EXPECT_EQ(one_call[index].exec_id, in_pieces[index].exec_id) << "report " << index;
-        EXPECT_EQ(one_call[index].cl_ord_id, in_pieces[index].cl_ord_id) << "report " << index;
-        EXPECT_EQ(one_call[index].sequence_number, in_pieces[index].sequence_number) << "report " << index;
-        EXPECT_EQ(one_call[index].exec_type, in_pieces[index].exec_type) << "report " << index;
-    }
-}
-
 // The close cancels the same orders, in the same order and with the same ExecIDs, whether in one call or one order at a
 // time, and publishes the book to its sequence number only once the last piece is done.
 TEST_F(MatchingEngineStateMachineTest, TheCloseCarriedOutInPiecesSendsTheSameReportsAsInOneCall) {
@@ -1534,8 +1590,9 @@ TEST_F(MatchingEngineStateMachineTest, ACancelOfASessionsOrdersCarriedOutInPiece
     pieces_outputs.reports.clear();
     pieces_outputs.outcomes.clear();
 
-    ASSERT_EQ(machine_.apply_cancel_session_orders(member, 6, taken_at, trading_day, CommandSource::live).orders_cancelled, 2);
-    const MatchingEngineStateMachine::SessionOrdersCancelled first = pieces.apply_cancel_session_orders(member, 6, taken_at, trading_day, CommandSource::live);
+    ASSERT_EQ(machine_.apply_cancel_session_orders(whole_cancel(member, 6), 6, taken_at, trading_day, CommandSource::live).orders_cancelled, 2);
+    const MatchingEngineStateMachine::SessionOrdersCancelled first =
+        pieces.apply_cancel_session_orders(whole_cancel(member, 6), 6, taken_at, trading_day, CommandSource::live);
     EXPECT_TRUE(first.applied);
     EXPECT_FALSE(first.finished);
     int continued = 0;
@@ -1583,7 +1640,7 @@ TEST_F(MatchingEngineStateMachineTest, NoCommandIsAppliedWhileACancelHasPiecesLe
     place_four_orders(machine_, member, other_member);
     ASSERT_FALSE(machine_.apply_cancel_book(5, 6, taken_at, trading_day, CommandSource::live).finished);
     EXPECT_THROW(machine_.apply_new_order(new_order("ORD-E"), 7, taken_at, trading_day, member, CommandSource::live), pubsub_itc_fw::PreconditionAssertion);
-    EXPECT_THROW(static_cast<void>(machine_.apply_cancel_session_orders(member, 7, taken_at, trading_day, CommandSource::live)),
+    EXPECT_THROW(static_cast<void>(machine_.apply_cancel_session_orders(whole_cancel(member, 7), 7, taken_at, trading_day, CommandSource::live)),
                  pubsub_itc_fw::PreconditionAssertion);
     int continued = 0;
     static_cast<void>(finish_in_pieces(machine_, book_, 6, continued));

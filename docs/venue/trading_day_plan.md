@@ -215,8 +215,9 @@ moment at which the member's orders are to be cancelled is in the WAL, not only 
    the leading sequencer compares each pending deadline with its wall clock
    (`SequencerThread::carry_out_due_session_cancels`, through `SessionCancelsPending::for_each_due`).
 3. For each deadline that has passed, it writes `CancelSessionOrders` as an ordinary command. The matching
-   engines apply that command at its position in the WAL and never consult a clock themselves.
-4. Writing the command is itself a record that every sequencer notes, and it removes the deadline from those
+   engines apply that command at its position in the WAL and never consult a clock themselves. For a session with many
+   orders, more commands follow it, each written once the WAL holds the reports of the one before.
+4. Writing the first command is itself a record that every sequencer notes, and it removes the deadline from those
    pending. A check repeated just before or just after a change of leader therefore never acts twice, and a
    newly promoted leader that finds a deadline already passed acts on it at once.
 

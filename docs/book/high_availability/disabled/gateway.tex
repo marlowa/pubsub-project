@@ -166,6 +166,17 @@ reach the member leaves a gap in the member's numbering.
   \covers{ha_test:107}
 \end{requirement}
 
+\begin{requirement}{R-0258}{Cancelling one member's orders does not hold up another member's}
+  Where the venue cancels the orders of a member whose session has ended, however many
+  they are, other members' orders shall be acted on while the cancel goes on, and not
+  only once it is finished.
+  \rationale{Commands are applied one after another, so a single command that cancelled a
+  hundred thousand orders would keep every other member waiting for a cancel that has nothing
+  to do with them. The sequencer writes such a cancel as several commands, each for a limited
+  number of orders, and other members' orders are applied between them.}
+  \covers{ha_test:191}
+\end{requirement}
+
 \begin{requirement}{R-0002}{A member can establish that an order was not taken}
   On reconnecting, a member shall be able to determine that the venue holds no
   order for a \texttt{ClOrdID} it had sent.

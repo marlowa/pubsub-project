@@ -37,13 +37,18 @@ template <typename Message> class CancelInPiecesLinksInterface {
 
 /**
  * @brief Carries out a command that cancels many orders one piece at a time, with the engine's run loop dealing with
- *        what is waiting between the pieces (docs/availability/pacing_the_engines_reports.md, section 7).
+ *        what is waiting between the pieces (docs/availability/pacing_the_engines_reports.md, section 7), and holds the
+ *        commands that had already arrived when report pacing paused them.
  *
  * While a cancel has pieces left, the commands from the sequencers are not read, and every message from a sequencer's
  * order connection that has already arrived is held, in order, and acted on once the cancel is finished. Each piece is
  * asked for by a message the thread sends itself, so that the lease, and the notice that a connection for reports has
  * written what was sent on it, are dealt with between the pieces. While report pacing holds the commands, because too
  * many reports wait unwritten, no piece is carried out; the next is asked for when pacing lets the commands go on.
+ *
+ * Commands that arrived before the pause took effect are held then too, whether or not a cancel is under way. There can be
+ * as many as the framework lets wait in the thread's queue, 1,024, and each can be a cancel of hundreds of a session's
+ * orders, so applying them would send far more reports than a connection may have waiting.
  *
  * One thread, the engine's, calls every member function.
  *
@@ -53,12 +58,13 @@ template <typename Message> class CancelInPieces {
   public:
     explicit CancelInPieces(CancelInPiecesLinksInterface<Message>& links) : links_(links) {}
 
-    /// Whether @p message, from a sequencer's order connection, must be held: true while a cancel has pieces left.
+    /// Whether a message from a sequencer's order connection must be held: true while a cancel has pieces left, while
+    /// pacing holds the commands, and while one that arrived earlier is still held; false for a held one being acted on.
     [[nodiscard]] bool holds() const {
-        return links_.cancel_under_way();
+        return !acting_on_held_ && must_wait();
     }
 
-    /// Holds @p message until the cancel under way is finished.
+    /// Holds @p message until the cancel under way is finished and pacing lets the commands go on.
     void hold(Message&& message) {
         held_.push_back(std::move(message));
     }
@@ -74,21 +80,24 @@ template <typename Message> class CancelInPieces {
     }
 
     /// The message the thread sent itself has arrived: carries out the next piece, unless pacing holds the commands, and
-    /// once the last is done acts on what was held, until one of those starts another cancel in pieces.
+    /// once no piece is left acts on what was held, until one of those starts another cancel in pieces or has pacing hold
+    /// the commands.
     void continuation_arrived() {
         continuation_posted_ = false;
-        if (!links_.cancel_under_way() || pacing_holds_commands_) {
+        if (pacing_holds_commands_) {
             return;
         }
-        if (!links_.carry_out_piece()) {
+        if (links_.cancel_under_way() && !links_.carry_out_piece()) {
             ask_for_next_piece();
             return;
         }
-        while (!held_.empty() && !links_.cancel_under_way()) {
+        acting_on_held_ = true;
+        while (!held_.empty() && !links_.cancel_under_way() && !pacing_holds_commands_) {
             Message message = std::move(held_.front());
             held_.pop_front();
             links_.act_on(message);
         }
+        acting_on_held_ = false;
         // An act_on that applied a command has called after_command(), which asks for the next piece of a new cancel.
         set_paused();
     }
@@ -99,11 +108,12 @@ template <typename Message> class CancelInPieces {
         set_paused();
     }
 
-    /// Report pacing lets the commands go on: they are read again unless a cancel has pieces left, which goes on.
+    /// Report pacing lets the commands go on: they are read again unless a cancel has pieces left, which goes on, or
+    /// commands are held, which are acted on first.
     void pacing_resumes() {
         pacing_holds_commands_ = false;
         set_paused();
-        if (links_.cancel_under_way()) {
+        if (must_wait()) {
             ask_for_next_piece();
         }
     }
@@ -114,8 +124,12 @@ template <typename Message> class CancelInPieces {
     }
 
   private:
+    [[nodiscard]] bool must_wait() const {
+        return pacing_holds_commands_ || links_.cancel_under_way() || !held_.empty();
+    }
+
     void set_paused() {
-        const bool pause = pacing_holds_commands_ || links_.cancel_under_way();
+        const bool pause = must_wait();
         if (pause != commands_paused_) {
             commands_paused_ = pause;
             links_.set_commands_paused(pause);
@@ -135,6 +149,7 @@ template <typename Message> class CancelInPieces {
     bool pacing_holds_commands_{false};
     bool commands_paused_{false};
     bool continuation_posted_{false};
+    bool acting_on_held_{false};
 };
 
 } // namespaces

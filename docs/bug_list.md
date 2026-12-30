@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Bugs recorded | 411 |
-| Open | 31 (12 defects, 19 tasks) |
-| Closed | 380 |
+| Open | 30 (11 defects, 19 tasks) |
+| Closed | 381 |
 | Next id | BUG-0412 |
 
 ## Open bugs by severity
 
-1 high, 23 medium, 7 low.
+1 high, 22 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -36,7 +36,6 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
-| [BUG-0411](#bug_0411) | medium   | defect | When a member with 100,000 open orders is cancelled, other members' orders wait up to about 100 milliseconds |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1696,6 +1695,8 @@ with high availability on, sends no report until it knows whether it leads, so s
 number of reports an engine may hold; or it records, for its next process, the command its incomplete catch-up started after, and that
 process sends again every report after it, marked as a possible repeat.
 
+## Closed
+
 ### BUG-0411: When a member with 100,000 open orders is cancelled, other members' orders wait up to about 100 milliseconds {#bug_0411}
 
 | | |
@@ -1703,27 +1704,35 @@ process sends again every report after it, marked as a possible repeat.
 | Severity | medium |
 | Found | 2026-12-30 |
 | Recorded | 2026-12-30 |
+| Fixed | 2026-12-30 -- the sequencer writes the cancel of a session's orders as several commands of 100 orders each, and other members' orders are applied between them. The other member's 99th percentile wait during a cancel of 100,000 orders falls from 386 milliseconds to 1 (scenario 191) |
 | How | Measuring BUG-0291 with scenario 132 |
 | Impact | One member's logout or lost connection slows members who did nothing to cause it. The usual wait for an acknowledgement is about 92 microseconds; behind such a cancel some orders wait a thousand times that. No order is lost |
 | Description | The cancel of all of a member's orders is one command, and commands are applied one after another. Orders that arrive while the matching engine is cancelling, and while the reports of the cancels pass through the sequencers, wait until it is done |
 
-**What was measured, 30 December 2026.** A member with 100,000 open orders logs out, and another member starts to trade at 2,000 orders a second
-as soon as the matching engine has cancelled them. In three runs, between 210 and 225 of its first orders waited more than 1
-millisecond, and between 111 and 126 more than 50. Read stage by stage, those orders reach the leading sequencer in under 5 milliseconds; some
-leave it more than 5 milliseconds old; and their reports come back to it more than 50 milliseconds old, because they stand behind the cancel
-reports on the way from the engine. This covers only what follows the cancel itself. An order that arrives while the engine is still
-cancelling waits for the rest of the cancel as well, which was not measured.
+**What was measured before the change, 30 December 2026.** A member with 100,000 open orders logs out while another trades at 2,000 orders a
+second. With the whole cancel as one command, the trading member's 99th percentile wait was 386 milliseconds, and its longest 436. Its
+orders waited for the matching engine to finish the cancel, and then behind the 100,000 reports of it on their way through the sequencers.
 
-**Why it is so.** Every command is applied in the one order the sequencer gave it (V1), and a cancel of a member's orders is one command. The engine
-carries it out in pieces of 2,000 orders so that it goes on dealing with leases and queries, and applies no other command between the
-pieces ([pacing_the_engines_reports.md](availability/pacing_the_engines_reports.md), section 7.2).
+**The fix.** One command cancels at most `[cancel_on_disconnect] orders_per_command` of the session's orders, 100. The leading
+sequencer writes the next once its WAL holds as many reports of the last as that command could cancel orders. Every command of one
+cancel stops at the same order, the last one placed before the first command, so an order the member places after coming back is not
+cancelled. A sequencer that takes the lead part of the way through goes on with it, because it has counted the same reports. The
+design is in [cancel_on_disconnect_where_the_orders_are.md](availability/cancel_on_disconnect_where_the_orders_are.md), section 3.3.
 
-**What could be done.** The sequencer could write such a cancel as several commands, each for at most a given number of the session's orders,
-with other members' commands numbered between them. Both engines would still apply the same commands in the same order. The member's
-orders would then be cancelled over a slightly longer time, and one could trade in between. A limit on how many orders one member may have
-open would bound the delay instead. Which is wanted, if either, is a decision.
+**What was measured after it.** In three runs the 99th percentile was 0.8 to 1.0 milliseconds and the whole cancel took 0.43 to 0.52
+seconds, against 0.32 as one command. The longest single wait, 22 to 25 milliseconds, belongs to the load client's first orders, sent
+before the cancel.
 
-## Closed
+**A second defect, found by the change and fixed with it.** When 4,096 reports wait to be read, the matching engine stops reading commands,
+but it still applied those it had read already, up to 1,024. That was safe while each caused one report. An engine catching up over 200 cancels
+of 500 orders each had 85,944 reports waiting on a connection that allows 16,384; the framework closed the connection, and
+reports were lost. The engine now holds the commands it has read until the reports have been read
+([pacing_the_engines_reports.md](availability/pacing_the_engines_reports.md), section 3.2).
+
+**The checks.** Scenario 191 of `ha_test.py` fails if the trading member's 99th percentile wait is above 5 milliseconds, and does fail when the
+sequencer is set to write the cancel as one command. Unit tests cover when another command is due, a member that comes back part of the way
+through, records discarded from the WAL, and an engine that did not apply the first command. Scenarios 115 and 124, which need one very
+large cancel, set the sequencer to write one.
 
 ### BUG-0291: While one member is sent 100,000 reports it missed, other members' orders wait, some for about 100 milliseconds {#bug_0291}
 

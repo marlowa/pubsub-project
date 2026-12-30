@@ -322,7 +322,8 @@ sequencer treats every session it held as ended without a clean Logout. The lead
 the end into its WAL with the grace period that applies (`SessionEnded`), writes a withdrawal if the
 session binds again in time, through either instance (`SessionEndWithdrawn`), and when the period
 runs out writes a command, `CancelSessionOrders`, which each matching engine applies to the session's
-resting orders. Being in the WAL, a pending cancel survives a change of sequencer leader, and the
+resting orders. A session with many orders is cancelled by several such commands, with other members' orders
+applied between them. Being in the WAL, a pending cancel survives a change of sequencer leader, and the
 cancel is applied alike by both engines and by a catch-up.
 
 - **On by default, with a 30-second grace period,** set in each gateway's

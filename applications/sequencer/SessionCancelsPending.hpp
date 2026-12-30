@@ -5,7 +5,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <unordered_map>
+#include <vector>
 
 #include "SessionIdentity.hpp"
 
@@ -35,10 +37,12 @@ class LoggedOutFlag {
  *        resting orders to be cancelled when its connection ends, and whose grace period has not yet run out
  *        (docs/availability/cancel_on_disconnect_where_the_orders_are.md).
  *
- * Kept from the WAL by every instance, leading or not, from three kinds of record: SessionEnded starts a wait,
- * SessionEndWithdrawn ends it because the session bound again in time, and CancelSessionOrders ends it because the
- * cancel was written. So a sequencer that takes the lead finds every cancel still pending in its own WAL, and goes on
- * waiting from the time recorded rather than from when it took the lead. Only the leader acts on what is due, by writing
+ * Kept from the WAL by every instance, leading or not, from four kinds of record: SessionEnded starts a wait,
+ * SessionEndWithdrawn ends it because the session bound again in time, CancelSessionOrders ends it because the
+ * cancel was written, and the execution reports each such command produced say whether the session has more orders than
+ * the command cancelled, and so needs another. So a sequencer that takes the lead finds every cancel still pending in its own WAL, and goes on
+ * waiting from the time recorded rather than from when it took the lead, and one that takes the lead part of the way
+ * through a cancel written as several commands goes on with it. Only the leader acts on what is due, by writing
  * CancelSessionOrders.
  *
  * Times are wall-clock nanoseconds since the Unix epoch, as the WAL records them. A wait is due once the time of the
@@ -58,13 +62,52 @@ class SessionCancelsPending {
     /// The session bound again before its grace period ran out; its orders are not to be cancelled.
     void withdrawn(const fix_common::SessionIdentity& identity);
 
+    /// A CancelSessionOrders command, as the WAL holds it.
+    struct CancelCommand {
+        int64_t seq_no{0};                ///< the command's own sequence number
+        int64_t orders_placed_through{0}; ///< the sequence number of the first command of the same cancel
+        int32_t most_orders{1};           ///< the most orders the command cancels
+
+        /// Whether it is the first command of its cancel, which ends the session's wait.
+        [[nodiscard]] bool is_first() const {
+            return orders_placed_through == seq_no;
+        }
+    };
+
     /**
-     * @brief The cancel of the session's orders was written, at @p seq_no; nothing is waiting for it any longer.
+     * @brief A command to cancel the session's orders was written.
      *
-     * From then on the session counts as ended until it binds again (bound_again): the member logged out, or its
+     * The first command of a cancel ends the session's wait. A later one ends nothing: the session may have bound again
+     * since the first, and its connection may have ended again, which starts a wait of its own.
+     *
+     * From the first command on the session counts as ended until it binds again (bound_again): the member logged out, or its
      * grace period ran out, and no gateway serves it.
      */
-    void carried_out(const fix_common::SessionIdentity& identity, int64_t seq_no);
+    void cancel_written(const fix_common::SessionIdentity& identity, const CancelCommand& command);
+
+    /**
+     * @brief The WAL holds an execution report produced by the command at @p produced_by_seq_no.
+     *
+     * Once it holds as many reports of a session's latest command as that command could cancel orders, the session may
+     * have more orders, and another command is due. A report of a later command means every report of the earlier ones is
+     * in the WAL already (FullyReportedThrough.hpp), so a cancel whose latest command has fewer is finished. A report
+     * written twice, which a change of leader can cause, at worst makes a command due that finds nothing to cancel.
+     */
+    void report_written(int64_t produced_by_seq_no);
+
+    /// A command that is due to follow another, because the session may have more orders than the last one cancelled.
+    struct NextCommand {
+        fix_common::SessionIdentity identity;
+        int64_t orders_placed_through{0}; ///< as the command it follows
+    };
+
+    /// Whether any session's cancel needs another command.
+    [[nodiscard]] bool next_command_due() const {
+        return next_commands_due_ != 0;
+    }
+
+    /// The commands due to follow another, in the order of the commands they follow. Each stays due until it is written.
+    [[nodiscard]] std::vector<NextCommand> next_commands() const;
 
     /// The session bound again, so it no longer counts as ended.
     void bound_again(const fix_common::SessionIdentity& identity);
@@ -99,6 +142,9 @@ class SessionCancelsPending {
      * A wait that one of them ended, by a SessionEndWithdrawn or a CancelSessionOrders that has been discarded, is not
      * started again, because what started it is no longer known here. The leader whose records are kept writes its own
      * records for the session, and this instance follows them.
+     *
+     * A cancel whose latest command is discarded goes back to the command before it, which had cancelled as many orders
+     * as it could, so another is due after it.
      */
     void discard_after(int64_t seq_no);
 
@@ -113,7 +159,27 @@ class SessionCancelsPending {
         int64_t due_ns{0};
     };
 
+    // The cancel of a session's orders that may still need another command.
+    struct Cancel {
+        fix_common::SessionIdentity identity;
+        CancelCommand latest;
+        std::vector<int64_t> earlier; // the commands before the latest, oldest first
+        int64_t reports{0};           // the reports in the WAL that the latest command produced
+
+        [[nodiscard]] bool needs_another() const {
+            return reports >= latest.most_orders;
+        }
+    };
+    using Cancels = std::map<int64_t, Cancel>; // by the latest command's sequence number
+
+    // Forgets a cancel, and returns what follows it.
+    Cancels::iterator forget(Cancels::iterator cancel);
+
     std::unordered_map<fix_common::SessionIdentity, Wait, fix_common::SessionIdentityHash> waiting_;
+    Cancels cancels_;
+    // Where each session's cancel is in cancels_.
+    std::unordered_map<fix_common::SessionIdentity, int64_t, fix_common::SessionIdentityHash> latest_commands_;
+    size_t next_commands_due_{0}; // how many of cancels_ need another command
     // Each ended session, with the position of the cancel that ended it.
     std::unordered_map<fix_common::SessionIdentity, int64_t, fix_common::SessionIdentityHash> ended_;
 };

@@ -85,6 +85,12 @@ engine_stall_limit_seconds = ${shared_engine_stall_limit_seconds}
 # an operator is told".
 gateway_outage_alarm_after_seconds = ${shared_gateway_outage_alarm_after_seconds}
 
+[cancel_on_disconnect]
+# The most orders one command cancels when a member's session has ended. A member with more has them cancelled by several
+# commands, with other members' orders applied between them. See
+# docs/availability/cancel_on_disconnect_where_the_orders_are.md, section 3.3.
+orders_per_command = ${shared_cancel_on_disconnect_orders_per_command}
+
 [end_of_day]
 # How many matching engine publishers the leading sequencer waits for after the end-of-day begin: it
 # writes the end-of-day end only once this many have said their copy of the WAL holds every record up

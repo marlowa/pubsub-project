@@ -648,6 +648,9 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     void session_bound_again(const fix_common::SessionIdentity& identity);
     // Writes CancelSessionOrders for every session whose grace period has run out. Called on engine_absence_timer_id_.
     void carry_out_due_session_cancels();
+    // Writes the next CancelSessionOrders for every session whose last one cancelled as many orders as one command may, once
+    // the WAL holds the reports of them all. Called for each report from the matching engine, and on engine_absence_timer_id_.
+    void write_next_session_cancels();
     // Enters the next phase of the trading day if the time the day's schedule gives it has come by this sequencer's clock and
     // its conditions hold (TradingPhaseRequests::scheduled_check). Called on engine_absence_timer_id_, and on taking the lead.
     void carry_out_due_phase_change();

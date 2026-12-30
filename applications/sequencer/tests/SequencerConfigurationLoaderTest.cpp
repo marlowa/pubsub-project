@@ -94,6 +94,9 @@ orders_held_at_most_seconds = 4
 engine_stall_limit_seconds = 3
 gateway_outage_alarm_after_seconds = 7
 
+[cancel_on_disconnect]
+orders_per_command = 250
+
 [end_of_day]
 publishers = 2
 longest_wait_for_copies_seconds = 45
@@ -509,6 +512,20 @@ TEST(SequencerConfigurationLoaderTest, RejectsAGatewayOutageAlarmWithNoWait) {
     std::string sections(required_sections);
     const std::string wait = "gateway_outage_alarm_after_seconds = 7";
     sections.replace(sections.find(wait), wait.size(), "gateway_outage_alarm_after_seconds = 0");
+    pubsub_itc_fw::TomlConfiguration toml;
+    const auto [ok, error] = toml.load_string(sections + one_gateway);
+    ASSERT_TRUE(ok) << error;
+    EXPECT_THROW(sequencer::SequencerConfigurationLoader::load(toml), pubsub_itc_fw::ConfigurationException);
+}
+
+TEST(SequencerConfigurationLoaderTest, ReadsHowManyOfASessionsOrdersOneCommandCancels) {
+    EXPECT_EQ(load_with_gateways(one_gateway).cancel_on_disconnect_orders_per_command, 250);
+}
+
+TEST(SequencerConfigurationLoaderTest, RejectsACancelCommandThatCancelsNothing) {
+    std::string sections(required_sections);
+    const std::string orders = "orders_per_command = 250";
+    sections.replace(sections.find(orders), orders.size(), "orders_per_command = 0");
     pubsub_itc_fw::TomlConfiguration toml;
     const auto [ok, error] = toml.load_string(sections + one_gateway);
     ASSERT_TRUE(ok) << error;

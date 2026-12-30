@@ -64,11 +64,14 @@ queued in the engine's own memory, and nothing new is built in the sequencer.
 
 **Commands already read when the pause takes effect.** A pause is a request to the reactor, and the
 reactor may already have read some commands into the engine's queue by the time it acts on it. The
-framework's own description of `pause_reading` warns of this. The engine applies those commands
-normally, and their reports are sent. They are what the gap between 4,096 and 65,536 is for: the
-reactor reads from a socket in pieces of a bounded size, so it cannot pass the engine anywhere near
-61,000 commands between the request and the pause. The tests in section 5 check the largest number
-actually sent while paused.
+framework's own description of `pause_reading` warns of this. There can be up to 1,024 of them (section
+3.4). The engine holds them, in the order they arrived, and applies them once the leading sequencer has
+read the reports waiting, before it reads any more. Applying them at once would be safe if each caused one
+report, but each may be a cancel of a hundred or more of a session's orders
+([cancel_on_disconnect_where_the_orders_are.md](cancel_on_disconnect_where_the_orders_are.md), section 3.3):
+an engine catching up over 200 such commands of 500 orders each, without holding them, had 85,944 reports
+waiting on a connection that allows 16,384, and the framework closed it (30 December 2026). `CancelInPieces`
+holds them, as it does while a cancel is unfinished (section 7.2).
 
 ### 3.3 When it applies
 
@@ -166,8 +169,9 @@ lines says which member's report it was.
 The rule in section 3 pauses the commands arriving, so it can act only between two commands. Three commands cancel
 many orders at once, each carried out today in a single call:
 
-- `CancelSessionOrders`, written when a member's grace period after its connection ended runs out, cancels every
-  resting order of that session;
+- `CancelSessionOrders`, written when a member's grace period after its connection ended runs out, cancels
+  resting orders of that session, at most the number the command states. The sequencer writes several for a session with
+  many orders, each for 100, so in normal running none is large enough to need the pieces below;
 - `CancelBook` cancels every order on the book placed at or before a given command;
 - the close (a `TechnicalEvent` entering the phase `Closed`) cancels every order still open.
 

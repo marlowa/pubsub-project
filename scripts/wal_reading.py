@@ -27,7 +27,8 @@ NANOSECONDS_PER_SECOND = 1_000_000_000
 
 def session_cancels_pending(prefix: Path, wal_dir: Path) -> tuple[int, int]:
     """How many sessions the write-ahead log in @p wal_dir records as ended whose orders it has not yet recorded as
-    cancelled: its SessionEnded records, less its CancelSessionOrders and SessionEndWithdrawn records; and when, in
+    cancelled: its SessionEnded records, less its SessionEndWithdrawn records and the first CancelSessionOrders record of
+    each cancel, which carries its own sequence number as the last order it may cancel; and when, in
     nanoseconds of the wall clock, the last of the grace periods it records passes. None are pending once the log holds
     the close.
 
@@ -43,14 +44,17 @@ def session_cancels_pending(prefix: Path, wal_dir: Path) -> tuple[int, int]:
     venue_messages, _ = operator_requests.load_messages(prefix)
     from_the_close_on = (venue_messages.TradingPhase.Closed, venue_messages.TradingPhase.EndOfDayBegin, venue_messages.TradingPhase.EndOfDayEnd)
     ended = settled = last_due_ns = 0
-    for _, wall_time_ns, contents in wal_entries(wal_dir):
+    for sequence_number, wall_time_ns, contents in wal_entries(wal_dir):
         record = venue_messages.WalRecord.decode(contents)[0]
         if record.pdu_id == venue_messages.SessionEnded.MESSAGE_ID:
             ended += 1
             grace_seconds = venue_messages.SessionEnded.decode(record.payload)[0].grace_period_seconds
             last_due_ns = max(last_due_ns, wall_time_ns + max(0, grace_seconds) * NANOSECONDS_PER_SECOND)
-        elif record.pdu_id in (venue_messages.CancelSessionOrders.MESSAGE_ID, venue_messages.SessionEndWithdrawn.MESSAGE_ID):
+        elif record.pdu_id == venue_messages.SessionEndWithdrawn.MESSAGE_ID:
             settled += 1
+        elif record.pdu_id == venue_messages.CancelSessionOrders.MESSAGE_ID:
+            if venue_messages.CancelSessionOrders.decode(record.payload)[0].orders_placed_through == sequence_number:
+                settled += 1
         elif (record.pdu_id == venue_messages.TechnicalEvent.MESSAGE_ID
               and venue_messages.TechnicalEvent.decode(record.payload)[0].phase in from_the_close_on):
             return 0, last_due_ns

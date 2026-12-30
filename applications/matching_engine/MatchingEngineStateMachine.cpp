@@ -1338,9 +1338,9 @@ MatchingEngineStateMachine::BookCancelledByCommand MatchingEngineStateMachine::a
     return result;
 }
 
-MatchingEngineStateMachine::SessionOrdersCancelled MatchingEngineStateMachine::apply_cancel_session_orders(const fix_common::SessionIdentity& session,
-                                                                                                           int64_t sequence_number, int64_t transact_time,
-                                                                                                           int32_t trading_date, CommandSource source) {
+MatchingEngineStateMachine::SessionOrdersCancelled MatchingEngineStateMachine::apply_cancel_session_orders(const SessionCancel& cancel, int64_t sequence_number,
+                                                                                                           int64_t transact_time, int32_t trading_date,
+                                                                                                           CommandSource source) {
     refuse_while_a_cancel_is_under_way("CancelSessionOrders", sequence_number);
     SessionOrdersCancelled result;
     const bool live = source == CommandSource::live;
@@ -1365,14 +1365,37 @@ MatchingEngineStateMachine::SessionOrdersCancelled MatchingEngineStateMachine::a
     under_way.sequence_number = sequence_number;
     under_way.transact_time = transact_time;
     under_way.live = live;
-    under_way.session = session;
-    under_way.chosen = book_.choose_session_orders(session);
+    under_way.session = cancel.session;
+    under_way.most_orders = static_cast<size_t>(std::max<int32_t>(cancel.most_orders, 1));
+    under_way.chosen = take_session_orders(cancel, sequence_number);
     const std::optional<CancelFinished> finished = start_cancel(std::move(under_way));
     if (finished.has_value()) {
         return finished->session;
     }
     result.finished = false;
     return result;
+}
+
+OrderBook::ChosenOrders MatchingEngineStateMachine::take_session_orders(const SessionCancel& cancel, int64_t sequence_number) {
+    SessionOrdersLeft& left = session_orders_left_[cancel.session];
+    // Chosen afresh by the first command, and by a later one whose first this process did not apply.
+    if (cancel.orders_placed_through == sequence_number || left.placed_through != cancel.orders_placed_through) {
+        left = SessionOrdersLeft{};
+        left.placed_through = cancel.orders_placed_through;
+        left.chosen = book_.choose_session_orders(cancel.session, cancel.orders_placed_through);
+    }
+    const auto most_orders = static_cast<size_t>(std::max<int32_t>(cancel.most_orders, 1));
+    OrderBook::ChosenOrders taken;
+    taken.reserve(std::min(most_orders, left.chosen.size() - left.next));
+    while (left.next < left.chosen.size() && taken.size() < most_orders) {
+        const OrderBook::ChosenOrders::value_type& order = left.chosen[left.next];
+        ++left.next;
+        if (book_.still_on_the_book(order)) {
+            taken.push_back(order);
+        }
+    }
+    left.cancelled += static_cast<int64_t>(taken.size());
+    return taken;
 }
 
 MatchingEngineStateMachine::TechnicalEventApplied MatchingEngineStateMachine::apply_technical_event(const pubsub_itc_fw_app::TechnicalEventView& view,
@@ -1408,6 +1431,8 @@ MatchingEngineStateMachine::TechnicalEventApplied MatchingEngineStateMachine::ap
     result.halt_changed = view.halted != book_.halted();
     set_halted(view.halted ? TradingHalted::yes : TradingHalted::no);
     if (view.phase == pubsub_itc_fw_app::TradingPhase::Closed) {
+        // No command for a session's orders follows the close, so what was left for one is not kept.
+        session_orders_left_.clear();
         // The close cancels every order still open (docs/venue/trading_day_plan.md, section 2.4). Every order on the book
         // was placed before the event, so every one is cancelled, and each report answers the event.
         identifiers_.use_trading_date(trading_date);
@@ -1516,11 +1541,26 @@ MatchingEngineStateMachine::CancelFinished MatchingEngineStateMachine::finish_ca
             finished.session_cancelled = under_way.session;
             finished.session.applied = true;
             finished.session.orders_cancelled = cancelled;
+            finished.session.none_left = under_way.chosen.size() < under_way.most_orders;
+            if (const auto left = session_orders_left_.find(under_way.session); left != session_orders_left_.end()) {
+                finished.session.cancelled_in_all = left->second.cancelled;
+                if (finished.session.none_left) {
+                    session_orders_left_.erase(left);
+                }
+            }
             book_.publish(under_way.sequence_number);
-            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
-                       "MatchingEngineStateMachine: CancelSessionOrders seq={} -- session comp_id='{}' protocol={} did not return within its grace period: "
-                       "{} order(s) cancelled and reported, its GoodTillCancel and GoodTillDate orders left{}",
-                       under_way.sequence_number, under_way.session.comp_id_view(), under_way.session.protocol, cancelled, during_catch_up);
+            if (finished.session.none_left) {
+                PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+                           "MatchingEngineStateMachine: CancelSessionOrders seq={} -- session comp_id='{}' protocol={} did not return within its grace "
+                           "period: {} order(s) cancelled and reported, {} of them by this command, its GoodTillCancel and GoodTillDate orders left{}",
+                           under_way.sequence_number, under_way.session.comp_id_view(), under_way.session.protocol, finished.session.cancelled_in_all,
+                           cancelled, during_catch_up);
+            } else {
+                PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Debug,
+                           "MatchingEngineStateMachine: CancelSessionOrders seq={} -- {} order(s) of session comp_id='{}' protocol={} cancelled and "
+                           "reported, as many as one command cancels; the next command cancels more{}",
+                           under_way.sequence_number, cancelled, under_way.session.comp_id_view(), under_way.session.protocol, during_catch_up);
+            }
             break;
         case CancelFinished::Command::close:
             finished.technical_event = under_way.technical_event;

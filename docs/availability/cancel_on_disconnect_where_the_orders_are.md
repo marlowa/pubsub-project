@@ -53,10 +53,48 @@ that is recorded too (`SessionEndWithdrawn`). Otherwise, when it runs out, the l
 
 ### 3.3 The matching engine cancels the session's orders
 
-`CancelSessionOrders` is sequenced like any other command. The engine applying it cancels every order the session has
-resting except GoodTillCancel and GoodTillDate orders, and sends an execution report for each, which reaches the member
+`CancelSessionOrders` is sequenced like any other command. The engine applying it cancels the session's resting orders
+except GoodTillCancel and GoodTillDate orders, oldest first, and sends an execution report for each, which reaches the member
 when it next connects, as reports do now. Because it is a command in the WAL, both engines apply it the same way, a
 catch-up replays it, and nothing depends on a timer in the engine.
+
+**A session with many orders is cancelled by several commands.** Commands are applied one after another, so a single
+command that cancelled 100,000 orders would keep every other member waiting until it was done and its 100,000 reports had
+passed through the sequencers. One command therefore cancels at most `[cancel_on_disconnect] orders_per_command` orders,
+and the sequencer writes another when the session may have more. Commands from other members that arrive meanwhile are
+numbered between two of them, and are applied between them.
+
+**How the sequencer knows that another command is needed.** It does not know how many orders a session has. The WAL tells
+it: every execution report in it names the command that produced it. Once the WAL holds as many reports of a session's
+latest `CancelSessionOrders` as that command could cancel orders, the session may have more, and the leading sequencer
+writes the next command. If a report of any later command arrives first, the command cancelled fewer than it could, and
+the cancel is finished. When the session had an exact multiple of the number, one more command is written and finds nothing
+to cancel. Waiting for the reports also keeps the commands from running ahead of what the sequencers can take in.
+
+**Which orders are cancelled.** The first command carries its own sequence number as `orders_placed_through`, and every
+later one carries the same number. An order the member places after the first command, having logged on again while the
+cancel goes on, is never cancelled by it. The orders it had before are all cancelled, although it has come back: its grace
+period had run out. Until its turn comes, one of those orders can still trade, or be cancelled by the member itself, and the
+commands pass over it then.
+
+**A change of leader part of the way through.** Every sequencer counts the reports as it writes or receives them, so one that
+takes the lead, or starts and reads its WAL, knows whether another command is due, and writes it. An engine finds the
+session's orders by walking its whole book once, for the first command, and keeps what is left in memory. An engine that
+did not apply the first command walks its book when it meets a later one, and finds the same orders in the same order,
+because an order placed by then can only have left the book.
+
+**How many orders a command cancels.** 100. Measured on the development machine on 30 December 2026, a member with 100,000
+open orders logging out while another trades at 2,000 orders a second (scenario 191), one run of each row that does not say otherwise:
+
+| Orders for each command | The whole cancel takes | The other member's 99th percentile wait |
+|---|---|---|
+| all, one command | 0.32 s | 386 ms |
+| 500 | 0.42 s | 2.8 to 2.9 ms (two runs) |
+| 250 | 0.45 s | 1.8 ms |
+| 100 | 0.43 to 0.52 s | 0.8 to 1.0 ms (three runs) |
+
+The longest single wait, 20 to 25 milliseconds in every row but the first, belongs to the load client's first orders, sent
+as it starts and before the cancel.
 
 ### 3.4 Where the instructions come from
 
@@ -80,7 +118,7 @@ session's unanswered commands once it has not.
 ## 4. What this costs
 
 Two small records in the WAL for each session that ends with orders resting, and a third if the member comes back in
-time; one command for each session cancelled, instead of one cancel for each order. A timer in the leading sequencer for
+time; one command for each 100 orders cancelled, instead of one cancel for each order. A timer in the leading sequencer for
 each pending cancel, checked on its housekeeping tick.
 
 ## 5. What it does not change
@@ -120,7 +158,14 @@ reconnects through the other gateway within the grace period and keeps its order
 ### Decision 3. One `CancelSessionOrders` command for each session, rather than one cancel for each order? (Yes or no.)
 
 Agreed: **yes**. The engine knows the session's orders; the gateway, after a restart or death, does not. One command
-also replaces the burst of per-order cancels a large session produces today.
+also replaces the burst of per-order cancels a large session produces today. Decision 4 divides the command when the session
+has many orders.
+
+### Decision 4. Is the cancel of a session with many orders written as several smaller commands? (Yes or no.)
+
+Agreed: **yes** (Andrew, 30 December 2026). Other members' orders are then applied between them instead of waiting for the
+whole cancel. The member's orders are cancelled over a slightly longer time, and one can trade in between. The alternative
+was a limit on how many orders one member may have open.
 
 ## 8. Where it is built
 
@@ -130,11 +175,12 @@ also replaces the burst of per-order cancels a large session produces today.
 - **Sequencer**: `MemberSessions` keeps each session's instruction and the binding gateway's default
   (`applied_instruction`); `SessionCancelsPending`, kept from the WAL by `VenueStateFromTheWal`, holds the cancels waiting;
   `SequencerThread::session_ended`, `session_bound_again` and `carry_out_due_session_cancels`, the last checked once a second,
-  write the records and the command while leading. A catch-up sends an engine the command, as it sends every command
+  write the records and the first command while leading. `write_next_session_cancels`, called for each report from the
+  matching engine and once a second, writes the commands that follow it. A catch-up sends an engine the command, as it sends every command
   (`EngineRecordFromWal`), and not the two records.
-- **Matching engine**: `OrderBook::remove_session_orders` and `MatchingEngineStateMachine::apply_cancel_session_orders`;
+- **Matching engine**: `OrderBook::choose_session_orders` and `MatchingEngineStateMachine::apply_cancel_session_orders`;
   `wal_replay_check` applies the command as the engine does.
 - **Tests**: unit tests in `MemberSessionsTest`, `SessionCancelsPendingTest`, `VenueStateFromTheWalTest` and
   `MatchingEngineStateMachineTest`; scenarios 106 (gateway restarted), 107 (gateway killed), 108 (a member that asked to
   keep its orders) and 109 (a member that drops for good), with scenario 19 for the grace period and scenario 50 for the
-  orders after an engine restart.
+  orders after an engine restart, and scenario 191 for a member with 100,000 orders cancelled while another trades.

@@ -446,9 +446,10 @@ int main(int argc, char** argv) {
                             return;
                         }
                         ++commands;
-                        static_cast<void>(machine.apply_cancel_session_orders(fix_common::SessionIdentity::make(command.comp_id, command.gateway_protocol_id),
-                                                                              record_id, envelope.wall_time_ns,
-                                                                              envelope.has_trading_date ? envelope.trading_date : 0, CommandSource::live));
+                        static_cast<void>(machine.apply_cancel_session_orders(
+                            MatchingEngineStateMachine::SessionCancel{fix_common::SessionIdentity::make(command.comp_id, command.gateway_protocol_id),
+                                                                      command.orders_placed_through, command.most_orders},
+                            record_id, envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0, CommandSource::live));
                         finish_cancel_in_pieces(machine);
                     } else if (inner == pubsub_itc_fw_app::PduId::PduIdTag::NewOrderSingle) {
                         pubsub_itc_fw_app::NewOrderSingleView order{};

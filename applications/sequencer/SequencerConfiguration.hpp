@@ -325,6 +325,15 @@ struct SequencerConfiguration {
     int32_t gateway_outage_alarm_after_seconds{10};
 
     /**
+     * @brief The most orders one CancelSessionOrders command cancels. `[cancel_on_disconnect] orders_per_command`.
+     *
+     * A session with more has them cancelled by several commands, and other members' commands are applied between them. They wait
+     * while a command is applied and its reports are written, so a larger number makes them wait longer, and a smaller one makes
+     * the whole cancel take longer, because each command is written only once the WAL holds the reports of the one before.
+     */
+    int32_t cancel_on_disconnect_orders_per_command{100};
+
+    /**
      * @brief How many matching engine publishers the leading sequencer waits for at the end of day.
      *        `[end_of_day] publishers`.
      *

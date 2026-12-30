@@ -900,17 +900,28 @@ end
 # ------------------------------------------------------------
 #  165 -- CancelSessionOrders
 #  A command in the WAL, carried as the payload of a WalRecord
-#  envelope like a new order or a cancel: cancel every order the
-#  session has resting, except a GoodTillCancel or GoodTillDate
-#  order, which the member placed to outlive its connection,
-#  reporting each to the member. Written by the leading sequencer
-#  when the grace period a member asked for after its connection
-#  ended runs out without it binding again. See
+#  envelope like a new order or a cancel: cancel the session's
+#  resting orders placed at or before orders_placed_through, oldest
+#  first and at most most_orders of them, reporting each to the
+#  member. A GoodTillCancel or GoodTillDate order is left, because
+#  the member placed it to outlive its connection. Written by the
+#  leading sequencer when the grace period a member asked for after
+#  its connection ended runs out without it binding again.
+#
+#  A session with more orders than one command cancels has them
+#  cancelled by several commands, so that other members' commands are
+#  applied between them. The first carries its own sequence number as
+#  orders_placed_through, and every later one carries the first's
+#  number, so an order the member places after the first is never
+#  cancelled by a later one. The leader writes the next once the WAL
+#  holds most_orders reports produced by the one before. See
 #  docs/availability/cancel_on_disconnect_where_the_orders_are.md.
 # ------------------------------------------------------------
 message CancelSessionOrders (id=165, version=1)
     string comp_id                # the session identity, with the protocol below
     i16    gateway_protocol_id
+    i64    orders_placed_through  # the sequence number of the first of the session's commands
+    i32    most_orders            # the most orders this command cancels; at least 1
 end
 
 # ------------------------------------------------------------

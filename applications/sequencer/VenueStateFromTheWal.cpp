@@ -33,6 +33,9 @@ VenueStateFromTheWal::Noted VenueStateFromTheWal::note_record(int64_t seq_no, co
     if (record.pdu_id == static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport) && record.has_answers_seq_no) {
         highest_command_answered_ = std::max(highest_command_answered_, record.answers_seq_no);
     }
+    if (record.produced_by_seq_no > 0) {
+        session_cancels_.report_written(record.produced_by_seq_no);
+    }
     if (pubsub_itc_fw_app::pdu_in_topic(record.pdu_id, pubsub_itc_fw_app::Topic::execution_reports)) {
         last_execution_report_seq_no_ = seq_no;
         last_execution_report_known_ = true;
@@ -167,7 +170,8 @@ void VenueStateFromTheWal::note_session_cancel(int64_t seq_no, const Record& rec
             PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error, "VenueStateFromTheWal: the CancelSessionOrders at seq={} did not decode", seq_no);
             return;
         }
-        session_cancels_.carried_out(fix_common::SessionIdentity::make(cancel.comp_id, cancel.gateway_protocol_id), seq_no);
+        session_cancels_.cancel_written(fix_common::SessionIdentity::make(cancel.comp_id, cancel.gateway_protocol_id),
+                                        SessionCancelsPending::CancelCommand{seq_no, cancel.orders_placed_through, cancel.most_orders});
     }
 }
 

@@ -75,10 +75,11 @@ def test_the_cancels_still_to_come_and_when_the_last_is_due(tmp_path: Path, monk
     """Sessions recorded as ended are pending until their cancel or their return is recorded, the time given is the latest
     at which any of their grace periods passes, and none are pending once the log holds the close."""
     class Decoded:
-        """A decoded message. Its bytes are its type and one number: a grace period, or a phase of the trading day."""
+        """A decoded message. Its bytes are its type and one number: a grace period, a phase of the trading day, or the
+        last order a cancel may cancel."""
         def __init__(self, contents: bytes) -> None:
             self.pdu_id, number = struct.unpack("<ii", contents)
-            self.grace_period_seconds = self.phase = number
+            self.grace_period_seconds = self.phase = self.orders_placed_through = number
             self.payload = contents
 
         @classmethod
@@ -108,7 +109,9 @@ def test_the_cancels_still_to_come_and_when_the_last_is_due(tmp_path: Path, monk
     two_ended = ((100, ended, 90), (130, ended, 30), (140, order, 500))
     assert pending_after(*two_ended) == (2, 190 * second)
     assert pending_after(*two_ended, (150, withdrawn, 0)) == (1, 190 * second)
-    assert pending_after(*two_ended, (150, withdrawn, 0), (190, cancelled, 0)) == (0, 190 * second)
+    assert pending_after(*two_ended, (150, withdrawn, 0), (190, cancelled, 5)) == (0, 190 * second)
+    # A later command of the same cancel, which carries the first's sequence number, settles nothing more.
+    assert pending_after(*two_ended, (190, cancelled, 4), (191, cancelled, 4)) == (1, 190 * second)
     assert pending_after(*two_ended, (150, phase_change, 6)) == (2, 190 * second)
     assert pending_after(*two_ended, (150, phase_change, 7)) == (0, 190 * second)
 

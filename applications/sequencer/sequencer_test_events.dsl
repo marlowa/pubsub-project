@@ -271,8 +271,9 @@ end
 # ------------------------------------------------------------
 #  222 -- SessionCancelWritten
 #  A member's session did not bind again within its grace period, and
-#  the leading sequencer wrote a CancelSessionOrders command to cancel
-#  its resting orders.
+#  the leading sequencer wrote the first CancelSessionOrders command to
+#  cancel its resting orders. Not sent for the commands that follow it
+#  when the session has more orders than one command cancels.
 # ------------------------------------------------------------
 message SessionCancelWritten (id=222, version=1)
     string comp_id          # the member's comp id

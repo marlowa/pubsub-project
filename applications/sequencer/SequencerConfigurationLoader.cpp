@@ -316,6 +316,11 @@ SequencerConfiguration SequencerConfigurationLoader::load(const pubsub_itc_fw::T
             throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: recovery.gateway_outage_alarm_after_seconds must be >= 1, got " +
                                                         std::to_string(config.gateway_outage_alarm_after_seconds));
         }
+        toml.get_required_except("cancel_on_disconnect.orders_per_command", config.cancel_on_disconnect_orders_per_command);
+        if (config.cancel_on_disconnect_orders_per_command < 1) {
+            throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: cancel_on_disconnect.orders_per_command must be >= 1, got " +
+                                                        std::to_string(config.cancel_on_disconnect_orders_per_command));
+        }
         toml.get_required_except("end_of_day.publishers", config.end_of_day_publishers);
         if (config.end_of_day_publishers < 0) {
             throw pubsub_itc_fw::ConfigurationException("SequencerConfigurationLoader: end_of_day.publishers must not be negative, got " +

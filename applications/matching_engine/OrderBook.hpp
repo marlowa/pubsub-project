@@ -376,22 +376,27 @@ class OrderBook {
     }
 
     /**
-     * @brief Every order of @p session except a GoodTillCancel or GoodTillDate order, in the order they were placed.
+     * @brief Every order of @p session placed at or before a sequence number, except a GoodTillCancel or GoodTillDate
+     * order, in the order they were placed.
      *
      * For cancel on disconnect: a member's GoodTillCancel and GoodTillDate orders were placed to outlive its connection,
      * so they are not chosen. As for choose_placed_through, every engine that applied the same commands chooses the same
      * orders in the same order. It walks the whole map, since the map is keyed by order and not by session.
      *
-     * @param[in] session The session whose orders are chosen.
+     * @param[in] session        The session whose orders are chosen.
+     * @param[in] placed_through The highest sequence number of a new order whose order is chosen.
      * @return The orders chosen.
      */
-    [[nodiscard]] ChosenOrders choose_session_orders(const fix_common::SessionIdentity& session) const {
+    [[nodiscard]] ChosenOrders choose_session_orders(const fix_common::SessionIdentity& session, int64_t placed_through) const {
         ChosenOrders placed;
         for (const auto& kv : index_) {
             if (!(kv.first.session == session)) {
                 continue;
             }
             const OrderEntry* entry = entry_at(kv.second);
+            if (entry->placed_at_seq_no > placed_through) {
+                continue;
+            }
             if (entry->has_time_in_force && (entry->time_in_force == pubsub_itc_fw_app::TimeInForce::GoodTillCancel ||
                                              entry->time_in_force == pubsub_itc_fw_app::TimeInForce::GoodTillDate)) {
                 continue;
@@ -400,6 +405,21 @@ class OrderBook {
         }
         std::sort(placed.begin(), placed.end());
         return placed;
+    }
+
+    /**
+     * @brief Whether an order chosen earlier is still on the book: other commands may have been applied since it was
+     * chosen, and its slot may be free, or hold another order, by now.
+     *
+     * @param[in] chosen An order from choose_placed_through or choose_session_orders.
+     * @return true if the slot still holds the order it held when it was chosen.
+     */
+    [[nodiscard]] bool still_on_the_book(const ChosenOrders::value_type& chosen) const {
+        const OrderEntry* entry = entry_at(chosen.second);
+        // A slot given back may keep the bytes of the order it held, so the map is asked whether it still files that
+        // order there.
+        const auto found = index_.find(OrderKey::make(entry->session, entry->get_cl_ord_id()));
+        return found != index_.end() && found->second == chosen.second && entry->placed_at_seq_no == chosen.first;
     }
 
     /**
@@ -437,20 +457,6 @@ class OrderBook {
      */
     template <typename Fn> size_t remove_placed_through(int64_t placed_through, Fn&& fn) {
         const ChosenOrders chosen = choose_placed_through(placed_through);
-        return remove_chosen(chosen, 0, chosen.size(), std::forward<Fn>(fn));
-    }
-
-    /**
-     * @brief Takes off the book every order of @p session except a GoodTillCancel or GoodTillDate order, calling fn(entry)
-     * for each just before it is removed, in the order the orders were placed: choose_session_orders, then remove_chosen
-     * of them all.
-     *
-     * @param[in] session The session whose orders are removed.
-     * @param[in] fn      Called with each order's record, which is valid only for the call.
-     * @return How many orders were removed.
-     */
-    template <typename Fn> size_t remove_session_orders(const fix_common::SessionIdentity& session, Fn&& fn) {
-        const ChosenOrders chosen = choose_session_orders(session);
         return remove_chosen(chosen, 0, chosen.size(), std::forward<Fn>(fn));
     }
 

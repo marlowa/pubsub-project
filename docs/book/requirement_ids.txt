@@ -260,3 +260,4 @@ R-0254     active    2026-12-29  A member cannot move its numbering back
 R-0255     active    2026-12-29  A publisher that takes the lead serves subscribers once it has caught up
 R-0256     active    2026-12-30  An operator is told when no gateway of one protocol is up
 R-0257     active    2026-12-30  The build checks every model that must hold and finishes within minutes
+R-0258     active    2026-12-30  Cancelling one member's orders does not hold up another member's

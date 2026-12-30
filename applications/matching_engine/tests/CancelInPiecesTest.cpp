@@ -35,6 +35,9 @@ struct FakeLinks : public CancelInPiecesLinksInterface<std::string> {
             pieces_left = 2;
             cancel_in_pieces->after_command();
         }
+        if (message == "sends many reports") {
+            cancel_in_pieces->pacing_pauses();
+        }
     }
 
     int pieces_left{0};
@@ -121,6 +124,27 @@ TEST_F(CancelInPiecesTest, NoPieceIsCarriedOutWhilePacingHoldsTheCommands) {
     EXPECT_EQ(links_.continuations_posted, 1);
     run_continuations();
     EXPECT_EQ(links_.actions, (std::vector<std::string>{"pause", "piece", "piece", "piece", "resume"}));
+}
+
+// A command that had already arrived when pacing paused the commands is held, and so is one that arrives behind it, though
+// no cancel is under way. They are acted on in order once pacing lets go, and before the commands are read again.
+TEST_F(CancelInPiecesTest, CommandsAlreadyReadAreHeldWhilePacingHoldsTheCommands) {
+    pieces_.pacing_pauses();
+    EXPECT_TRUE(pieces_.holds());
+    pieces_.hold("first");
+    pieces_.hold("sends many reports");
+    pieces_.hold("third");
+    run_continuations();
+    EXPECT_EQ(links_.actions, (std::vector<std::string>{"pause"}));
+    pieces_.pacing_resumes();
+    EXPECT_TRUE(pieces_.holds()) << "one that arrives now must not overtake those held";
+    run_continuations();
+    EXPECT_EQ(links_.actions, (std::vector<std::string>{"pause", "act on first", "act on sends many reports"})) << "pacing holds the commands again";
+    EXPECT_EQ(pieces_.held(), 1U);
+    pieces_.pacing_resumes();
+    run_continuations();
+    EXPECT_EQ(links_.actions, (std::vector<std::string>{"pause", "act on first", "act on sends many reports", "act on third", "resume"}));
+    EXPECT_FALSE(pieces_.holds());
 }
 
 // Pacing letting the commands go during a cancel does not read them: the cancel still holds them.

@@ -493,6 +493,10 @@ _STILL_ARRIVING_ORDERS = 20_000
 _LONG_READ_RATE = 2000
 _LONG_READ_SECONDS = 10
 _LONG_READ_LATENCY_SHARE = 0.05
+# The cancel of a member's _LONG_READ_ORDERS orders while another trades (scenario 191): how long the other trades, and the
+# most its 99th percentile wait for an acknowledgement may be.
+_BIG_CANCEL_SECONDS = 5
+_BIG_CANCEL_MOST_P99_MS = 5.0
 # Scenario 134: the orders a FIX member places and has cancelled by logging out, so that its session holds twice as many
 # reports, an acknowledgement and a cancel for each, all of which it then asks to be sent again; a second FIX member on
 # the same gateway trading meanwhile, at _RESEND_TRADER_RATE orders a second for _RESEND_TRADER_SECONDS seconds, as the
@@ -1906,6 +1910,9 @@ class Scenario(NamedTuple):
     # limited ([test_events] read_reports_slowly_us); 0 for no delay. With it, the leading engine is held up behind the
     # leading sequencer's own delay.
     sequencer_reads_reports_slowly_us: int = 0
+    # When True, the sequencers write the cancel of an ended session's orders as one command, however many there are, instead
+    # of one for each hundred, so that a matching engine is given a single command that cancels hundreds of thousands.
+    session_cancelled_by_one_command: bool = False
     # When True, require the round events to show the leading engine held up behind the sequencer -- its applied position
     # not moving across two rounds, with commands outstanding and messages from it unread -- so that the scenario tested
     # that the sequencer's own delay is not blamed on the engine; that no engine is judged stopped is required of every
@@ -1943,8 +1950,8 @@ class Scenario(NamedTuple):
     assert_undelivered_not_overtaken: bool = False
     # With assert_undelivered_not_overtaken: the member logs on again as soon as the cancel of its orders is written,
     # while the engine is still cancelling them, so that some cancel reports reach the sequencer after the session has
-    # bound again and wait there for their records; every one must still reach the member before its new order's
-    # acknowledgement, in the order the WAL holds them (docs/bug_list.md, BUG-0292).
+    # bound again and wait there for their records; the member must be sent them and its new order's acknowledgement in
+    # the order the WAL holds them (docs/bug_list.md, BUG-0292).
     undelivered_reports_still_arriving: bool = False
     # When True, a member places _LONG_READ_ORDERS orders and logs out cleanly, and logs on again while a binary member
     # trades at a steady rate; reading the returning member's undelivered reports back from the WAL takes long enough to
@@ -2009,6 +2016,9 @@ class Scenario(NamedTuple):
     # When True, the same engine is started again while one of those orders' records in the WAL cannot be read: see
     # check_engine_is_not_caught_up_past_a_damaged_record.
     record_damaged_in_the_wal: bool = False
+    # When True, a member with _LONG_READ_ORDERS open orders logs out while another trades: see
+    # check_big_cancel_delays_no_other_member.
+    big_cancel_delays_no_other_member: bool = False
     # When True, binary_order_gateway_b is started too, directly after binary_order_gateway_a. Needs binary_gateway.
     binary_gateway_b: bool = False
     # When True, sequencer_primary, leading, is killed when a FIX member has read _READ_BEFORE_LEADER_KILLED of its
@@ -5957,8 +5967,8 @@ _SCENARIOS: list[Scenario] = [
     # record without a copy must be read from the WAL without reading again the records sent from their copies, or the
     # sequencer's thread is held for seconds and its lease runs out (BUG-0252).
     #
-    # The matching engine cancels about 450,000 orders for each session, in pieces, so that its lease and the pacing of
-    # its reports run between them (BUG-0255).
+    # The sequencers are set to write each session's cancel as one command, so the matching engine cancels about 450,000
+    # orders for it, in pieces, so that its lease and the pacing of its reports run between them (BUG-0255).
     #
     # The leading sequencer must hold none of the ended sessions' reports, since no gateway will announce them
     # (ReportsHeld; BUG-0258), nor send them to a gateway (ReportDroppedNoSession; BUG-0288). No sequencer or matching engine may report its lease running out
@@ -5977,6 +5987,7 @@ _SCENARIOS: list[Scenario] = [
         binary_gateway=True,
         skip_baseline_orders=True,
         assert_session_cancel_keeps_leases=True,
+        session_cancelled_by_one_command=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -6158,8 +6169,8 @@ _SCENARIOS: list[Scenario] = [
     #
     # docs/availability/a_matching_engine_that_stops_working.md, section 3.1, decision 4. As scenario 116, orders are
     # offered faster than the venue answers them, and the sequencers also spend 50 microseconds on each report, so the
-    # leading engine's reports back up and it pauses reading commands: an engine held up by the sequencer's own delay. It
-    # must not be judged stopped, and the round events must show it was held up, so that the scenario tested something.
+    # leading engine's reports back up and it pauses reading commands: an engine held up by the sequencer's own delay. The
+    # sequencers are set to write each session's cancel as one command, whose reports back up the most. The engine must not be judged stopped, and the round events must show it was held up, so that the scenario tested something.
     Scenario(
         number=124,
         short_name="sequencer_delay_not_blamed",
@@ -6174,6 +6185,7 @@ _SCENARIOS: list[Scenario] = [
         assert_overload_keeps_leaders_and_standbys=True,
         sequencer_reads_reports_slowly_us=50,
         assert_sequencer_delay_not_blamed=True,
+        session_cancelled_by_one_command=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -6377,13 +6389,15 @@ _SCENARIOS: list[Scenario] = [
     # docs/bug_list.md, BUG-0292. A member places 20,000 orders and logs out cleanly, and logs on again as soon as the
     # cancel of its orders is written, while the engine is still cancelling them, and sends a new order at once. Some of
     # the cancel reports reach the leading sequencer after the session has bound again, and wait for their own records
-    # to be committed; the new order's acknowledgement depends on a record already committed. Every cancel report must
-    # still reach the member before the acknowledgement. Decided from the member's own messages and test events.
+    # to be committed; the new order's acknowledgement depends on a record already committed. The cancel is written as many
+    # commands, and the new order can be placed between two of them, so the WAL holds some of the cancel reports before the
+    # acknowledgement and may hold some after it. The member must be sent them in that order. Decided from the member's own
+    # messages, test events and the WAL.
     Scenario(
         number=133,
         short_name="reports_in_wal_order_across_orders",
         description="A member is sent its reports in the order the WAL holds them, across its orders",
-        expected_outcome="every cancel report reaches the member before its new order's acknowledgement, though some were still arriving when it returned",
+        expected_outcome="the member is sent every cancel report, those before its new order's acknowledgement in the WAL before it and the rest after it",
         skip_baseline_orders=True,
         assert_undelivered_not_overtaken=True,
         undelivered_reports_still_arriving=True,
@@ -7257,6 +7271,26 @@ _SCENARIOS: list[Scenario] = [
         recovery_on_primary=True,
         skip_baseline_orders=True,
         record_damaged_in_the_wal=True,
+        orders_during_override=0,
+        orders_after_override=0,
+        steps=[],
+    ),
+
+    # 191 -- the cancel of one member's many orders delays no other member's.
+    #
+    # docs/bug_list.md, BUG-0411; docs/availability/cancel_on_disconnect_where_the_orders_are.md, section 3.3. A FIX member
+    # with 100,000 open orders logs out while a binary member trades at 2,000 orders a second. The sequencer writes the
+    # cancel as many commands, each for a few of the orders, and the other member's orders are applied between them.
+    # Every one of the first member's orders must be cancelled, and the other's 99th percentile wait for an acknowledgement
+    # must stay below 5 milliseconds. Decided from test events and the load client's own measurement.
+    Scenario(
+        number=191,
+        short_name="big_cancel_delays_no_other_member",
+        description="A member with 100,000 open orders logs out, and the cancel of them does not hold up another member's orders",
+        expected_outcome="all 100,000 orders are cancelled, and the member trading meanwhile waits no more than usual, or a few milliseconds, for an answer",
+        binary_gateway=True,
+        skip_baseline_orders=True,
+        big_cancel_delays_no_other_member=True,
         orders_during_override=0,
         orders_after_override=0,
         steps=[],
@@ -9538,6 +9572,10 @@ def run_engines_on_the_wal(prefix: Path, launched_configs: dict[str, Path], bin_
         config = config_with_values(sequencer_config, {("ha", "enabled"): "false", ("ha", "role"): '"primary"', ("wal", "directory"): f'"{wal_copy}"',
                                                        ("recovery", "automatic_recovery_limit_seconds"): "86400",
                                                        ("catch_up", "send_every_report"): "true",
+                                                       # A session's cancel is written whole before the first engine starts.
+                                                       # As several commands, all but the first would be written while an
+                                                       # engine runs, and the runs would not be given the same records.
+                                                       ("cancel_on_disconnect", "orders_per_command"): str(_EVERY_ORDER_IN_ONE_COMMAND),
                                                        # Its own last-state file, so that it does not overwrite the venue's.
                                                        ("end_of_day", "last_state_file"): f'"{work / f"{sequencer}.last_state"}"',
                                                        # It waits a day for a publisher that never comes, so that, leading
@@ -10032,6 +10070,11 @@ _HOLD_SEQUENCER_CONNECTIONS_NOW: set[str] = set()
 # read_reports_slowly_us); 0 for none. And whether each matching engine launched now paces its reports ([test_events]
 # pace_reports). Set around a launch that asks for them (docs/bug_list.md, BUG-0234).
 _READ_REPORTS_SLOWLY_US_NOW = 0
+
+# Whether the sequencers write the cancel of a session's orders as one command, and the setting that has them do so: the largest
+# number it can hold.
+_SESSION_CANCELLED_BY_ONE_COMMAND_NOW = False
+_EVERY_ORDER_IN_ONE_COMMAND = 2**31 - 1
 _PACE_REPORTS_NOW = True
 # How long each arbiter launched now waits before each write of its leaders' statements, in milliseconds ([test_events]
 # delay_statement_writes_ms); set from the scenario before its processes start.
@@ -10071,7 +10114,8 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
                             stop_sending_reports_after: str | None = None, members_most_connected: int = 0,
                             lease_tick_not_checked_between_messages: bool = False, send_every_report: bool = False,
                             unanswered_limit: int = 0, recorder_backlog_alarm_after: int = 0,
-                            withhold_from_catch_up: str = "", catch_up_retry_seconds: int = 0) -> Path:
+                            withhold_from_catch_up: str = "", catch_up_retry_seconds: int = 0,
+                            session_cancelled_by_one_command: bool = False) -> Path:
     """A copy of a component's configuration with a [test_events] section naming the listener, and the name this test
     knows the component by, which its threads give when they introduce themselves. report_orders_of lists the comp ids
     whose orders a matching engine reports the outcome of. comp_ids_without_session lists the comp ids whose reports a
@@ -10091,6 +10135,7 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
     many seconds an execution report may wait for the order activity recorder before the publisher reports it; 0 switches the
     measurement off.
     catch_up_retry_seconds, for a matching engine, replaces how long it waits before it asks again to be caught up.
+    session_cancelled_by_one_command, for a sequencer, has it write the cancel of a session's orders as one command, however many there are.
     withhold_from_catch_up, for a sequencer, is the ClOrdID of a new order that is lost once on its way to a matching engine catching up.
     hold_sequencer_connections, for a matching engine, makes it hold each sequencer's order connection until it knows
     whether it leads or follows. read_reports_slowly_us, for a sequencer, is how long it spends on each report from an
@@ -10137,6 +10182,10 @@ def config_with_test_events(config: Path, listener: TestEventListener, name: str
         text, replaced = re.subn(r"^catch_up_retry_seconds\s*=\s*\d+$", f"catch_up_retry_seconds = {catch_up_retry_seconds}", text, flags=re.M)
         if replaced != 1:
             die(f"config_with_test_events: {config} has {replaced} catch_up_retry_seconds settings, not one")
+    if session_cancelled_by_one_command:
+        text, replaced = re.subn(r"^orders_per_command\s*=\s*\d+$", f"orders_per_command = {_EVERY_ORDER_IN_ONE_COMMAND}", text, flags=re.M)
+        if replaced != 1:
+            die(f"config_with_test_events: {config} has {replaced} orders_per_command settings, not one")
     if members_most_connected > 0:
         text, replaced = re.subn(r"^most_connected\s*=\s*\d+$", f"most_connected = {members_most_connected}", text, flags=re.M)
         if replaced != 1:
@@ -10210,7 +10259,8 @@ def launch_app(name: str, bin_name: str, config: Path,
                                          unanswered_limit=_FIX_UNANSWERED_LIMIT_NOW if bin_name == "fix_order_gateway" else 0,
                                          recorder_backlog_alarm_after=_RECORDER_BACKLOG_ALARM_AFTER_NOW,
                                          withhold_from_catch_up=_WITHHELD_FROM_CATCH_UP_NOW if bin_name == "sequencer" else "",
-                                         catch_up_retry_seconds=_CATCH_UP_RETRY_SECONDS_NOW if bin_name == "matching_engine" else 0)
+                                         catch_up_retry_seconds=_CATCH_UP_RETRY_SECONDS_NOW if bin_name == "matching_engine" else 0,
+                                         session_cancelled_by_one_command=_SESSION_CANCELLED_BY_ONE_COMMAND_NOW and bin_name == "sequencer")
     # Run each process from its config directory (etc/<component>), matching
     # devenv's per-component workdir.  Config-relative paths — notably the
     # gateway's fix_gateway.crt — resolve against this dir.  Log and config are
@@ -12189,10 +12239,9 @@ _RECORDER_CHECKS: dict[RecorderCheck, Callable[[RecorderScenario], None]] = {
 }
 
 
-def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float) -> int:
-    """A member logs on afresh through FIX gateway instance a, places @p count orders, waits for every acceptance, and
-    logs out cleanly, which cancels them at once (docs/bug_list.md, BUG-0289). Returns the number the member sends next,
-    so that it can log on again continuing its numbering."""
+def member_with_resting_orders(prefix: Path, count: int, tag: str, timeout: float) -> FixRawClient:
+    """A member that has logged on afresh through FIX gateway instance a, placed @p count orders, and been sent every
+    acceptance."""
     member = FixRawClient("127.0.0.1", gateway_listen_port(prefix, "a"), MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
     member.connect()
     member.logon(reset_seq_num=True)
@@ -12216,11 +12265,80 @@ def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float
     if len(accepted) < count:
         member.close()
         die(f"{tag}: only {len(accepted):,} of the member's {count:,} orders were accepted within {timeout:.0f}s.")
+    return member
+
+
+def place_orders_then_log_out(prefix: Path, count: int, tag: str, timeout: float) -> int:
+    """A member logs on afresh through FIX gateway instance a, places @p count orders, waits for every acceptance, and
+    logs out cleanly, which cancels them at once (docs/bug_list.md, BUG-0289). Returns the number the member sends next,
+    so that it can log on again continuing its numbering."""
+    member = member_with_resting_orders(prefix, count, tag, timeout)
     member.send("5")
     member.receive_until("5", timeout=_RAW_REPLY_TIMEOUT)
     next_send = member.next_send_seq_num
     member.close()
     return next_send
+
+
+def check_big_cancel_delays_no_other_member(prefix: Path, bin_dir: Path, engine: str) -> None:
+    """Scenario 191 (docs/bug_list.md, BUG-0411)."""
+    what = "big cancel"
+    sequencer_events = _TEST_EVENTS.modules["sequencer_test_events"]
+    engine_events = _TEST_EVENTS.modules["matching_engine_test_events"]
+    log(f"  a FIX member places {_LONG_READ_ORDERS:,} orders and stays logged on")
+    member = member_with_resting_orders(prefix, _LONG_READ_ORDERS, f"big-{datetime.now().strftime('%H%M%S')}", _LOAD_CANCELS_TIMEOUT)
+    log(f"  a binary member trades at {_LONG_READ_RATE:,} orders a second for {_BIG_CANCEL_SECONDS} s")
+    with subprocess.Popen(
+            [str(bin_dir / "binary_load_client"), "--last-report-directory", last_report_directory(bin_dir),
+             "--host", "127.0.0.1", "--port", str(binary_gateway_listen_port(prefix)), "--comp-id-prefix", _LOAD_COMP_ID_PREFIX,
+             "--password", _LOAD_PASSWORD, "--sessions", "1", "--orders-per-burst", str(_LONG_READ_RATE), "--bursts",
+             str(_BIG_CANCEL_SECONDS), "--rate", str(_LONG_READ_RATE), "--first-cl-ord-id", "5000000"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as load:
+        time.sleep(_RAW_CLIENT_SETTLE)
+        logged_out_from = _TEST_EVENTS.mark()
+        log("  the FIX member logs out, so its orders are cancelled")
+        member.send("5")
+        member.receive_until("5", timeout=_RAW_REPLY_TIMEOUT)
+        member.close()
+        written = _TEST_EVENTS.wait_for(message_of(sequencer_events.SessionCancelWritten, "sequencer_primary"), timeout=_LOAD_CANCELS_TIMEOUT,
+                                        since=logged_out_from)
+        finished = _TEST_EVENTS.wait_for(message_of(engine_events.SessionOrdersCancelled, engine), timeout=_LOAD_CANCELS_TIMEOUT, since=logged_out_from)
+        still_trading = load.poll() is None
+        output, errors = load.communicate(timeout=120)
+    if written is None or finished is None:
+        die(f"{what}: the member's orders were not cancelled when it logged out")
+    if not still_trading:
+        die(f"{what}: the binary member had stopped trading before the cancel was finished, so its waits show nothing of the cancel")
+    if finished.message.orders_cancelled != _LONG_READ_ORDERS:
+        die(f"{what}: the matching engine cancelled {finished.message.orders_cancelled:,} of the member's {_LONG_READ_ORDERS:,} orders")
+    log(f"  the matching engine cancelled all {_LONG_READ_ORDERS:,} orders, by commands from seq={written.message.seq_no} to "
+        f"seq={finished.message.seq_no}, about {finished.arrived - written.arrived:.2f} s apart -- OK")
+    if "RESULT         PASS" not in output:
+        die(f"{what}: the trading member's orders were not all acknowledged:\n{output[-3000:]}\n{errors[-2000:]}")
+    latency = next((line for line in output.splitlines() if line.strip().startswith("latency us")), "")
+    match = re.search(r"\bp99 ([0-9.]+)", latency)
+    if match is None:
+        die(f"{what}: the load client gave no 99th percentile wait for an acknowledgement:\n{output[-2000:]}")
+    log(f"  the trading member's waits for an acknowledgement, in microseconds: {latency.strip()}")
+    p99_ms = float(match.group(1)) / 1000.0
+    if p99_ms > _BIG_CANCEL_MOST_P99_MS:
+        die(f"{what}: one in a hundred of the trading member's orders waited {p99_ms:.1f} ms or more for an acknowledgement, more than "
+            f"{_BIG_CANCEL_MOST_P99_MS:.0f} ms: they waited for the cancel of another member's orders (BUG-0411)")
+    log(f"  the trading member's 99th percentile wait was {p99_ms:.1f} ms, so the cancel did not hold its orders up -- OK")
+
+
+def venue_cancel_reports_after_the_last_answer(prefix: Path, comp_id: str) -> int:
+    """How many reports of cancels the venue made of @p comp_id's orders the leading sequencer's WAL holds after the last report that
+    answers a command of that member's own."""
+    venue_messages, _ = operator_requests.load_messages(prefix)
+    config = prefix / "etc" / "sequencer" / "sequencer_primary.toml"
+    after = 0
+    for _, _, contents in wal_entries(config.parent / installed_toml_section_value(config, "wal", "directory")):
+        record = venue_messages.WalRecord.decode(contents)[0]
+        if record.pdu_id != _EXECUTION_REPORT_PDU_ID or record.sender_comp_id != comp_id:
+            continue
+        after = 0 if record.answers_seq_no else after + 1
+    return after
 
 
 class MemberReadingWhenAsked:
@@ -13681,6 +13799,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         global _LEASE_LOST_AND_REGAINED_NOW, _STATEMENT_WRITE_DELAY_MS_NOW, _STOP_APPLYING_NOW, _STOP_SENDING_NOW
         global _MEMBERS_MOST_CONNECTED_NOW, _LEASE_TICK_NOT_CHECKED_NOW, _SEND_EVERY_REPORT_NOW
         global _FIX_UNANSWERED_LIMIT_NOW, _WITHHELD_FROM_CATCH_UP_NOW, _CATCH_UP_RETRY_SECONDS_NOW
+        global _SESSION_CANCELLED_BY_ONE_COMMAND_NOW
         global _READ_REPORTS_SLOWLY_US_NOW, _RECORDER_BACKLOG_ALARM_AFTER_NOW
         _INSTALL_PREFIX = prefix
         _ANNOUNCEMENT_DELAY_MS_NOW = scenario.delay_session_announcements_ms
@@ -13709,6 +13828,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         _STOP_APPLYING_NOW = {}
         _STOP_SENDING_NOW = {}
         _READ_REPORTS_SLOWLY_US_NOW = scenario.sequencer_reads_reports_slowly_us
+        _SESSION_CANCELLED_BY_ONE_COMMAND_NOW = scenario.session_cancelled_by_one_command
         if scenario.assert_engine_stops_working and scenario.engine_stops_by == "sending":
             _STOP_SENDING_NOW = {stops_working: "stop-sending-1"}
         elif scenario.assert_reports_kept_through_a_restart:
@@ -16362,11 +16482,21 @@ def run_scenario(scenario: Scenario, args) -> bool:
                     die("undelivered order: the member's new order, sent at once on logging on again, was never acknowledged.")
                 ack_at = next(i for i, m in enumerate(received) if m.get(35) == "8" and m.get(11) == new_order and m.get(39) == "0")
                 later_cancels = sum(1 for m in received[ack_at + 1:] if m.get(35) == "8" and m.get(39) == "4")
-                if later_cancels:
+                if still_arriving:
+                    # The cancel is written as several commands, and the new order can be placed between two of them. The cancel
+                    # reports its acceptance must follow are then those that lie before it in the WAL.
+                    in_the_wal = venue_cancel_reports_after_the_last_answer(prefix, MEMBER_COMP_ID)
+                    if later_cancels != in_the_wal:
+                        die(f"undelivered order: {later_cancels:,} cancel reports reached the member after its new order's acknowledgement, and "
+                            f"the WAL holds {in_the_wal:,} after it; a member is sent its reports in the order the WAL holds them (BUG-0292)")
+                    log(f"  {orders - later_cancels:,} cancel reports reached the member before its new order's acknowledgement and {later_cancels:,} "
+                        "after it, as the WAL holds them -- OK")
+                elif later_cancels:
                     die(f"undelivered order: the new order's acknowledgement reached the member before {later_cancels:,} of the cancel reports "
                         "produced while it was away; a member is sent its reports in the order the WAL holds them (BUG-0113, section 3 of the "
                         "design; BUG-0292)")
-                log("  the new order's acknowledgement reached the member after every cancel report produced while it was away -- OK")
+                else:
+                    log("  the new order's acknowledgement reached the member after every cancel report produced while it was away -- OK")
             else:
                 if read_seconds is None:
                     die("long read: the leading sequencer never said it had sent the returning member its undelivered reports.")
@@ -16523,6 +16653,13 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.record_damaged_in_the_wal:
             log("=== A record in the WAL cannot be read when a matching engine catches up ===")
             check_engine_is_not_caught_up_past_a_damaged_record(prefix, args, proc_by_name, app_procs, launch_table, bin_dir=bin_dir, log_dir=log_dir)
+
+        # ── A big cancel while another member trades (BUG-0411) ───────────────
+        if scenario.big_cancel_delays_no_other_member:
+            log("=== A member with many open orders logs out while another trades ===")
+            if not has_happened(expect_connection_made("binary_order_gateway_a", "sequencer_primary"), _BINARY_READY_TIMEOUT):
+                die("big cancel: binary_order_gateway_a never connected to the primary sequencer")
+            check_big_cancel_delays_no_other_member(prefix, bin_dir, me_log.stem)
 
         # ── A second copy of each program (BUG-0408) ─────────────────────────
         if scenario.second_copies_refused:
@@ -21872,6 +22009,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
     _STOP_SENDING_NOW = {}
     _READ_REPORTS_SLOWLY_US_NOW = 0
     _WITHHELD_FROM_CATCH_UP_NOW = ""
+    _SESSION_CANCELLED_BY_ONE_COMMAND_NOW = False
     _CATCH_UP_RETRY_SECONDS_NOW = 0
     if result_pass:
         try:

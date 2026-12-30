@@ -513,6 +513,11 @@ venue to act on a stopped engine than for any change of leading engine. \\
 protocol, FIX or binary, may be down before the leading sequencer tells an operator that the members who use
 it cannot trade (\reqref{R-0256}). It should be longer than a gateway takes to be started again, and
 shorter than the members' grace periods, after which their day orders are cancelled. At least 1. \\
+\texttt{cancel\_on\_\allowbreak{}disconnect.orders\_\allowbreak{}per\_\allowbreak{}command} & The most orders one
+command cancels when a member's session has ended and its orders are to be cancelled. A member with
+more has them cancelled by several commands, with other members' orders applied between them. A
+larger number makes the other members wait longer, and a smaller one makes the whole cancel take
+longer. At least 1. \\
 \texttt{end\_of\_day.publishers} & How many matching engine publishers the leading sequencer waits
 for at the end of the day: it records the end of the day only once this many have said their copy
 of the log holds every record up to the start of the end of the day, or once the next setting's time

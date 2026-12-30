@@ -612,7 +612,8 @@ void MatchingEngineThread::on_framework_pdu_message(const pubsub_itc_fw::EventMe
 
     // While a cancel has pieces left, nothing from a sequencer's order connection is acted on: a command would change the
     // book between the pieces, and anything else, such as the end of a catch-up, could overtake the commands held before
-    // it. Each is held, with its payload, and acted on in order once the cancel is finished.
+    // it. The same while too many reports wait unwritten: up to 1,024 messages can have been read before the pause took
+    // effect, and each may send hundreds of reports. Each is held, with its payload, and acted on in order afterwards.
     if (cancel_pieces_.holds() && sequencer_order_connection_ids_.count(message.connection_id()) != 0) {
         // The same message, owning the same payload in the reactor's inbound slab, which is released once it is acted on.
         cancel_pieces_.hold(pubsub_itc_fw::EventMessage::create_framework_pdu_message(message.payload(), message.payload_size(), message.slab_id(),
@@ -876,9 +877,10 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
             const CommandSource source = command_source_for(message.seq_no());
             const fix_common::SessionIdentity session = fix_common::SessionIdentity::make(view.comp_id, view.gateway_protocol_id);
             const MatchingEngineStateMachine::SessionOrdersCancelled result = state_machine_.apply_cancel_session_orders(
-                session, message.seq_no(), envelope.wall_time_ns, envelope.has_trading_date ? envelope.trading_date : 0, source);
+                MatchingEngineStateMachine::SessionCancel{session, view.orders_placed_through, view.most_orders}, message.seq_no(), envelope.wall_time_ns,
+                envelope.has_trading_date ? envelope.trading_date : 0, source);
             if (result.applied && result.finished) {
-                report_session_orders_cancelled(session, message.seq_no(), result.orders_cancelled);
+                report_session_orders_cancelled(session, message.seq_no(), result);
             }
         }
 
@@ -939,7 +941,7 @@ bool MatchingEngineThread::CancelPiecesLinks::carry_out_piece() {
         owner_.report_cancel_book(owner_.cancel_book_under_way_, finished->book);
         owner_.cancel_book_under_way_ = 0;
     } else if (finished->command == MatchingEngineStateMachine::CancelFinished::Command::cancel_session_orders) {
-        owner_.report_session_orders_cancelled(finished->session_cancelled, finished->sequence_number, finished->session.orders_cancelled);
+        owner_.report_session_orders_cancelled(finished->session_cancelled, finished->sequence_number, finished->session);
     }
     owner_.order_book_.set_applying(0);
     return true;
@@ -2382,10 +2384,12 @@ void MatchingEngineThread::apply_cancel_book_command(const pubsub_itc_fw_app::Ca
     report_cancel_book(sequence_number, result);
 }
 
-void MatchingEngineThread::report_session_orders_cancelled(const fix_common::SessionIdentity& session, int64_t sequence_number, int64_t orders_cancelled) {
-    if (test_events_.has_value()) {
+void MatchingEngineThread::report_session_orders_cancelled(const fix_common::SessionIdentity& session, int64_t sequence_number,
+                                                           const MatchingEngineStateMachine::SessionOrdersCancelled& result) {
+    // Said once for the session, by the command that found no more orders to cancel.
+    if (result.none_left && test_events_.has_value()) {
         test_events_->send_event(pubsub_itc_fw_app::SessionOrdersCancelled::message_pdu_id,
-                                 pubsub_itc_fw_app::SessionOrdersCancelled{session.comp_id_view(), session.protocol, sequence_number, orders_cancelled});
+                                 pubsub_itc_fw_app::SessionOrdersCancelled{session.comp_id_view(), session.protocol, sequence_number, result.cancelled_in_all});
     }
 }
 

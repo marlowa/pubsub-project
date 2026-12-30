@@ -109,6 +109,7 @@ template <typename Envelope> VenueStateFromTheWal::Record record_of(const Envelo
     record.size = envelope.payload.size;
     record.has_answers_seq_no = envelope.has_answers_seq_no;
     record.answers_seq_no = envelope.answers_seq_no;
+    record.produced_by_seq_no = envelope.produced_by_seq_no;
     record.has_trading_date = envelope.has_trading_date;
     record.trading_date = envelope.trading_date;
     record.wall_time_ns = envelope.wall_time_ns;
@@ -1085,6 +1086,7 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
                                         ReportChunk{message.slab_id(), message.payload()})) {
             release_pdu_payload(message);
         }
+        write_next_session_cancels();
     } else {
         // Unknown source -- log and discard.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning, "SequencerThread: PDU on unexpected connection {} ({}) -- dropping",
@@ -1519,6 +1521,7 @@ void SequencerThread::on_timer_event(pubsub_itc_fw::TimerID id) {
     if (id == engine_absence_timer_id_) {
         check_engine_absence();
         carry_out_due_session_cancels();
+        write_next_session_cancels(); // for a leader that took the lead when the last report of a command was already in its WAL
         carry_out_due_phase_change();
         report_gateway_outages();
         return;
@@ -2701,9 +2704,25 @@ void SequencerThread::carry_out_due_session_cancels() {
                    "SequencerThread: session comp_id='{}' protocol={} did not bind again within its grace period -- cancelling its resting orders",
                    identity.comp_id_view(), identity.protocol);
         const int64_t seq_no = replicated_wal_->next_seq_no();
-        if (write_own_encoded_command(pubsub_itc_fw_app::CancelSessionOrders{identity.comp_id_view(), identity.protocol}, "CancelSessionOrders")) {
+        // The first command of a session's cancel carries its own number: every order placed by then is cancelled.
+        if (write_own_encoded_command(
+                pubsub_itc_fw_app::CancelSessionOrders{identity.comp_id_view(), identity.protocol, seq_no, config_.cancel_on_disconnect_orders_per_command},
+                "CancelSessionOrders")) {
             report(pubsub_itc_fw_app::SessionCancelWritten{identity.comp_id_view(), identity.protocol, seq_no});
         }
+    }
+}
+
+void SequencerThread::write_next_session_cancels() {
+    if (!venue_state_.session_cancels().next_command_due() || role_ != pubsub_itc_fw_app::Role::leader || !replicated_wal_.has_value() ||
+        !the_venue_accepts_members_commands()) {
+        return;
+    }
+    for (const SessionCancelsPending::NextCommand& next : venue_state_.session_cancels().next_commands()) {
+        static_cast<void>(
+            write_own_encoded_command(pubsub_itc_fw_app::CancelSessionOrders{next.identity.comp_id_view(), next.identity.protocol, next.orders_placed_through,
+                                                                             config_.cancel_on_disconnect_orders_per_command},
+                                      "CancelSessionOrders"));
     }
 }
 

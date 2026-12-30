@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <pubsub_itc_fw/QuillLogger.hpp>
@@ -248,14 +249,31 @@ class MatchingEngineStateMachine {
     /// What a CancelSessionOrders command did.
     struct SessionOrdersCancelled {
         bool applied{false};         ///< whether it was applied: false for one passed over or refused
-        bool finished{true};         ///< false when its cancels go on in pieces, by continue_cancel(); the count is then not yet final
-        int64_t orders_cancelled{0}; ///< how many of the session's orders were cancelled, each with a report
+        bool finished{true};         ///< false when its cancels go on in pieces, by continue_cancel(); the counts are then not yet final
+        int64_t orders_cancelled{0}; ///< how many of the session's orders this command cancelled, each with a report
+        /// Whether it cancelled fewer orders than it might have, so that no further command follows it for the session.
+        bool none_left{false};
+        /// How many this process has cancelled by this command and those before it for the same end of the session.
+        int64_t cancelled_in_all{0};
+    };
+
+    /// What a CancelSessionOrders command asks for.
+    struct SessionCancel {
+        fix_common::SessionIdentity session; ///< the session whose orders are cancelled
+        int64_t orders_placed_through{0};    ///< orders placed after this sequence number are left; the first command carries its own number
+        int32_t most_orders{1};              ///< the most orders the command cancels
     };
 
     /**
-     * @brief Applies a CancelSessionOrders command from the WAL: cancels every order @p session has resting, except a
-     * GoodTillCancel or GoodTillDate order, in the order they were placed, reporting each to the member and, for a listed
-     * comp id, as an OrderOutcome of Cancelled named by the order's own ClOrdID.
+     * @brief Applies a CancelSessionOrders command from the WAL: cancels the session's resting orders placed at or before
+     * the position the command states, except a GoodTillCancel or GoodTillDate order, in the order they were placed and at
+     * most as many as the command allows, reporting each to the member and, for a listed comp id, as an OrderOutcome of
+     * Cancelled named by the order's own ClOrdID.
+     *
+     * The orders are found by walking the whole book, once, for the first command of a session's cancel. What is left for
+     * the commands that follow is kept in this process's memory, and each order is looked at again before it is cancelled,
+     * because other commands are applied in between. A process that did not apply the first command finds the orders by
+     * walking the book itself, and finds the same ones: an order placed by then can only leave the book.
      *
      * Written by the leading sequencer when a member's grace period after its connection ended runs out
      * (docs/availability/cancel_on_disconnect_where_the_orders_are.md). As for CancelBook: a command, so every engine that
@@ -263,15 +281,15 @@ class MatchingEngineStateMachine {
      * number and the report's place; the book is published to the command's sequence number; and a command at or below
      * the highest acted on is not applied.
      *
-     * @param[in] session         The session whose orders are cancelled.
+     * @param[in] cancel          What the command asks for.
      * @param[in] sequence_number The command's sequence number.
      * @param[in] transact_time   The time the sequencer recorded for it, written on every report.
      * @param[in] trading_date    The trading date it carries.
      * @param[in] source          Whether it is applied live or during a catch-up.
      * @return What it did.
      */
-    SessionOrdersCancelled apply_cancel_session_orders(const fix_common::SessionIdentity& session, int64_t sequence_number, int64_t transact_time,
-                                                       int32_t trading_date, CommandSource source);
+    SessionOrdersCancelled apply_cancel_session_orders(const SessionCancel& cancel, int64_t sequence_number, int64_t transact_time, int32_t trading_date,
+                                                       CommandSource source);
 
     /// What a TechnicalEvent command did.
     struct TechnicalEventApplied {
@@ -438,6 +456,7 @@ class MatchingEngineStateMachine {
         bool live{true};
         AnswersTheCommand answers{AnswersTheCommand::no};
         fix_common::SessionIdentity session;
+        size_t most_orders{0}; // for a cancel of a session's orders, the most the command cancels
         OrderBook::ChosenOrders chosen;
         size_t next{0};
         // For the last piece's log and result.
@@ -666,6 +685,18 @@ class MatchingEngineStateMachine {
     // The command that cancels many orders whose pieces are not all carried out, if one is; see continue_cancel().
     std::optional<CancelUnderWay> cancel_under_way_;
     size_t orders_per_piece_{orders_per_piece};
+
+    // The orders of a session still to be cancelled by the commands that follow the first (apply_cancel_session_orders).
+    struct SessionOrdersLeft {
+        int64_t placed_through{0};
+        OrderBook::ChosenOrders chosen;
+        size_t next{0};
+        int64_t cancelled{0};
+    };
+    std::unordered_map<fix_common::SessionIdentity, SessionOrdersLeft, fix_common::SessionIdentityHash> session_orders_left_;
+
+    // Takes from what is left of the session's orders those the command is to cancel.
+    [[nodiscard]] OrderBook::ChosenOrders take_session_orders(const SessionCancel& cancel, int64_t sequence_number);
 
     // The voids this engine has been told of, by learn_void or by meeting a VoidCommands record.
     fix_common::VoidedCommandList voids_;

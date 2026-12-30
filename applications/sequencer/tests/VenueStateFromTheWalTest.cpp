@@ -264,7 +264,7 @@ TEST_F(VenueStateFromTheWalTest, CancelsOnDisconnectAreKeptFromTheWal) {
     const std::vector<uint8_t> member_ended = encoded(pubsub_itc_fw_app::SessionEnded{"MEMBER", gateway_ids::fix_order_gateway, 8, false});
     const std::vector<uint8_t> other_ended = encoded(pubsub_itc_fw_app::SessionEnded{"OTHER", gateway_ids::fix_order_gateway, 8, false});
     const std::vector<uint8_t> member_withdrawn = encoded(pubsub_itc_fw_app::SessionEndWithdrawn{"MEMBER", gateway_ids::fix_order_gateway});
-    const std::vector<uint8_t> other_cancelled = encoded(pubsub_itc_fw_app::CancelSessionOrders{"OTHER", gateway_ids::fix_order_gateway});
+    const std::vector<uint8_t> other_cancelled = encoded(pubsub_itc_fw_app::CancelSessionOrders{"OTHER", gateway_ids::fix_order_gateway, 13, 1});
 
     Record ended = record_of(static_cast<int16_t>(pubsub_itc_fw_app::SessionEnded::message_pdu_id), member_ended);
     ended.wall_time_ns = 100 * second;
@@ -286,8 +286,15 @@ TEST_F(VenueStateFromTheWalTest, CancelsOnDisconnectAreKeptFromTheWal) {
                                           How::written_by_this_leader));
     EXPECT_FALSE(state_->session_cancels().pending(other));
 
-    static_cast<void>(state_->note_record(14, ended, How::written_as_follower));
-    static_cast<void>(state_->discard_after(13));
+    // The command could cancel one order, and the WAL holds the report of one, so another command is due.
+    EXPECT_FALSE(state_->session_cancels().next_command_due());
+    Record cancelled = record_of(static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport), other_cancelled);
+    cancelled.produced_by_seq_no = 13;
+    static_cast<void>(state_->note_record(14, cancelled, How::written_as_follower));
+    EXPECT_TRUE(state_->session_cancels().next_command_due());
+
+    static_cast<void>(state_->note_record(15, ended, How::written_as_follower));
+    static_cast<void>(state_->discard_after(14));
     EXPECT_FALSE(state_->session_cancels().pending(member));
 }
 

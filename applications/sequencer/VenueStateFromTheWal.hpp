@@ -59,7 +59,8 @@ class VenueStateFromTheWal {
         size_t size{0};
         bool has_answers_seq_no{false}; ///< for a report: the command it answers
         int64_t answers_seq_no{0};
-        bool has_trading_date{false}; ///< for a command: the trading date its leader wrote on it
+        int64_t produced_by_seq_no{0}; ///< for a report: the command whose application produced it; zero on every other record
+        bool has_trading_date{false};  ///< for a command: the trading date its leader wrote on it
         int32_t trading_date{0};
         int64_t wall_time_ns{0};         ///< when the record was written, wall-clock nanoseconds since the Unix epoch
         bool has_report_position{false}; ///< for a report: where it stands in the reports its matching engine sent

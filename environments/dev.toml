@@ -592,6 +592,14 @@ engine_stall_limit_seconds = 3
 # operator is told").
 gateway_outage_alarm_after_seconds = 10
 
+# The most orders one command cancels when a member's session has ended and its orders are to be cancelled. A member with
+# more has them cancelled by several commands, and the leading sequencer writes each once its WAL holds the reports of the
+# one before. Other members' orders are applied between two commands, so they wait for one command and its reports, not for
+# the whole cancel. A larger number makes them wait longer; a smaller one makes the whole cancel take longer. At least 1.
+# Declared once here: both sequencers of the pair must use the same figure
+# (docs/availability/cancel_on_disconnect_where_the_orders_are.md, section 3.3).
+cancel_on_disconnect_orders_per_command = 100
+
 # The longest the leading sequencer waits, after the end-of-day begin, for the follower sequencer
 # and the matching engine publishers to hold every record up to it, before it writes the
 # end-of-day end with a copy still incomplete (docs/venue/start_and_end_of_day.md, section 4.2,
