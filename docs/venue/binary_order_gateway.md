@@ -110,7 +110,7 @@ A connection on which nothing arrives for 600 seconds is closed whatever interva
 (`fix_common::connection_inactivity_limit`), which is why a longer interval is refused: a quiet member that was well would lose its session. A member that
 asks for an interval close to 600 seconds has little time to spare when a heartbeat is late.
 
-## Order and ER flow
+## Order and execution report flow
 
 **Every member command is decoded and checked**, as the FIX gateway parses and checks every
 order, and then the bytes the member sent are passed on unchanged: the gateway wraps the encoded
@@ -219,7 +219,7 @@ environment:
 | Endpoint | Port (`_a`) | Port (`_b`) | Notes |
 |----------|------|------|-------|
 | Client listener | 9890 | 9891 | The FIX gateway's equivalents are 9879 and 9881 |
-| ER listener | 11110 | 11111 | Must match this instance's `[[gateway]]` entry in the sequencer's config |
+| execution report listener | 11110 | 11111 | Must match this instance's `[[gateway]]` entry in the sequencer's config |
 | Sequencer primary | 11001 | 11001 | Outbound, dialled by the gateway |
 | Sequencer secondary | 11002 | 11002 | Outbound, when `[ha] enabled` |
 | Authentication service | 11070 / 11071 | 11070 / 11071 | Outbound, for the SCRAM exchange |
@@ -254,7 +254,7 @@ Setting `enabled = false` on both binary entries stops the sequencers sending re
 binary gateway, which is how every environment except development is configured.
 
 **Startup order** is as for the FIX order gateway: it does not matter. The sequencer dials this
-gateway's ER listener and retries every two seconds until it answers.
+gateway's execution report listener and retries every two seconds until it answers.
 
 ## What the venue is doing
 
@@ -287,7 +287,7 @@ Both clients below take `--last-report-directory`, a directory in which they kee
 received, so that the next run says so in its `Logon`. Without it, each logon is sent every report of the day for its
 comp id.
 
-`bin/binary_client` logs on, sends orders, and prints the ERs that come back:
+`bin/binary_client` logs on, sends orders, and prints the execution reports that come back:
 
 ```
 binary_client --port 9890 --comp-id LOADCLIENT --password loadclientpassword --orders 3

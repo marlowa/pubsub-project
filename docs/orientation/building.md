@@ -523,13 +523,15 @@ peer socket, which is what `integration_tests/OutboundConnectionRetryIntegration
 
 ## Holding the documentation to what the code does {#doc_claims}
 
-The build runs two checks over `docs/`, and skipping both is `--no-docs-check`.
+The build runs three checks over `docs/`, and skipping them is `--no-docs-check`.
 
 `check_docs.py` checks that links resolve and that no document is reachable from nothing.
 `check_doc_claims.py` checks something links cannot: whether what a document *says about the
-code* is still true.
+code* is still true. `check_wording.py` refuses words and phrases that readers have not understood, and says what to
+write instead. They are listed in `scripts/wording_not_to_use.toml`, and a word is added there each time one is corrected. It does not
+look at text marked as code, so a message quoted from a program's log is put in backquotes. It cannot find an unclear word that is not on the list.
 
-It exists because on 2026-08-31 five statements were found to be wrong, none of them by anyone
+`check_doc_claims.py` exists because on 2026-08-31 five statements were found to be wrong, none of them by anyone
 reading the documentation. One section was headed "Planned Migration to `fix_codec` (not yet
 done)" five weeks after the migration landed. Another described a form as "not yet built" that
 was built. Four documents required a startup order that each of them contradicted in the same

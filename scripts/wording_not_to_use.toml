@@ -1,0 +1,62 @@
+# Words and phrases that have been corrected in this project's documents, and what to write instead.
+#
+# scripts/check_wording.py refuses a document that uses one of them. Add an entry each time a word is corrected, so that the same one
+# does not come back. The check cannot find a word nobody has corrected yet: that is still up to whoever writes the document.
+#
+#   pattern   a regular expression, matched whatever the case of the letters unless match_case is true
+#   instead   what to write, as the check prints it
+#   reason    why the word is not used
+#   only_in   optional: the documents the entry is for, where the word is right elsewhere
+#   allowed_in optional: the documents in which the word is right
+
+[[wording]]
+pattern = '\b(hand|arm)[- ]?wav(e|es|ed|ing)\b'
+instead = "what was actually done, or what evidence is missing"
+reason = "it says that something was vague and not what was missing"
+
+[[wording]]
+pattern = '\b(is|are|was|were|been|still) owed\b|\bowed to\b|\bowes?\b'
+instead = "what happened, for example: the reports produced while the member was not connected"
+reason = "the reader has to work out what is meant by a debt"
+
+[[wording]]
+pattern = '\bladders?\b'
+instead = "escalation, or the names of the steps"
+reason = "to some readers it means ladder logic, a notation for programming controllers"
+
+[[wording]]
+pattern = '\block-?step\b'
+instead = "both engines apply the WAL"
+reason = "it says that each waits for the other, which they do not"
+# Two load programs that really are kept at the same rate.
+allowed_in = ["docs/fix/load_client.md", "docs/operations/latency_findings.md"]
+
+[[wording]]
+pattern = '\bload[- ]bearing\b'
+instead = "which thing depends on it, or what breaks without it"
+reason = "it says neither"
+
+[[wording]]
+pattern = '\bpre-?fault(s|ed|ing)?\b'
+instead = "reading every page once at the start, so that no later access is the first"
+reason = "it names what happens without saying what it is"
+
+[[wording]]
+pattern = '(?<![-\w])MEs?\b(?!-)'
+match_case = true
+instead = "matching engine"
+reason = "an abbreviation of this project's own, which reads as the word me"
+# The glossary is where the abbreviation is explained.
+allowed_in = ["docs/book/glossary.tex"]
+
+[[wording]]
+pattern = '(?<![-\w])ERs?\b(?!-)'
+match_case = true
+instead = "execution report"
+reason = "an abbreviation the reader has to look up"
+
+[[wording]]
+pattern = '\b(OGT|SHM)\b'
+match_case = true
+instead = "order gateway, or shared memory"
+reason = "an abbreviation the reader has to look up"

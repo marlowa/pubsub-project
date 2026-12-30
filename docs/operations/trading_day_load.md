@@ -315,7 +315,7 @@ Rates are **aggregate offered orders per second**; the driver decides how to ach
 A `cancel_sweep` cancels that many of the comp id's resting orders, at its own defined rate, as
 individual requests — the venue has no mass-cancel message. It runs *alongside* the phase's
 new-order flow rather than instead of it, which is the realistic shape and the one that loads
-ingress, the ME's book lookup and egress at the same time. `cancel_sweep.rate` is the parameter to
+ingress, the matching engine's book lookup and egress at the same time. `cancel_sweep.rate` is the parameter to
 push between runs.
 
 ---
@@ -336,9 +336,9 @@ So "cancel everything for this comp id" means **50–100 individual cancel reque
 message. That is worth being explicit about, because it is a different test:
 
 - what it exercises is a **burst of individual cancels** — the gateway's `drain_pending_cancels`
-  path, already known to account for around 11.3% of gateway CPU, and the ME's book lookup once
+  path, already known to account for around 11.3% of gateway CPU, and the matching engine's book lookup once
   per order;
-- what it does **not** exercise is mass-cancel semantics — one request, one report, the ME walking
+- what it does **not** exercise is mass-cancel semantics — one request, one report, the matching engine walking
   its own book.
 
 Implementing `q`/`r` is a separate feature and a sibling of the Order Mass Status Request already
@@ -347,7 +347,7 @@ is ever picked up. **Not in scope here.**
 
 ### Cancels are invisible to the latency chart, and that is a confound
 
-`order_round_trip_nanoseconds` observes **only `OrdStatus=New`** — every ER for an order carries
+`order_round_trip_nanoseconds` observes **only `OrdStatus=New`** — every execution report for an order carries
 the same ingress stamp, so counting a later Canceled one would record a round trip as long as the
 order rested on the book. The band chart's volume line comes from that same histogram's `_count`.
 
@@ -388,7 +388,7 @@ Three reasons it compounds:
 
 So the cancel sweep is layered **on top of an elevated order rate**, and it is a natural candidate
 for one of the phases meant to stress the venue to its limits — more realistic than simply cranking
-the new-order rate, because it loads ingress, the ME's book lookup and egress simultaneously.
+the new-order rate, because it loads ingress, the matching engine's book lookup and egress simultaneously.
 
 ### Two different things: a cancel stream and a cancel sweep
 
@@ -407,7 +407,7 @@ sweep to show up as a feature of its own, and a reason to run several.
 
 ### Why the stream is a ratio, not an absolute
 
-**You can only cancel what is resting.** The ME never fills, so the outstanding book grows only
+**You can only cancel what is resting.** The matching engine never fills, so the outstanding book grows only
 from new orders and shrinks only from cancels:
 
 | cancel rate versus order rate | outcome |
@@ -488,7 +488,7 @@ judgement is reported, a process failure is fatal.
 
 **Fatal:**
 
-- **No loss.** Every NOS acknowledged by an ER. `perf_run.py` already derives this ground truth
+- **No loss.** Every NOS acknowledged by an execution report. `perf_run.py` already derives this ground truth
   from `GW-NOS-RECV` / `GW-ER-SENT`, and already knows to distinguish *the venue lost it* from *the
   harness never sent it* — a lesson worth inheriting, since it once reported 5,000 phantom losses.
 - **Every component still alive at the end**, and no component restarted mid-run.
@@ -530,7 +530,7 @@ these say *why*.
 - **Measured** — metrics only, nothing attached. Produces the latency figures and the assertions.
 - **Profiled** — `perf` or callgrind attached. Produces attribution.
 
-`perf record --call-graph dwarf` attached to the ME and a gateway measurably inflates round-trip
+`perf record --call-graph dwarf` attached to the matching engine and a gateway measurably inflates round-trip
 figures; a previous run's p50 of 123ms was taken with it attached and is not a service-time number.
 **A profiled run's latencies must never be compared with a measured run's, or quoted as venue
 performance.** The runner should record the mode in the manifest so the two cannot be confused
@@ -712,7 +712,7 @@ order.
 
 | | logging on | logging off |
 |---|---|---|
-| ME log | **1.95 GB**, 8,388,985 lines | **0.076 MB**, 394 lines |
+| matching engine log | **1.95 GB**, 8,388,985 lines | **0.076 MB**, 394 lines |
 | p99 spike at the 2^21 doubling | 96 ms | 96 ms |
 | p99 spike at the 2^22 doubling | 733 ms | ~790 ms |
 | p50 / p90 baseline | unchanged | unchanged |
@@ -736,7 +736,7 @@ engine's own thread the frontend accounted for **0.06%** of samples —
 
 #### The condition this result depends on
 
-The backend being pinned away from the hot path is **load-bearing, not incidental**. The
+The backend being pinned away from the hot path is what the result depends on. The
 78.76% is real CPU; it simply is not competing with the thread that matters. On a machine
 where the logging backend can be scheduled onto a hot-path core, the same experiment would
 not be expected to give the same answer.
@@ -1044,7 +1044,7 @@ phase scheduler, the profile file, the manifest and the assertions.
 
 - **The sustained phase runs at its real duration**, never compressed. Accumulation is what it
   exists to find, and there is no shortcut to an hour of elapsed time.
-- **The ME never fills.** `MatchingEngineThread.cpp` emits only `New`, `Canceled` and `Rejected`,
+- **The matching engine never fills.** `MatchingEngineThread.cpp` emits only `New`, `Canceled` and `Rejected`,
   so orders rest until cancelled and the outstanding-order bookkeeping is everything sent minus
   everything cancelled.
 - **Cancel load is a ratio, not an absolute**, bounded above by the order rate. Stream and sweeps

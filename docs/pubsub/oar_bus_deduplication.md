@@ -251,8 +251,8 @@ unverified component in the loss path is worse than a verified one in the duplic
 
 So:
 
-- **Baseline (load-bearing):** at-least-once from OAR, dedup downstream on the trading day and `seq_no`.
-- **Optimisation (never load-bearing):** broker-side dedup, enabled per deployment, to relieve
+- **Baseline (correctness depends on it):** at-least-once from OAR, dedup downstream on the trading day and `seq_no`.
+- **Optimisation (correctness never depends on it):** broker-side dedup, enabled per deployment, to relieve
   consumers of the burden. If it silently drops something, the baseline is what must already
   have made OAR correct.
 

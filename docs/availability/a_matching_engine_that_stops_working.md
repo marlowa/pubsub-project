@@ -365,7 +365,7 @@ so that it is clear what this design does not claim.
 | Stage | What can be observed | How a gap is found or recovered |
 |---|---|---|
 | The engine produces a report and sends it to the leading sequencer | `reports_held` and `reports_sent_through` in `EnginePosition` | This design: the second time in section 3 |
-| The sequencer receives it and writes it into the WAL | `latest_engine_report_in_wal`, which the sequencer holds | Within one connection TCP delivers in order or closes the connection. A connection lost while reports are owed is logged at Error naming the commands whose reports may be lost ([pacing_the_engines_reports.md](pacing_the_engines_reports.md), section 4) |
+| The sequencer receives it and writes it into the WAL | `latest_engine_report_in_wal`, which the sequencer holds | Within one connection TCP delivers in order or closes the connection. A connection lost while reports are still to be written is logged at Error naming the commands whose reports may be lost ([pacing_the_engines_reports.md](pacing_the_engines_reports.md), section 4) |
 | The sequencer hands it to its connection to the member's gateway | `MemberSessions::report_forwarded` counts hand-overs, not receipt | TCP as above; a member whose gateway reconnects asks for what it missed |
 | The gateway hands it to its connection to the member | `GatewayProgressMetrics::count_report_sent`, counted before the socket write | The member sees a gap in its FIX sequence numbers and asks for the reports again, or asks on logon for those it has not received |
 
