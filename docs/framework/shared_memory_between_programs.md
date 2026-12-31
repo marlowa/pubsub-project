@@ -286,7 +286,7 @@ Neither answer needs anything new. The venue has never been able to rely on the 
 | Follows | Either | Nobody needs to. A follower keeps its reports and sends none |
 
 That is so with sockets, where such a connection closes only for a fault. Shared memory closes one on purpose when its ring buffer is full, damaged or waited for too long, so it is not adopted until the second row has a better answer. The engine keeps its recent reports in a file already, for
-the case in which it is killed and started again. **Recommended:** when the connection is made again, the sequencer says how far the WAL holds the engine's reports, and the engine sends the later ones from that file, each marked as a possible repeat.
+the case in which it is killed and started again. **What is to be built:** when the connection is made again, the sequencer says how far the WAL holds the engine's reports, and the engine sends the later ones from that file, each marked as a possible repeat.
 
 ### The socket closes and both programs are still running
 
@@ -352,8 +352,10 @@ closes the connection.
 **Nothing but that thread's own messages waits.** The ring buffer has one writer, so a thread that is held up holds up only what it was about to send. A thread that stops for ever while it writes to a socket stops its messages in the same way,
 and nothing closes that connection at all. So the limit is there for a thread that has stopped for good, and for a damaged mark. It need not be quick.
 
-**The proposal is twice the lease period**, which is 6 seconds with a lease period of 3. A sequencer whose thread is held up for longer than its lease has lost the right to lead, and its connections are about to be replaced whatever the reader does, so
+**The limit is twice the lease period** ([decision 5](#shared_memory_decisions)), which is 6 seconds with a lease period of 3. A sequencer whose thread is held up for longer than its lease has lost the right to lead, and its connections are about to be replaced whatever the reader does, so
 closing one then costs nothing that was not lost already. A thread held up for a moment by the scheduler or by a page of memory being brought in is never taken for one that has stopped. The configuration refuses a limit that is not longer than the lease period.
+
+**One case costs more.** The commands of a catch-up are sent by a thread of their own, `WalReadingThread`. If that one stops, the sequencer keeps its lease, and the engine that is catching up waits for the whole limit before it connects again. Trading goes on meanwhile.
 
 **A sign of progress from the sender would add nothing.** The thread that would give it is the one that has stopped, and another thread that gave it for that one would hide what the limit is there to find. A limit worked out from recent times
 would be shortest after a quiet spell, just when the next hold-up is the least like the ones before it.
@@ -623,7 +625,7 @@ That the compiler, the processor and the operating system do what their document
 
 ## Decisions {#shared_memory_decisions}
 
-Made by Andrew, 30 December 2026.
+Made by Andrew, on 30 December 2026 unless another date is given.
 
 1. **If the memory cannot be set up, the program uses a socket, raises an alarm, and goes on trading.** The venue is then correct and slower. A
    program that refused to start would turn a loss of speed into a loss of service.
@@ -632,6 +634,8 @@ Made by Andrew, 30 December 2026.
    leading sequencer and one more for the leading engine, on the same machine. Andrew leans towards keeping them awake, and decides with the figures.
 3. **The ring buffer has one writer, which one thread at a time owns**, without a lock, as [described above](#shared_memory_one_writer).
 4. **Every message has a checksum over the whole of it**, position and length included.
+5. **A message reserved and not completed is waited for during twice the lease period**, and then the connection is closed. Decided on 31 December 2026.
+6. **[Reports on their way when a connection closes](#shared_memory_failures) are sent again before the venue uses shared memory at all.** This is [BUG-0412](../bug_list.md#bug_0412), a defect with sockets too, and is fixed for both. Decided on 31 December 2026.
 
 ## What it could save
 
