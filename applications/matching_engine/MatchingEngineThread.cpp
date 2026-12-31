@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "MatchingEngineThread.hpp"
+#include "EngineReportPacing.hpp"
+#include "EngineReportSending.hpp"
 #include "EngineRole.hpp"
 #include "HeldEngineReport.hpp"
 #include "MatchingEngineConfiguration.hpp"
@@ -909,6 +911,12 @@ void MatchingEngineThread::apply_command(const pubsub_itc_fw::EventMessage& mess
 static_assert(static_cast<int64_t>(MatchingEngineStateMachine::orders_per_piece * MatchingEngineStateMachine::sends_per_order_cancelled) <=
                   EngineReportPacing::pause_at_reports,
               "a piece of a cancel must send no more than the reports at which pacing pauses");
+// Every report the sequencer may not have received has to be kept, so that it can be sent again after the connection closes:
+// those on their way when the engine pauses, and those of the command it is part of the way through.
+static_assert(EngineReportSending::numbered_report_capacity >=
+                  EngineReportPacing::pause_at_reports +
+                      static_cast<int64_t>(MatchingEngineStateMachine::orders_per_piece * MatchingEngineStateMachine::sends_per_order_cancelled),
+              "the engine must keep every report that may be on its way");
 
 void MatchingEngineThread::refuse_unreadable_command(const pubsub_itc_fw::EventMessage& message, const pubsub_itc_fw_app::WalRecordView& envelope,
                                                      const UnreadableCommand& command) {

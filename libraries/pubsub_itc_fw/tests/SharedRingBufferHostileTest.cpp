@@ -183,4 +183,45 @@ TEST(SharedRingBufferHostileTest, AHostileSenderWritingAllTheTimeOnAnotherThread
     EXPECT_GT(messages, 0);
 }
 
+TEST(SharedRingBufferHostileTest, AHostileSenderThatGoesOnWritingAfterTheConnectionClosedCannotKeepTheReaderReading) {
+    for (int64_t taken_before = 0; taken_before < 2 * slot_count; ++taken_before) {
+        SharedRingBufferForTest buffer(slot_count);
+        auto writer = buffer.writer();
+        auto reader = buffer.reader();
+        const std::vector<uint8_t> message(1, 7);
+        // Says that no end of messages has been reserved, and has the next one ready whenever the reader looks.
+        const auto take_the_next = [&] {
+            EXPECT_EQ(writer.send(message), SharedRingBufferSendOutcome::Sent);
+            buffer.sender_part().published_reserved_position.store(reader.position() + slot_count);
+            return reader.take();
+        };
+        for (int64_t count = 0; count < taken_before; ++count) {
+            ASSERT_EQ(take_the_next(), SharedRingBufferTakeOutcome::Message);
+        }
+        reader.connection_closed();
+        for (int64_t count = 0; count < slot_count; ++count) {
+            ASSERT_EQ(take_the_next(), SharedRingBufferTakeOutcome::Message);
+            reader.connection_closed();
+        }
+        EXPECT_EQ(take_the_next(), SharedRingBufferTakeOutcome::Nothing);
+        EXPECT_EQ(reader.take(), SharedRingBufferTakeOutcome::Nothing);
+    }
+}
+
+TEST(SharedRingBufferHostileTest, EveryMessageCompleteWhenTheConnectionClosedIsTaken) {
+    SharedRingBufferForTest buffer(slot_count);
+    auto writer = buffer.writer();
+    auto reader = buffer.reader();
+    const std::vector<uint8_t> message(1, 7);
+    for (int64_t count = 0; count < slot_count; ++count) {
+        ASSERT_EQ(writer.send(message), SharedRingBufferSendOutcome::Sent);
+    }
+    ASSERT_EQ(writer.send(message), SharedRingBufferSendOutcome::Full);
+    reader.connection_closed();
+    for (int64_t count = 0; count < slot_count; ++count) {
+        ASSERT_EQ(reader.take(), SharedRingBufferTakeOutcome::Message);
+    }
+    EXPECT_EQ(reader.take(), SharedRingBufferTakeOutcome::Nothing);
+}
+
 } // namespaces

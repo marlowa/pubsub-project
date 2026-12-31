@@ -77,6 +77,8 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectReleaseAtClose.cfg RingBufferReconnect.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectSameMemory.cfg RingBufferReconnect.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectReadsBoth.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectDamage.cfg RingBufferReconnect.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferReconnectDamageSteppedOver.cfg RingBufferReconnect.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamage.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoHeaderCheck.cfg RingBufferDamage.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferDamageNoCheckAfterCopy.cfg RingBufferDamage.tla
@@ -87,6 +89,11 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWays.cfg RingBufferBothWays.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysSequencerWaits.cfg RingBufferBothWays.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysTooSmall.cfg RingBufferBothWays.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUp.cfg RingBufferGiveUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUpOnlyFinderCounts.cfg RingBufferGiveUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUpCountsTwice.cfg RingBufferGiveUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUpConnectsTooSoon.cfg RingBufferGiveUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUpRemembersAfterRestart.cfg RingBufferGiveUp.tla
 ```
 
 The install step runs every configuration in this directory, through `scripts/check_tla_models.py`, and fails unless each gives the
@@ -549,6 +556,9 @@ step, and the next may be made, and closed, before either program's thread has b
 
 **As designed** (`RingBufferReconnect.cfg`, four records and four connections): every property holds, over 46,083 distinct states.
 
+**With damage** (`RingBufferReconnectDamage.cfg`): any two records that have been written and not yet taken may be damaged, before the connection closes or after it, while the receiver reads what is left. The receiver closes the connection at the damaged record and takes nothing after it. Every property holds, over
+590,932 distinct states. No record is damaged on the last connection, because there would be no other on which to ask for it again.
+
 **Made to fail.**
 
 | Change | Property TLC found violated |
@@ -557,6 +567,7 @@ step, and the next may be made, and closed, before either program's thread has b
 | The memory is released as soon as the connection closes (`RingBufferReconnectReleaseAtClose.cfg`) | `NeverUsedAfterRelease` |
 | A new connection uses the memory of the old one again (`RingBufferReconnectSameMemory.cfg`) | `EachRecordOnceInOrder` |
 | A receiver told of a new connection goes on reading the old one (`RingBufferReconnectReadsBoth.cfg`) | `EachRecordOnceInOrder` |
+| A receiver steps over a damaged record and goes on (`RingBufferReconnectDamageSteppedOver.cfg`) | `EachRecordOnceInOrder` |
 
 ---
 
@@ -650,3 +661,28 @@ offered. If both answers are yes, messages go through the memory, and otherwise 
 | A program stops as soon as it finds the socket closed (`RingBufferSetUpStopsAtClose.cfg`) | `NothingSentIsLeftBehind` |
 | A program that uses the socket after all keeps the memory it was offered (`RingBufferSetUpKeepsMemory.cfg`) | `NoMemoryLeftOver` |
 | A program waits for an offer or an answer without limit (`RingBufferSetUpNoTimeLimit.cfg`) | `NeverLeftWaiting` |
+
+---
+
+## 13. Giving up shared memory that keeps failing: RingBufferGiveUp.tla {#ring_buffer_give_up}
+
+**The code.** None yet. Two programs count the connections through shared memory that failed between them. When either has counted three it offers no memory, and the next connection uses the socket. Either program may find a failure, or both on one connection. A connection may also close for a reason that is not
+counted, and either program may be started again at any step. The ten minutes within which the failures must come are left out: the model has them all come within it.
+
+**The properties.**
+
+| Property | Meaning |
+|---|---|
+| `NeverFailsMoreThanTheLimit` | Shared memory never fails more than three times between the same two runs of the programs |
+| `OnlyGivesUpAtTheLimit` | The socket is used only after three failures between those two runs |
+
+**As designed** (`RingBufferGiveUp.cfg`, three failures, each program run three times): every property holds, over 1,001 distinct states.
+
+**Made to fail.**
+
+| Change | Property TLC found violated |
+|---|---|
+| Only the program that finds a failure counts it (`RingBufferGiveUpOnlyFinderCounts.cfg`) | `NeverFailsMoreThanTheLimit` |
+| A failure that both programs find is counted twice (`RingBufferGiveUpCountsTwice.cfg`) | `OnlyGivesUpAtTheLimit` |
+| A program connects again before it has read the old socket to its end (`RingBufferGiveUpConnectsTooSoon.cfg`) | `NeverFailsMoreThanTheLimit` |
+| A program keeps its count when the other has been started again (`RingBufferGiveUpRemembersAfterRestart.cfg`) | `OnlyGivesUpAtTheLimit` |

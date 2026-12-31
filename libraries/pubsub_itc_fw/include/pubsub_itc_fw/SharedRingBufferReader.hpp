@@ -9,6 +9,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -73,6 +74,9 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         if (damage_ != SharedRingBufferDamage::None) {
             return SharedRingBufferTakeOutcome::Damaged;
         }
+        if (position_ >= stop_at_position_) {
+            return SharedRingBufferTakeOutcome::Nothing;
+        }
         const int64_t mark = load(marks_[SharedRingBufferSenderPart::slot_of(position_, slot_count_)], std::memory_order_acquire);
         if (mark != position_ + 1) {
             return nothing_unless_damaged(mark);
@@ -103,6 +107,18 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         observer_(SharedRingBufferStep::ReaderFreedSlots);
         wake_writer_waiting_for_room();
         return SharedRingBufferTakeOutcome::Message;
+    }
+
+    /**
+     * @brief The connection has closed. The messages already complete can still be taken, and no more than the ring buffer holds.
+     *
+     * The limit is worked out from this program's own numbers. A sender that is still running, and goes on writing, whatever it
+     * writes, cannot keep this program reading. Calling this again changes nothing.
+     */
+    void connection_closed() {
+        if (stop_at_position_ == no_limit) {
+            stop_at_position_ = position_ + slot_count_;
+        }
     }
 
     /// The message last taken. It stays as it is until the next call of take.
@@ -166,6 +182,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
   private:
     static constexpr int64_t no_position = -1;
+    static constexpr int64_t no_limit = std::numeric_limits<int64_t>::max();
 
     /*
      * Every use of the shared memory goes through one of these, so that a test can act before each one. check_standards.py refuses
@@ -230,6 +247,8 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
     std::vector<uint64_t> copy_;
     int64_t position_{0};
     int64_t length_{0};
+    /// No message that starts here or later is taken.
+    int64_t stop_at_position_{no_limit};
     int64_t waiting_for_position_{no_position};
     std::chrono::steady_clock::time_point waiting_since_;
     SharedRingBufferDamage damage_{SharedRingBufferDamage::None};

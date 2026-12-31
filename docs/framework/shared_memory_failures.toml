@@ -45,6 +45,7 @@ stages_finished = 1
 "the sending program" = "program"
 "the receiving program" = "program"
 "the socket closes though both programs run" = "event"
+"shared memory fails again and again between two programs" = "event"
 "the news that a connection has closed comes after the next one is made" = "event"
 "a stranger takes the place of one of the programs" = "event"
 "the memory cannot be made" = "event"
@@ -91,7 +92,7 @@ things = ["published_reserved_position", "writer_waits_for_room", "marks", "word
 ways = ["hostile"]
 situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
 must_happen = "The reader uses no memory but the connection's, takes no message longer than it allows, and always returns. It hands on false messages or refuses them."
-tests = ["SharedRingBufferHostileTest.AHostileSenderCanOnlySendFalseMessagesOrBeRefused"]
+tests = ["SharedRingBufferHostileTest.AHostileSenderCanOnlySendFalseMessagesOrBeRefused", "SharedRingBufferAnyValueTest.WhateverEachReadReturnsTheReaderTakesOnlyTheNextMessageWhole"]
 models = []
 
 [[answer]]
@@ -99,7 +100,7 @@ things = ["read_position", "reader_sleeps"]
 ways = ["hostile"]
 situations = ["all awake", "reader asleep", "writer waiting", "message unfinished"]
 must_happen = "The sender uses no memory but the connection's, and always returns. It sends, finds no room, or refuses the position."
-tests = ["SharedRingBufferHostileTest.AHostileReaderCanOnlyStopTheSender"]
+tests = ["SharedRingBufferHostileTest.AHostileReaderCanOnlyStopTheSender", "SharedRingBufferAnyValueTest.WhateverEachReadReturnsTheWriterNeverOverwritesWhatTheReaderHasNotFreed"]
 models = []
 
 [[answer]]
@@ -108,7 +109,7 @@ ways = "every"
 situations = ["closing"]
 must_happen = "The program that has been told uses the memory no more. The other finishes what is complete, as if the connection were open, and then closes too."
 stage = 2
-planned = "Two programs, with values changed after one of them has closed the socket."
+planned = "Two programs, with values changed after one of them has closed the socket. RingBufferReconnectDamage has shown it for the design, and SharedRingBufferHostileTest that a sender which goes on writing cannot keep the reader reading."
 
 [[answer]]
 things = ["a sending thread"]
@@ -211,6 +212,14 @@ situations = ["all awake"]
 must_happen = "The other closes the socket, at the latest after a time limit, lets go of the memory, and connects again."
 stage = 2
 planned = "Either program is killed, or stopped with SIGSTOP, at every step of agreeing. RingBufferSetUp has shown it for the design."
+
+[[answer]]
+things = ["shared memory fails again and again between two programs"]
+ways = "every"
+situations = "every"
+must_happen = "After three failures within ten minutes the two programs use a socket until one of them is started again, and an alarm is raised."
+stage = 2
+planned = "Two programs, with damage put in after each connection is made, found by one of them, by the other and by both. RingBufferGiveUp has shown it for the design."
 
 [[answer]]
 things = ["the call that wakes the other program would wait"]

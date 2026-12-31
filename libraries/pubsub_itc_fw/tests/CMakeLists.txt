@@ -68,6 +68,7 @@ add_executable(pubsub_itc_fw_tests
     WaitingSendQueueTest.cpp
     MessagesWaitingLimitTest.cpp
     SharedRingBufferTest.cpp
+    SharedRingBufferAnyValueTest.cpp
     SharedRingBufferHostileTest.cpp
     SharedRingBufferStressTest.cpp
     SharedRingBufferEveryOrderTest.cpp
