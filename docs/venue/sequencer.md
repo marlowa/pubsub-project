@@ -98,6 +98,9 @@ belongs to.
 forwarded it. The records the leader sends the follower say how far through the engine's reports
 the leader has forwarded, and the follower discards what it holds up to that point.
 
+**An engine that connects asks which report arrived last** (`ReportsReceivedQuery`), and sends every later one. Both instances answer, from what they have received, or from the WAL if they
+have been started since (`ReportsFromEngines`). From then on a report still arriving on that engine's earlier connection is passed over, because the engine sends it again on the new one.
+
 **The leader forwards it**, in `forward_report_from_engine()`:
 
 1. **Finds the session.** Ordinarily the report's sequence number finds the session that placed the

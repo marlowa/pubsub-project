@@ -43,6 +43,7 @@ target_sources(sequencer PRIVATE
         MemberSessions.hpp
         OrderRelease.hpp
         ReportForwarding.hpp
+        ReportsFromEngines.hpp
         SequencerConfiguration.hpp
         SequencerConfigurationLoader.hpp
         SequencerThread.hpp
@@ -163,6 +164,7 @@ add_executable(sequencer_tests
         tests/GatewayOutageRuleTest.cpp
         tests/BarredEngineRuleTest.cpp
         tests/KeptReportStoreTest.cpp
+        tests/ReportsFromEnginesTest.cpp
         tests/ReportsHeldForUnknownSessionsTest.cpp
         tests/SequencerCommandIdentityTest.cpp
         tests/PublisherRecordFromWalTest.cpp

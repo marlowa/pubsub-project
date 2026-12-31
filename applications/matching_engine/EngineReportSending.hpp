@@ -3,8 +3,10 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint> // IWYU pragma: keep
+#include <optional>
 #include <vector>
 
 #include <pubsub_itc_fw/ConnectionID.hpp>
@@ -14,9 +16,13 @@
 #include <venue_messages.hpp>
 
 #include "HeldEngineReport.hpp"
+#include "NumberedReports.hpp"
 #include "SessionIdentity.hpp"
 
 namespace matching_engine {
+
+/// Which sequencer a connection for reports goes to.
+enum class ReportsSequencer : uint8_t { primary, secondary };
 
 /**
  * @brief What the matching engine thread supplies so that EngineReportSending can send reports and tell the test.
@@ -36,6 +42,15 @@ class EngineReportSendingLinksInterface {
      */
     virtual void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no, const pubsub_itc_fw_app::WalRecord& envelope) = 0;
 
+    /**
+     * @brief Reports that @p sequencer has not received can no longer be sent to it, because later ones have taken their
+     *        place in the store.
+     * @param[in] sequencer The sequencer.
+     * @param[in] received  The last report it has received.
+     * @param[in] lost      The last report that can no longer be sent.
+     */
+    virtual void reports_lost(ReportsSequencer sequencer, const NumberedReports::Position& received, const NumberedReports::Position& lost) = 0;
+
     /// The test event ReportsHeld: reports have begun to be held because there is no connection for reports, with
     /// @p count held, counting the one that began it.
     virtual void reports_held(int64_t count) = 0;
@@ -48,37 +63,39 @@ class EngineReportSendingLinksInterface {
 };
 
 /**
- * @brief Sends each report the matching engine produces to both sequencers, numbered, or holds it until it can be sent
+ * @brief Sends each report the matching engine produces to both sequencers, numbered, or keeps it until it can be sent
  *        (docs/venue/dividing_the_sequencer_and_matching_engine.md, section 6.2).
  *
- * Each report is sent on every connection for reports to a sequencer that is up. The leading sequencer forwards it to
- * the member; the other keeps it, in case it takes the lead (docs/availability/change_of_sequencer_leader.md,
- * section 4.4). Each report carries its position in the reports this engine has sent while leading under its epoch,
- * counted from 1 under each epoch, so that both sequencers can say how far they have forwarded the engine's reports.
+ * The leading sequencer forwards each report to the member; the other keeps it, in case it takes the lead
+ * (docs/availability/change_of_sequencer_leader.md, section 4.4). Each report carries its position in the reports this
+ * engine has produced while leading under its epoch, counted from 1 under each epoch.
  *
- * **A report is held instead of sent** in two situations:
+ * **Every numbered report is kept** in a store of the most recent ones (NumberedReports), whether or not it could be sent.
+ * So a report on its way to a sequencer when the connection closes is not lost:
  *
- * - **Until the engine knows whether it serves.** An engine catching up for a purpose other than leading may yet learn
- *   that its peer leads, and then it serves nobody. Its reports are held, up to max_held_reports, and sent if it takes
- *   the lead (release_now_serving) or discarded if it follows (discard). Past the limit, reports are sent as they are
- *   produced, and that is said once at Warning: a member that already holds a report can discard a repeat, and one that
- *   never receives it cannot recover.
- * - **For want of a connection.** With neither connection for reports up, reports are held, up to max_held_reports,
- *   and sent when a connection is established (release_for_connection). Past the limit, later reports are lost, and
- *   that is said once at Error.
+ * 1. Nothing is sent on a new connection until the sequencer has said which report it received last (received_through).
+ *    The engine's thread asks as soon as the connection is made.
+ * 2. Every later report is then sent, in order, with the number it had. None is marked as a possible repeat for that, because
+ *    the sequencer has not received it.
+ * 3. Only after those is a report sent as it is produced. If one were sent first, the sequencer's WAL would hold a later
+ *    report and not the ones before it, and would seem to hold them all.
  *
- * A held report is numbered when it is first sent, keeps that number, and is kept until it has been sent on every
- * connection there is: one with only the primary sequencer connected is sent to the secondary when that connection is
- * established. With high availability off there is only the primary.
+ * Many reports are not sent all at once, which would fill the connection: at most reports_at_once are, and the rest as the
+ * connection writes them (connection_written).
+ *
+ * **A report is held, and not yet numbered, until the engine knows whether it serves.** An engine catching up for a purpose
+ * other than leading may yet learn that its peer leads, and then it serves nobody. Its reports are held, up to
+ * max_held_reports, and sent if it takes the lead (release_now_serving) or discarded if it follows (discard). Past the
+ * limit, reports are sent as they are produced, and that is said once at Warning: a member that already holds a report can
+ * discard a repeat, and one that never receives it cannot recover.
  *
  * One thread, the engine's, calls every member function.
  */
 class EngineReportSending {
   public:
-    /// Which sequencer a connection for reports goes to.
-    enum class Sequencer : uint8_t { primary, secondary };
+    using Sequencer = ReportsSequencer;
 
-    /// The most reports held at once.
+    /// The most reports held at once because the engine does not know whether it serves.
     static constexpr size_t max_held_reports = 50'000;
 
     /// The size of the store of held reports, allocated when this is made and never grown: room for every report the engine
@@ -87,16 +104,26 @@ class EngineReportSending {
     static constexpr size_t held_report_capacity = 100'000;
     static constexpr size_t held_byte_capacity = 64 * 1024 * 1024;
 
+    /// How many numbered reports are kept, and the bytes they may take: the same, so that every report handed over when the
+    /// engine takes the lead can be sent again too.
+    static constexpr int64_t numbered_report_capacity = 100'000;
+    static constexpr int64_t numbered_byte_capacity = 64 * 1024 * 1024;
+
+    /// How many kept reports are sent on a connection before waiting for it to write them. The pacing of reports asks to be
+    /// told once this many have been sent (EngineReportPacing::pause_at_reports), so the rest always follow.
+    static constexpr int64_t reports_at_once = 4096;
+
     /**
-     * @param[in] secondary_expected Whether there is a secondary sequencer to send to, which is whether high
-     *                               availability is on. A held report is dropped once sent on every connection
-     *                               expected.
+     * @param[in] high_availability Whether high availability is on. With it off, an engine started again numbers its
+     *                              reports from 1 under the same epoch, so what a sequencer says it has received when the
+     *                              engine first connects to it is of the process before, and is passed over.
      * @param[in] links              How reports are sent and the test told.
      * @param[in] logger             Where what happens is logged.
      */
-    EngineReportSending(bool secondary_expected, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger);
+    EngineReportSending(bool high_availability, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger);
 
-    /// The connection for reports to @p sequencer is established, as @p connection.
+    /// The connection for reports to @p sequencer is established, as @p connection. Nothing is sent on it until
+    /// received_through is called for it.
     void connection_established(Sequencer sequencer, const pubsub_itc_fw::ConnectionID& connection);
 
     /// The connection for reports to @p sequencer is lost.
@@ -104,8 +131,15 @@ class EngineReportSending {
 
     /// The connection for reports to @p sequencer, or an invalid one when it is not up.
     [[nodiscard]] const pubsub_itc_fw::ConnectionID& connection(Sequencer sequencer) const {
-        return sequencer == Sequencer::primary ? primary_ : secondary_;
+        return destination_of(sequencer).connection;
     }
+
+    /// @p sequencer has said that the last report it received is at @p position, number 0 for none. Every later report kept
+    /// is sent to it, and from now on each report as it is produced.
+    void received_through(Sequencer sequencer, const NumberedReports::Position& position);
+
+    /// Everything asked to be written on @p connection has been: more of the kept reports are sent on it, if any wait.
+    void connection_written(const pubsub_itc_fw::ConnectionID& connection);
 
     /// A report the engine has just produced.
     struct Report {
@@ -121,79 +155,99 @@ class EngineReportSending {
     };
 
     /**
-     * @brief Sends @p report, numbered under @p epoch, or holds it.
+     * @brief Sends @p report, numbered under @p epoch, or keeps it until it can be sent.
      * @param[in] report                 The report.
      * @param[in] epoch                  The engine's epoch now.
      * @param[in] holding_until_entitled Whether the engine is catching up for a purpose other than leading, and so does
      *                                   not yet know whether it serves.
-     * @return Whether it was sent now.
+     * @return Whether it was sent now, to either sequencer.
      */
     bool send(const Report& report, int32_t epoch, bool holding_until_entitled);
 
-    /// The engine now serves: every held report is sent on the connections that are up, numbered under @p epoch if it
-    /// was not numbered before.
+    /// The engine now serves: every held report is numbered under @p epoch, and sent.
     void release_now_serving(int32_t epoch);
 
-    /// A connection for reports has been established: every held report is sent on the connections that are up, unless
-    /// the engine still does not know whether it serves.
-    void release_for_connection(int32_t epoch, bool holding_until_entitled);
-
-    /// The engine follows and serves nobody: every held report is discarded, and the number said, with @p reason.
+    /// The engine follows and serves nobody: every held report is discarded, and the number said, with @p reason. The
+    /// numbered ones are forgotten too: whatever the WAL lacks of them, the engine that leads now sends.
     void discard(const char* reason);
 
     /// Holds @p report, kept while the engine followed and now owed to its member because the engine takes the lead.
     void hold(const HeldEngineReport& report);
 
-    /// Sends every held report on the connections that are up, if there are any, saying nothing.
-    void send_held_on_the_connections_up(int32_t epoch);
+    /// Numbers under @p epoch every report handed to hold(), and sends them, saying nothing.
+    void send_held(int32_t epoch);
 
-    /// How many reports are held.
+    /// How many reports have not been sent to any sequencer.
     [[nodiscard]] size_t held() const {
-        return held_.size();
+        return held_.size() + static_cast<size_t>(numbered_.end() - std::max(sent_to_either_before_, numbered_.begin()));
     }
 
-    /// How many held reports have not yet been sent to @p sequencer. A report sent to the leading sequencer and held only
-    /// for the other one is not owed to the leader: the leading sequencer judges whether this engine sends its reports by
-    /// this count, not by held() (docs/availability/a_matching_engine_that_stops_working.md, section 3).
+    /// How many reports wait to be sent to @p sequencer, which has said what it received: the leading sequencer judges whether
+    /// this engine sends its reports by this count (docs/availability/a_matching_engine_that_stops_working.md, section 3).
+    /// None while its connection is down or it has not yet answered, because they then wait for the sequencer and not for
+    /// this engine. One held because the engine does not know whether it serves counts.
     [[nodiscard]] size_t held_not_sent_to(Sequencer sequencer) const {
-        size_t count = 0;
-        for (const HeldEngineReport& report : held_) {
-            if (!(sequencer == Sequencer::primary ? report.sent_to_primary : report.sent_to_secondary)) {
-                ++count;
-            }
+        const Destination& destination = destination_of(sequencer);
+        if (!destination.answered) {
+            return 0;
         }
-        return count;
+        return held_.size() + static_cast<size_t>(numbered_.end() - std::max(destination.next, numbered_.begin()));
     }
 
-    /// The epoch under which the last report sent was numbered; 0 when none has been sent.
+    /// The epoch under which the last report was numbered; 0 when none has been.
     [[nodiscard]] int32_t last_numbered_epoch() const {
         return report_number_epoch_;
     }
 
-    /// The number of the last report sent, under last_numbered_epoch(); 0 when none has been sent.
+    /// The number of the last report numbered, under last_numbered_epoch(); 0 when none has been.
     [[nodiscard]] int64_t last_numbered() const {
         return report_number_;
     }
 
   private:
-    // Sends each held report on each of the named connections it has not yet been sent on, and drops those sent on
-    // every connection expected.
-    void send_held(bool to_primary, bool to_secondary, int32_t epoch);
-    // Gives a report about to be sent its position in the reports this engine sends under @p epoch.
-    void number(pubsub_itc_fw_app::WalRecord& envelope, int32_t epoch);
-    // A report as produced, as a HeldEngineReport pointing at its bytes, for store() to copy.
+    // What is known of one of the two sequencers.
+    struct Destination {
+        Sequencer sequencer;
+        pubsub_itc_fw::ConnectionID connection{};
+        // Whether the sequencer has said on this connection what it received last; until then nothing is sent on it.
+        bool answered{false};
+        // Whether it has ever said so to this process.
+        bool answered_before{false};
+        // The place in numbered_ of the next report to send it.
+        int64_t next{0};
+    };
+
+    [[nodiscard]] const Destination& destination_of(Sequencer sequencer) const {
+        return sequencer == Sequencer::primary ? primary_ : secondary_;
+    }
+    [[nodiscard]] Destination& destination_of(Sequencer sequencer) {
+        return sequencer == Sequencer::primary ? primary_ : secondary_;
+    }
+
+    // Gives @p report the next number under @p epoch and puts it with the numbered reports; returns its place.
+    int64_t number(HeldEngineReport& report, int32_t epoch);
+    // Sends @p destination the numbered reports it is to have next, up to reports_at_once of them.
+    void send_next(Destination& destination);
+    void send_next_to_both();
+    // Sends one numbered report to @p destination, with the time its member's gateway read the command, if it is to be measured.
+    void send_to(Destination& destination, const HeldEngineReport& report, const std::optional<int64_t>& gateway_ingress_ns);
+    // A report as produced, as a HeldEngineReport pointing at its bytes, for a store to copy.
     static HeldEngineReport held_report_of(const Report& report);
-
-    const bool secondary_expected_;
-    EngineReportSendingLinksInterface& links_;
-    pubsub_itc_fw::QuillLogger& logger_;
-
-    pubsub_itc_fw::ConnectionID primary_{};
-    pubsub_itc_fw::ConnectionID secondary_{};
-
     // Copies @p report's bytes into held_bytes_ and appends it to held_, unless the store has no room for it; returns
     // whether it was held.
     bool store(const HeldEngineReport& report);
+    void forget_held();
+
+    const bool high_availability_;
+    EngineReportSendingLinksInterface& links_;
+    pubsub_itc_fw::QuillLogger& logger_;
+
+    Destination primary_{Sequencer::primary};
+    Destination secondary_{Sequencer::secondary};
+
+    // The numbered reports, and the place before which each has been sent to at least one sequencer.
+    NumberedReports numbered_{numbered_report_capacity, numbered_byte_capacity};
+    int64_t sent_to_either_before_{0};
 
     // The held reports, oldest first, each pointing at its bytes in held_bytes_. held_ is reserved to held_report_capacity
     // and held_bytes_ allocated whole when this is made, so that holding a report allocates nothing.
@@ -204,14 +258,13 @@ class EngineReportSending {
     // Whether a report handed to hold() did not fit, so that it is said once, until the held reports are next all sent
     // or discarded.
     bool handed_over_report_lost_{false};
-    // Whether the limit was reached while holding until the engine knows whether it serves, and while holding for want
-    // of a connection: each is said once, until the held reports are next all sent or discarded.
+    // Whether the limit was reached while holding until the engine knows whether it serves: said once, until the held
+    // reports are next all sent or discarded.
     bool overflowed_until_entitled_{false};
-    bool overflowed_without_connection_{false};
-    // Whether reports are being held for want of a connection, so that the start of it is said once.
+    // Whether reports are being kept for want of a connection, so that the start of it is said once.
     bool waiting_for_connection_{false};
 
-    // How many reports this engine has sent under report_number_epoch_.
+    // How many reports this engine has numbered under report_number_epoch_.
     int64_t report_number_{0};
     int32_t report_number_epoch_{0};
 };

@@ -141,6 +141,10 @@ its reports with the leader's, as for any command. The engine does not otherwise
 sequencer refuses what a phase does not allow, and the engine treats pre-open like open, because it
 does no matching ([trading_day_plan.md](trading_day_plan.md)).
 
+**No report is lost when a connection for reports closes.** The engine keeps its most recent 100,000 reports, up to 64 MB of them, each with its number (`NumberedReports`). When it connects to a sequencer it first asks
+which report arrived last (`ReportsReceivedQuery`), and sends each later one, in order, before any new one. The sequencer takes nothing more from the earlier connection once it has answered (`ReportsFromEngines`), so no report
+is taken twice. A report the engine can no longer send, because later ones have taken its place, is said at Error if the sequencer leads.
+
 **The engine says how far it has sent its reports.** Its answer to `EnginePositionQuery` gives the
 highest command it has acted on, and also the epoch and number of the last report it sent and how many
 it holds unsent. The sequencer uses them before writing the end of day, to know that every report the
@@ -253,7 +257,7 @@ with its name.
 |------|---------|
 | `EngineRole` | The engine's role, held as one situation: not yet known, being caught up and for what (to become current, to lead, or to follow again), following, or leading; and whether it has refused to lead because its reports differ from the leader's |
 | `EngineCatchUp` | Asking the leading sequencer to catch the engine up, and checking that it was sent every record it was told of |
-| `EngineReportSending` | The engine's two connections for reports, the reports held while it does not yet know whether it serves, and their numbering |
+| `EngineReportSending` | The engine's two connections for reports, the reports held while it does not yet know whether it serves, their numbering, and sending again what a sequencer did not receive |
 | `FollowerReportComparison` | Comparing the reports of the commands a following engine applies with the reports the WAL holds from the leader |
 | `DiedApplyingCheck` | A command the previous process died applying, found at start-up: the peer engine is asked whether it applied it, and if not the sequencers are asked to void it |
 | `PeerSettingsCheck` | Whether the peer engine has the same region capacity and the same secret for identifiers; while they differ, the engine that leads says its peer may not lead |

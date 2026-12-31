@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 411 |
+| Bugs recorded | 412 |
 | Open | 29 (11 defects, 18 tasks) |
-| Closed | 382 |
-| Next id | BUG-0412 |
+| Closed | 383 |
+| Next id | BUG-0413 |
 
 ## Open bugs by severity
 
@@ -1677,6 +1677,29 @@ number of reports an engine may hold; or it records, for its next process, the c
 process sends again every report after it, marked as a possible repeat.
 
 ## Closed
+
+### BUG-0412: When an engine's connection for reports to the leading sequencer closes and both programs live on, the reports on their way are not sent again {#bug_0412}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-30 |
+| Recorded | 2026-12-30 |
+| Fixed | 2026-12-31 -- the engine keeps its most recent 100,000 numbered reports (`NumberedReports`). On each new connection for reports it first asks the sequencer which report arrived last (`ReportsReceivedQuery`), and sends every later one, in order and with the number it had, before any new one. Scenario 194 loses the reports of 50 orders on their way |
+| How | Reading who sends each report again after each kind of failure, for the design of shared memory between programs. Reproduced by scenario 194: 50 orders were accepted by the engine and never reported to the member |
+| Impact | A member is not told what became of an order, a trade included. The engine wrote one Error that named the commands, so an operator could find out |
+| Description | A matching engine that led sent each report once to each sequencer. If its connection to the leading sequencer closed while both programs went on running, the reports it had sent and the sequencer had not read were gone, and nothing sent them again |
+
+**What happened.** The engine held a report only while it had no connection to either sequencer. One already sent was not kept, so it was not sent again. Nor was one produced while the connection to the
+leader was down and the other sequencer's was up: it went to the other only. The following sequencer has a copy (`KeptReportStore`), and uses it only if it takes the lead.
+
+**Why the engine asks first.** Only the sequencer knows what arrived. It answers with the epoch and number of the last report it received, or, if it was started since, of the latest in its WAL. So nothing is lost and nothing is
+sent twice, and no report has to be marked as a possible repeat. The engine sends nothing on the connection until it has the answer, because one new report sent ahead of the missing ones would make the WAL seem to hold
+every report before it (`FullyReportedThrough.hpp`).
+
+**Why the sequencer passes over the earlier connection once it has answered** (`ReportsFromEngines`). Reports may still be waiting to be read on it. The answer did not count them, so they are sent again on the new connection, and a member would be given both.
+
+**What remains.** Reports older than the most recent 100,000, or 64 MB, can no longer be sent again. If the leading sequencer lacks any of them, the engine says so at Error with the numbers.
 
 ### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
 

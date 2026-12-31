@@ -144,12 +144,12 @@ TEST_F(EngineReportPacingTest, LosingThePacedConnectionWhilePausedResumesTheComm
     EXPECT_EQ(links_.actions.back(), "resume");
 }
 
-TEST_F(EngineReportPacingTest, LosingAConnectionWithReportsNotKnownWrittenLogsOneErrorNamingThem) {
+TEST_F(EngineReportPacingTest, LosingAConnectionWithReportsNotKnownWrittenLogsOneWarningNamingThem) {
     pacing_.pace_on(leader_);
     send(leader_, 7, 100);
     pacing_.connection_lost(leader_, "primary");
     ASSERT_EQ(lines().size(), 1U);
-    EXPECT_TRUE(logged("ERROR")) << log_.front();
+    EXPECT_TRUE(logged("WARNING")) << log_.front();
     EXPECT_TRUE(logged("primary sequencer is lost with 7 report(s)")) << log_.front();
     EXPECT_TRUE(logged("answering commands 100 to 106")) << log_.front();
 }

@@ -803,6 +803,13 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         return;
     }
 
+    // The first message on an engine's connection for reports, asking which report arrived last.
+    if (message.pdu_id() == pubsub_itc_fw_app::ReportsReceivedQuery::message_pdu_id) {
+        handle_reports_received_query(connection_id, message);
+        release_pdu_payload(message);
+        return;
+    }
+
     // The matching engine publishers' requests to follow the WAL.
     if (service == wal_subscriber_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::WalFollowRequest::message_pdu_id) {
@@ -1068,6 +1075,11 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
             release_pdu_payload(message);
             return;
         }
+        if (!reports_from_engines_.taken_from(connection_id)) {
+            // On a connection the engine has replaced: it sends the report again on the new one.
+            release_pdu_payload(message);
+            return;
+        }
         if (role_ != pubsub_itc_fw_app::Role::leader) {
             // Kept in case this instance takes the lead before the leader has forwarded it.
             keep_report_from_engine(message);
@@ -1142,6 +1154,9 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     std::optional<EngineReportPosition> position;
     if (inbound.has_report_engine_epoch && inbound.has_report_number) {
         position = EngineReportPosition{inbound.report_engine_epoch, inbound.report_number};
+    }
+    if (source == ReportSource::matching_engine) {
+        reports_from_engines_.received(position);
     }
 
     // Whether the member may already hold this report. The matching engine says so of a report it
@@ -1395,6 +1410,7 @@ void SequencerThread::keep_report_from_engine(const pubsub_itc_fw::EventMessage&
         view.has_report_engine_epoch && view.has_report_number) {
         position = EngineReportPosition{view.report_engine_epoch, view.report_number};
     }
+    reports_from_engines_.received(position);
     kept_reports_.keep(message.seq_no(), message.payload(), static_cast<size_t>(message.payload_size()), position, std::chrono::steady_clock::now());
 }
 
@@ -4497,6 +4513,24 @@ void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID
             break;
     }
     engine_routing_changed();
+}
+
+void SequencerThread::handle_reports_received_query(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t arena_bytes_needed = 0;
+    size_t bytes_consumed = 0;
+    pubsub_itc_fw_app::ReportsReceivedQueryView query{};
+    if (!pubsub_itc_fw_app::decode(query, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode ReportsReceivedQuery -- dropping");
+        return;
+    }
+    const EngineReportPosition last = reports_from_engines_.engine_asks(query.engine_instance_id, connection_id, venue_state_.latest_engine_report());
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "SequencerThread: matching engine instance {} asks on connection {} which of the reports arrived last: number {} under epoch {}",
+               query.engine_instance_id, connection_id.get_value(), last.number, last.epoch);
+    send_pdu(connection_id, pubsub_itc_fw_app::ReportsReceived::message_pdu_id, 0, pubsub_itc_fw_app::ReportsReceived{last.epoch, last.number});
 }
 
 void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {

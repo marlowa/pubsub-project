@@ -646,7 +646,8 @@ whatever happens to the sequencers and whichever gateway the member's session is
 member may be sent a report more than once, provided every repeat is marked as a possible repeat
 (R-0122).
 
-**How.** The matching engine sends each report to both sequencers. The leader forwards it to the
+**How.** The matching engine sends each report to both sequencers, and when a connection to one of them
+is made again, sends it those that never arrived (`NumberedReports`). The leader forwards it to the
 gateway the member's session is connected through at the moment it sends, so a member that
 reconnects, to the same gateway or its backup, still receives reports for orders placed before. A
 report that must wait for the follower (V5) waits in the leader. A follower keeps a copy of every

@@ -1707,6 +1707,10 @@ class Scenario(NamedTuple):
     # reports. Every order must be accepted once the relay lets the connections through. See
     # run_scenario's "reports held without a connection" block, and BUG-0120.
     assert_engine_holds_reports_without_connection: bool = False
+    # When True, the matching engine's connections for reports go through a relay this script runs, which throws away the
+    # reports of some orders and then closes the connections, so that reports are lost on their way while both programs run
+    # on. Every order must be reported accepted once. See run_scenario's "reports lost on their way" block, and BUG-0412.
+    assert_reports_lost_on_their_way_are_sent_again: bool = False
     # When True, each sequencer's connection for reports to fix_order_gateway_a goes through a relay this script runs,
     # which at first accepts nothing, so that the leading sequencer has no connection for reports to the gateway while
     # the gateway's connection to it for orders is up. A member sends orders, and every one must be reported to it once
@@ -7344,6 +7348,26 @@ _SCENARIOS: list[Scenario] = [
         steps=[],
     ),
 
+    # 194 -- reports on their way when a connection for reports closes are sent again.
+    #
+    # It asserts principle V8, that every report the matching engine produces reaches the member (docs/bug_list.md, BUG-0412). The
+    # engine's connections for reports go through a relay this script runs. A member sends orders, and the relay throws their
+    # reports away, as if they were lost on their way. It then closes the connections, while the engine and the sequencers run
+    # on, and the member sends more orders before the engine has connected again. The engine must find out from the
+    # sequencer which report it received last, and send every later one. Each order must be reported accepted once: a report
+    # that comes twice is a failure too, because the sequencer knows exactly what it received.
+    Scenario(
+        number=194,
+        short_name="reports_lost_on_their_way_are_sent_again",
+        description="The engine's connections for reports close with reports on their way, and both programs run on: the reports are sent again",
+        expected_outcome="every order is reported accepted once, those whose reports were lost on their way included, and none as a possible repeat",
+        orders_during_override=0,
+        orders_after_override=0,
+        skip_baseline_orders=True,
+        assert_reports_lost_on_their_way_are_sent_again=True,
+        steps=[],
+    ),
+
     # 180 -- a disk slow to take the last-state files holds up nothing.
     #
     # docs/bug_list.md, BUG-0399. Every component that follows the trading phases writes its last-state file at each change
@@ -9935,7 +9959,7 @@ def config_with_gateway_report_relay(config: Path) -> Path:
     return copy
 
 
-# Scenario 72: the relay port for each of the matching engine's connections for reports, and the
+# Scenarios 72 and 194: the relay port for each of the matching engine's connections for reports, and the
 # sequencer's report listener it passes traffic to.
 _REPORT_RELAY_PORTS = {11921: 11021, 11922: 11022}
 
@@ -9954,7 +9978,7 @@ def config_with_report_relay(config: Path) -> Path:
 
 def config_without_report_relay(config: Path) -> Path:
     """The configuration as config_with_report_relay found it: its connections for reports go to the sequencers' report
-    listeners again, since the relay runs only during scenario 72. A configuration that does not send through the relay
+    listeners again, since the relay runs only during the scenario. A configuration that does not send through the relay
     is returned as it is."""
     text = config.read_text()
     if not any(f"port = {relay_port}\n" in text for relay_port in _REPORT_RELAY_PORTS):
@@ -9979,6 +10003,32 @@ class PortRelay:
         self.stopping = False
         self.thread: threading.Thread | None = None
         self.accepted = 0
+        # Whether what arrives is thrown away rather than passed on, and whether every connection is to be closed: see
+        # discard_from_now and close_connections.
+        self.discarding = threading.Event()
+        self.discarded_bytes = 0
+        self.closing = threading.Event()
+
+    def discard_from_now(self) -> None:
+        """Throws away what arrives from now on, as if it were lost on its way, until close_connections."""
+        self.discarding.set()
+
+    def close_connections(self) -> None:
+        """Closes every connection, and returns once it is done. New ones are accepted, and pass everything on."""
+        self.closing.set()
+        deadline = time.monotonic() + 5.0
+        while self.closing.is_set() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if self.closing.is_set():
+            die("PortRelay: the connections were not closed within 5 seconds.")
+
+    def _close_every_connection(self) -> None:
+        for key in list(self.selector.get_map().values()):
+            if key.data[0] == "pipe":
+                self.selector.unregister(key.fileobj)
+                key.fileobj.close()
+        self.discarding.clear()
+        self.closing.clear()
 
     def start(self) -> None:
         """Listens on each relay port, and starts the thread that passes bytes between them and their targets."""
@@ -9994,6 +10044,8 @@ class PortRelay:
 
     def _run(self) -> None:
         while not self.stopping:
+            if self.closing.is_set():
+                self._close_every_connection()
             for key, _ in self.selector.select(timeout=0.1):
                 kind, other = key.data
                 if kind == "listen":
@@ -10019,6 +10071,9 @@ class PortRelay:
                             pass
                         sock.close()
                     continue
+                if self.discarding.is_set():
+                    self.discarded_bytes += len(data)
+                    continue
                 other.setblocking(True)
                 other.sendall(data)
                 other.setblocking(False)
@@ -10031,6 +10086,82 @@ class PortRelay:
         for key in list(self.selector.get_map().values()):
             key.fileobj.close()
         self.selector.close()
+
+
+def check_reports_lost_on_their_way_are_sent_again(engine: str, gateway_port: int, member_proc) -> None:
+    """Scenario 194: loses the reports of some orders between the engine and the sequencers, closes the connections they were on, and requires every order
+    to be reported accepted once all the same (docs/bug_list.md, BUG-0412)."""
+    log("=== Reports lost on their way when the connections for reports close are sent again ===")
+    if not has_led("sequencer_primary", _RAW_REPLY_TIMEOUT):
+        die("lost reports: sequencer_primary is not leading.")
+    if member_proc is not None:
+        stop_member_client(member_proc)
+        time.sleep(_RAW_CLIENT_SETTLE)
+    accepted: dict[str, int] = {}
+    repeats: list[str] = []
+
+    def take_reports(member: FixRawClient, seconds: float) -> None:
+        for report in member.receive(timeout=seconds):
+            if report.get(35) == "8" and report.get(39) == "0":
+                accepted[report.get(11)] = accepted.get(report.get(11), 0) + 1
+                if report.get(97) == "Y" or report.get(43) == "Y":
+                    repeats.append(report.get(11))
+
+    relay = PortRelay(_REPORT_RELAY_PORTS)
+    relay.start()
+    member = FixRawClient("127.0.0.1", gateway_port, MEMBER_COMP_ID, "GATEWAY", password=MEMBER_PASSWORD)
+    try:
+        member.connect()
+        member.logon(reset_seq_num=True)
+        if member.receive_until("A", timeout=_RAW_LOGON_TIMEOUT) is None:
+            die("lost reports: the raw client could not log on.")
+        run_tag = datetime.now().strftime("%H%M%S")
+        orders_each_time = 50
+
+        def send_orders(name: str) -> list[str]:
+            """Sends orders and waits until the engine has acted on every one."""
+            mark = _TEST_EVENTS.mark()
+            sent = [f"{name}-{run_tag}-{number}" for number in range(1, orders_each_time + 1)]
+            for cl_ord_id in sent:
+                member.new_order_single(cl_ord_id)
+            if not all(await_order_outcome(engine, cl_ord_id, "Accepted", 5.0, mark) for cl_ord_id in sent):
+                die(f"lost reports: the matching engine did not act on every order named {name}.")
+            return sent
+
+        def await_reports(wanted: list[str], seconds: float) -> list[str]:
+            """Takes reports until each order of wanted is reported, or the time is up; returns those that are not."""
+            deadline = time.monotonic() + seconds
+            while any(cl_ord_id not in accepted for cl_ord_id in wanted) and time.monotonic() < deadline:
+                take_reports(member, 0.2)
+            return [cl_ord_id for cl_ord_id in wanted if cl_ord_id not in accepted]
+
+        before = send_orders("before")
+        if await_reports(before, 20.0):
+            die("lost reports: the orders sent before anything was lost were not all reported accepted, so nothing here was tested.")
+        relay.discard_from_now()
+        lost = send_orders("lost")
+        take_reports(member, 0.5)
+        early = [cl_ord_id for cl_ord_id in lost if cl_ord_id in accepted]
+        if early or relay.discarded_bytes == 0:
+            die(f"lost reports: {len(early)} of the reports reached the member, and the relay threw away {relay.discarded_bytes} bytes, so nothing here was tested.")
+        log(f"  the relay threw away {relay.discarded_bytes} bytes, holding the reports of {len(lost)} orders; closing the connections for reports")
+        relay.close_connections()
+        meanwhile = send_orders("meanwhile")
+        missing = await_reports(before + lost + meanwhile, 20.0)
+        if not missing:
+            missing = await_reports(send_orders("after"), 20.0)
+        take_reports(member, 1.0)
+    finally:
+        member.close()
+        relay.stop()
+    if missing:
+        die(f"lost reports: {len(missing)} orders were never reported accepted, for example {missing[:3]}. Their reports were on their way when the "
+            "connection closed, or were produced before it was made again, and were not sent again (BUG-0412).")
+    twice = [cl_ord_id for cl_ord_id, count in accepted.items() if count > 1]
+    if twice or repeats:
+        die(f"lost reports: {len(twice)} orders were reported accepted more than once and {len(repeats)} as a possible repeat, for example {(twice + repeats)[:3]}. "
+            "The sequencer knows which report it received last, so none should be.")
+    log(f"  all {len(accepted)} orders reported accepted exactly once, and none as a possible repeat -- OK")
 
 
 def process_is_stopped(pid: int) -> bool:
@@ -13987,6 +14118,7 @@ def run_scenario(scenario: Scenario, args) -> bool:
         # after the member had gone.
         member_outcomes = (scenario.assert_kept_reports_forwarded or scenario.assert_logged_commands_reach_engine
                            or scenario.assert_orders_during_change_answered or scenario.assert_engine_holds_reports_without_connection
+                           or scenario.assert_reports_lost_on_their_way_are_sent_again
                            or scenario.assert_open_orders_survive or scenario.assert_inflight_recovery
                            or scenario.assert_unbound_reports_delivered or scenario.assert_restarted_engine_follows_the_wal
                            or bool(scenario.cancel_on_disconnect_after_gateway) or scenario.assert_cancel_grace or scenario.binary_member_falls_silent)
@@ -14044,6 +14176,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if scenario.assert_engine_holds_reports_without_connection and name == "matching_engine":
                 config = config_with_report_relay(config)
                 log(f"  {name} sends its reports through a relay on ports {sorted(_REPORT_RELAY_PORTS)}, which accepts nothing yet")
+            if scenario.assert_reports_lost_on_their_way_are_sent_again and name == "matching_engine":
+                config = config_with_report_relay(config)
+                log(f"  {name} sends its reports through a relay on ports {sorted(_REPORT_RELAY_PORTS)}")
             if scenario.assert_orders_that_waited_in_the_log_reach_engine and name in ("sequencer_primary", "sequencer_secondary"):
                 config = config_with_few_held_orders(config)
                 log(f"  {name} holds at most {_FEW_HELD_ORDERS} orders while it waits for its follower or a voter")
@@ -20664,6 +20799,11 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if twice:
                 die(f"held reports: {len(twice)} orders were reported accepted more than once, for example {twice[:3]}.")
             log(f"  all {len(sent)} orders reported accepted exactly once -- OK")
+
+        # ── Reports lost on their way ─────────────────────────────────────────
+        if scenario.assert_reports_lost_on_their_way_are_sent_again:
+            check_reports_lost_on_their_way_are_sent_again(me_log.stem, gateway_listen_port(prefix, "a"), member_proc)
+            member_proc = None
 
         # ── Engines whose settings differ ─────────────────────────────────────
         # Phase 7 step 2. The two engines exchange their settings when they connect, and the one that leads, finding its

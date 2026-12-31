@@ -262,9 +262,9 @@ other report goes to `send_er_to_sequencer`, which holds it or sends it.
 
 | Situation | What makes it so | A new report is |
 |-----------|------------------|-----------------|
-| **Sending** | not catching up to become current or to follow again, and a connection for reports is up | numbered and sent on every connection for reports that is up |
+| **Sending** | not catching up to become current or to follow again, and a sequencer has said on its connection which report arrived last | numbered, kept, and sent on every such connection |
 | **Holding until it knows whether it serves** | high availability on, and catching up for a purpose other than to lead (`holding_reports_until_entitled`) | held, up to 50,000; past that, sent as in the next two rows, and the overflow said once at Warning |
-| **Holding for want of a connection** | neither connection for reports is up | held, up to 50,000; past that, lost, and the loss said once at Error |
+| **Waiting for a sequencer** | neither connection for reports is up, or the sequencer has not yet answered, or earlier reports still wait to be sent to it | numbered and kept, and sent in its turn; the most recent 100,000 are kept (`NumberedReports`) |
 
 **The moves.**
 
@@ -272,12 +272,9 @@ other report goes to `send_er_to_sequencer`, which holds it or sends it.
 |-------|-------------------------------------|
 | the instance becomes Leading (`adopt_leader_role`) | `release_held_reports`: each is numbered, if it was not, and sent on each connection for reports that is up and it has not been sent on; one sent on every connection there is is dropped |
 | the instance becomes Following (`enter_follower_state`) | `discard_held_reports`: all dropped, and the number said at Info |
-| a connection for reports is established | `release_reports_held_for_a_connection`: sent as above, unless the instance is holding until it knows whether it serves |
-| the instance takes the lead and its catch-up starts (`send_kept_reports_after`) | the reports kept while following, of commands after the last the WAL holds every report of, are added to those held, and sent as above |
-
-One member, `held_reports_overflowed_`, records the overflow of both kinds of holding, though the two overflows mean
-different things: in the first, later reports are sent; in the second, they are lost. In `EngineReportSending` they
-become two.
+| a connection for reports is established | the engine asks the sequencer which report arrived last, and sends nothing on it yet |
+| the sequencer answers (`received_through`) | every later report kept is sent to it, 4,096 at a time as the connection writes them, and then each new one as it is produced |
+| the instance takes the lead and its catch-up starts (`send_kept_reports_after`) | the reports kept while following, of commands after the last the WAL holds every report of, are added to those held, and then numbered and sent |
 
 ### 6.3 Comparing the reports of commands applied while following (`FollowerReportComparison`)
 

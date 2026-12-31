@@ -18,6 +18,7 @@
 #include "EngineReportSending.hpp"
 #include "GatewayIds.hpp"
 #include "HeldEngineReport.hpp"
+#include "NumberedReports.hpp"
 #include "SessionIdentity.hpp"
 
 /*
@@ -185,6 +186,7 @@ namespace {
 // Does nothing, so that the only allocations counted are EngineReportSending's own.
 struct SilentLinks : public EngineReportSendingLinksInterface {
     void send_report(const pubsub_itc_fw::ConnectionID& /*connection*/, int64_t /*seq_no*/, const pubsub_itc_fw_app::WalRecord& /*envelope*/) override {}
+    void reports_lost(ReportsSequencer /*sequencer*/, const NumberedReports::Position& /*received*/, const NumberedReports::Position& /*lost*/) override {}
     void reports_held(int64_t /*count*/) override {}
     void reports_released(pubsub_itc_fw_app::ReleaseReason /*reason*/, int64_t /*count*/) override {}
     void reports_discarded(int64_t /*count*/) override {}
@@ -222,6 +224,11 @@ TEST(EngineReportSendingHeapUseTest, HoldingSendingAndDiscardingReportsNeverUses
         kept.seq_no = 10'000;
         kept.session = session;
         sending.hold(kept);
+        sending.release_now_serving(7);
+        sending.connection_established(EngineReportSending::Sequencer::primary, pubsub_itc_fw::ConnectionID{11});
+        sending.received_through(EngineReportSending::Sequencer::primary, NumberedReports::Position{});
+        sending.connection_lost(EngineReportSending::Sequencer::primary);
+        static_cast<void>(sending.send(first, 7, true));
         sending.discard("the test discards them");
     }
     EXPECT_EQ(counter.count(), 0) << "holding, handing over or discarding reports allocated from the heap";

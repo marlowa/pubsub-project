@@ -11,7 +11,8 @@
 namespace matching_engine {
 
 /**
- * @brief A report from the matching engine that is not sent at once, held by EngineReportSending until it can be sent.
+ * @brief A report from the matching engine as it is kept: by EngineReportSending until the engine knows whether it serves,
+ *        and by NumberedReports once it is numbered, so that it can be sent to a sequencer that did not receive it.
  *        The reports an engine kept while it followed the WAL are handed to EngineReportSending in this form when it
  *        takes the lead.
  *
@@ -19,7 +20,7 @@ namespace matching_engine {
  * not outlive the record that produced them.
  */
 struct HeldEngineReport {
-    /// The encoded ExecutionReport: in EngineReportSending's store, its bytes in the store's block, which never moves; given
+    /// The encoded ExecutionReport: in a store, its bytes in the store's block, which never moves; given
     /// to EngineReportSending::hold, bytes the caller keeps valid until the call returns, which the store copies.
     const uint8_t* bytes{nullptr};
     size_t size{0};
@@ -32,14 +33,10 @@ struct HeldEngineReport {
     fix_common::SessionIdentity session;
     /// Whether the report is marked as a possible repeat.
     bool poss_resend{false};
-    /// Whether the report has been given its number in the engine's reports. It keeps that number, so that both
-    /// sequencers see the same number for it.
-    bool numbered{false};
+    /// The report's number in the engine's reports, and the epoch it was numbered under; 0 until it is numbered. It keeps
+    /// that number, so that both sequencers see the same number for it, however often it is sent.
     int32_t report_engine_epoch{0};
     int64_t report_number{0};
-    /// Which connections for reports it has been sent on; a held report is kept until it has been sent on each.
-    bool sent_to_primary{false};
-    bool sent_to_secondary{false};
 };
 
 } // namespaces

@@ -56,6 +56,7 @@
 #include "OrderRelease.hpp"
 #include "ReportAnsweringCommand.hpp"
 #include "ReportForwarding.hpp"
+#include "ReportsFromEngines.hpp"
 #include "ReportsHeldForUnknownSessions.hpp"
 #include "SeqNumRanges.hpp"
 #include "SequencerCommandIdentity.hpp"
@@ -532,6 +533,8 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // takes the lead, and the discarding of those no longer needed (section 6.16 of
     // docs/venue/dividing_the_sequencer_and_matching_engine.md).
     KeptReports kept_reports_{config_.lease.period, config_.lease.drift_allowance, kept_report_links_, get_logger()};
+    // Which of the engines' reports arrived last, whether this instance leads or not, and on which connections they come.
+    ReportsFromEngines reports_from_engines_{config_.ha_enabled};
     // The count of kept reports lost because the store was full, which KeptReports keeps.
     pubsub_itc_fw::GaugeHandle kept_reports_lost_gauge_;
     // Keeps a copy of a report from the matching engine, received while this instance is not leading.
@@ -848,6 +851,9 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // moves, and is what the announcement reports.
     static constexpr int64_t me_primary_instance_id = 1;
     static constexpr int64_t me_secondary_instance_id = 2;
+
+    /// Answers a matching engine that has made a new connection for reports and asks which report arrived last.
+    void handle_reports_received_query(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 
     /// Handles a matching engine stating which role it holds and under which epoch.
     void handle_role_announcement(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);

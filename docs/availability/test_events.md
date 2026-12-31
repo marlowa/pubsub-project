@@ -722,8 +722,8 @@ the reason a lost connection gives.
 a `[test_events]` section. It needs no events of its own yet: its connection to the sequencer is a `ConnectionChanged`.
 
 **The matching engine's events.** `matching_engine_test_events.dsl` gains three: the engine has no connection to a
-sequencer for reports, so it acts on orders and holds their reports (`ReportsHeld`); it sends the reports it held, because
-a connection was made or because it now serves (`ReportsReleased`); and it discards the reports it held, because
+sequencer for reports, so it acts on orders and keeps their reports (`ReportsHeld`); it sends the reports a sequencer has not received, because
+a connection was made, or those it held, because it now serves (`ReportsReleased`); and it discards the reports it held, because
 another instance served those members (`ReportsDiscarded`).
 
 **The checks moved.** The nine of kind H, and the steps of scenarios 54 and 55 about the reports the engine held. The

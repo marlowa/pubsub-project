@@ -3,6 +3,7 @@ add_executable(matching_engine
         EngineCatchUp.cpp
         EngineReportPacing.cpp
         EngineReportSending.cpp
+        NumberedReports.cpp
         EngineRole.cpp
         Ff1Cipher.cpp
         FollowerReportComparison.cpp
@@ -38,6 +39,7 @@ target_sources(matching_engine PRIVATE
         Ff1Cipher.hpp
         FollowerReportComparison.hpp
         HeldEngineReport.hpp
+        NumberedReports.hpp
         MatchingEngineConfiguration.hpp
         MatchingEngineConfigurationLoader.hpp
         MatchingEngineStateMachine.hpp
@@ -123,6 +125,7 @@ add_executable(matching_engine_tests
         tests/ReportIdentifiersTest.cpp
         tests/UnreadableCommandTest.cpp
         tests/EngineReportSendingTest.cpp
+        tests/NumberedReportsTest.cpp
         tests/EngineReportSendingHeapUseTest.cpp
         tests/CancelInPiecesTest.cpp
         tests/EngineReportPacingTest.cpp
@@ -136,6 +139,7 @@ add_executable(matching_engine_tests
         EngineRole.cpp
         EngineReportPacing.cpp
         EngineReportSending.cpp
+        NumberedReports.cpp
         FollowerReportComparison.cpp
         Ff1Cipher.cpp
         MatchingEngineStateMachine.cpp
