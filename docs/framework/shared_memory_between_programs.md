@@ -169,7 +169,7 @@ The two programs agree over the socket, before the application thread of either 
 **There is no second connection to fall back to, and no change part of the way through.** A connection settles on one or the other when it is made, and keeps to it until it closes.
 
 **If a program dies on the way**, its socket closes, and the operating system lets go of everything it had, including a descriptor sent and not yet received. The other gives the attempt up and connects again as it does now. **If a program stops and does not die**, the other
-closes the socket when it has waited for any of these for longer than a time limit. [A model](tla/findings.md#ring_buffer_set_up) with either program dying or stopping at any step confirms all of this from the offers on. It does not have step 2, which stage 2 adds.
+closes the socket when it has not finished agreeing within a time limit. There is one limit for the whole of it, from the socket being connected to the last answer being read, so a slow program cannot stretch it by being slow at each step. It is twice the lease period, as for [a message not completed](#shared_memory_time_limit). [A model](tla/findings.md#ring_buffer_set_up) with either program dying or stopping at any step confirms all of this from the offers on. It does not have step 2, which stage 2 adds.
 
 If the socket's file cannot be made or reached at all, the program uses a TCP connection, as it does between machines, and raises the same alarm.
 
@@ -196,7 +196,7 @@ The reader:
 
 | Value | Written with | Read with |
 |---|---|---|
-| Reserved position | `seq_cst` | `acquire`; `seq_cst` when the reader decides whether to wake the writer |
+| Reserved position | `seq_cst` | `acquire`; when the reader decides whether to wake the writer the code uses `seq_cst`, though `acquire` would be enough |
 | Words of the header and of the message | `release` | `acquire` |
 | Mark | `seq_cst` | `acquire`; `seq_cst` for the second look before sleeping |
 | Position up to which the reader has read | `seq_cst` | `acquire`; `seq_cst` for the second look before waiting for room; `relaxed` when the reader looks at its own |
@@ -321,14 +321,14 @@ sockets, and every one reaches the member once ([matching_engine.md](../venue/ma
 
 **A report has arrived when the sequencer's own thread has taken it into its own memory**, from where it writes it to the WAL, and not when it waits in a queue or in the ring buffer. It is safe from the death of that sequencer only once it is in the WAL. If the sequencer dies before the report is in the WAL, the one started in its place answers from its WAL, and the engine sends the report again.
 
-**The engine keeps enough of them.** It keeps the most recent 100,000 reports, up to 64 MB, and stops taking commands when 4,096 wait. The command it is part of the way through adds at most 4,000 more. The program does not compile if those come to more than it keeps. If one of those needed is no longer kept, it says so at Error, with the numbers.
+**The engine keeps enough of them.** It keeps the most recent 100,000 reports, up to 64 MB, and stops taking commands when 4,096 wait. The command it is part of the way through adds at most 4,000 more. The program does not compile if those come to more than 100,000. The 64 MB is not checked in the same way. It would be reached first only if those 8,096 reports averaged more than 8,000 bytes, and a report is a few hundred. If one of those needed is no longer kept, it says so at Error, with the numbers.
 
 ### The socket closes and both programs are still running
 
 An administrator may close it, or a fault in one of the programs. **The socket decides:** when it closes, for whatever reason, the connection through the memory is over as well, even though the memory is sound. Each program is told, reads the
 complete messages left, lets go of the memory, and connects again with a new socket and new memory. Neither ever goes on using memory whose socket has closed, because it would no longer be told if the other program died.
 
-It is the same the other way round: a program that gives up on the memory, because it is full or damaged, closes the socket, and that is how the other learns of it.
+It is the same the other way round: a program that gives up on the memory, because it is full or damaged, closes the socket, and that is how the other learns of it. If it found the memory damaged, or waited too long for a message to be completed, it first says so on the socket, because [both programs count that](#shared_memory_give_up). If the ring buffer was full, it closes the socket and says nothing, so nothing is counted.
 
 ### A program dies while writing a message
 
@@ -412,7 +412,8 @@ alarm for an operator ([decision 7](#shared_memory_decisions)). Three and ten mi
 | A message not completed within the [time limit](#shared_memory_time_limit) | An orderly stop, and the end of the day |
 | | A ring buffer that is full because the reader is slow or frozen |
 
-What is counted should never happen while two sound programs run on a sound machine. Three of them mean a fault in a program or in the machine, and the socket then keeps the venue trading, a little slower, while somebody finds it. What is not counted either happens in ordinary use, or would happen with a socket too.
+Damage never happens while two sound programs run on a sound machine. A message not completed in time could, but only if a thread were kept from running for 6 seconds during a copy that takes well under a microsecond, which means a machine so overloaded that an operator has to look at it anyway. A slow catch-up is not
+counted, however slow: `WalReadingThread` waits for room before it reserves slots, and the limit runs only from when they are reserved. If that thread stops for good in the middle of a message, that is counted. So three failures mean a fault in a program or in the machine, and the socket then keeps the venue trading, a little slower, while somebody finds it. What is not counted either happens in ordinary use, or would happen with a socket too.
 
 **It lasts until either program is started again, or the day ends.** The first thing each program sends on a connection is a number that says which run of the program it is, and neither makes its offer until it has read the other's. So a program that finds the other has been started again begins its count again before it
 makes its offer, and that same connection can use shared memory. If the offers were made first, a program could refuse shared memory to one that had just been started again, and the connection would stay on a socket until it closed. The day ends when the venue's programs are stopped after the close. No program has to
@@ -570,7 +571,7 @@ It could fail because there is not enough memory, or because the two programs ar
 **Processors of the x86-64 kind**, which is all the venue is built for. The code asks the compiler for each ordering it needs and does not count on what x86 gives for nothing, but it has been tested on nothing else, and the models of late writes describe x86 only.
 
 **A machine with one or more NUMA nodes.** On a machine with several, each node has memory of its own, and reading another's takes longer. The messages are right wherever the memory is, and only the time changes. The two threads that use a ring buffer should run on cores of one node, and the memory is then taken
-from that node, because the program that makes it touches every page first. The development machine has one node, so the cost of getting this wrong has not been measured.
+from that node, because the program that makes it touches every page first. The development machine has one node, so the cost of getting this wrong has not been measured. It is slower and not a failure, and an operator would see it in `order_path_elapsed_nanoseconds`.
 
 **Positions do not run out.** They are 64-bit counts of slots. At a million slots a second they last 290,000 years.
 

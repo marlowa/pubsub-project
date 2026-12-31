@@ -211,7 +211,7 @@ ways = "every"
 situations = ["all awake"]
 must_happen = "The other closes the socket, at the latest after a time limit, lets go of the memory, and connects again."
 stage = 2
-planned = "Either program is killed, or stopped with SIGSTOP, at every step of agreeing. RingBufferSetUp has shown it for the design."
+planned = "Either program is killed, or stopped with SIGSTOP, at every step of agreeing: before and after it says which run it is, makes its offer, and answers. RingBufferSetUp has shown it for the design from the offers on, and is to have the first step added."
 
 [[answer]]
 things = ["shared memory fails again and again between two programs"]
