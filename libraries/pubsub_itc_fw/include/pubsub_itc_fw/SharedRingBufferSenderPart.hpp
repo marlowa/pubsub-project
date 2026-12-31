@@ -144,7 +144,9 @@ class SharedRingBufferSenderPart {
     alignas(slot_bytes) std::atomic<int64_t> published_reserved_position{0};
 
     /// Whether the writer is about to sleep, or sleeping, until there is room.
-    alignas(slot_bytes) std::atomic<bool> writer_waits_for_room{false};
+    /// Zero means no and any other value yes. It is a number and not a bool because the other program could put any byte
+    /// here, and what a bool that is neither true nor false does is undefined.
+    alignas(slot_bytes) std::atomic<uint64_t> writer_waits_for_room{0};
 
   private:
     explicit SharedRingBufferSenderPart(int64_t slot_count) : slot_count_when_made(slot_count) {}
@@ -155,7 +157,7 @@ class SharedRingBufferSenderPart {
     }
 };
 
-static_assert(std::atomic<int64_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free && std::atomic<bool>::is_always_lock_free,
+static_assert(std::atomic<int64_t>::is_always_lock_free && std::atomic<uint64_t>::is_always_lock_free,
               "a lock inside an atomic would not work between two programs");
 static_assert(sizeof(std::atomic<int64_t>) == 8 && sizeof(std::atomic<uint64_t>) == 8, "the marks and the words are arrays of 8-byte values");
 

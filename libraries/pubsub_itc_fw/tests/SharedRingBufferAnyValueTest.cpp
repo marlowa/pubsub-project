@@ -51,6 +51,8 @@ constexpr int64_t smallest_number = std::numeric_limits<int64_t>::min();
 constexpr int64_t largest_number = std::numeric_limits<int64_t>::max();
 /// No call may use the shared memory more often than this, whatever it finds there.
 constexpr int most_uses_in_one_call = 20;
+/// Zero is no, and anything else is yes.
+constexpr Values flags{0, 1, 2, 0x100, 0x100000000ULL, 0x8000000000000000ULL, std::numeric_limits<uint64_t>::max(), 0xffULL};
 
 Values from_signed(const std::array<int64_t, 8>& numbers) {
     Values values{};
@@ -177,7 +179,7 @@ void change_sender_part(SharedRingBufferForTest& buffer, const EveryCombination&
         buffer.word(position, SharedRingBufferSenderPart::header_words + index).store(content_word(index, choice));
     }
     buffer.sender_part().published_reserved_position.store(static_cast<int64_t>(reserved.at(choice)));
-    buffer.sender_part().writer_waits_for_room.store(choice % 2 == 1);
+    buffer.sender_part().writer_waits_for_room.store(flags.at(choice));
 }
 
 } // namespaces
@@ -266,7 +268,7 @@ TEST(SharedRingBufferAnyValueTest, WhateverEachReadReturnsTheWriterNeverOverwrit
             auto change = [&](size_t choice) {
                 const Values positions = from_signed({reserved, 0, reserved - slot_count, reserved - 1, reserved + 1, -1, smallest_number, largest_number});
                 buffer.reader_part().read_position.store(static_cast<int64_t>(positions.at(choice)));
-                buffer.reader_part().reader_sleeps.store(choice % 2 == 1);
+                buffer.reader_part().reader_sleeps.store(flags.at(choice));
             };
             using Observer = ChangesMemory<decltype(change)>;
             SharedRingBufferWriter<Observer> writer(

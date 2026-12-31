@@ -91,6 +91,7 @@ set(PUBSUB_ITC_FW_SRC
         src/TimerHandler.cpp
         src/TomlConfiguration.cpp
         src/MirroredBuffer.cpp
+        src/SharedMemory.cpp
         src/LockedMemory.cpp
         src/MappedSlotStore.cpp
         src/MappedRecordRing.cpp

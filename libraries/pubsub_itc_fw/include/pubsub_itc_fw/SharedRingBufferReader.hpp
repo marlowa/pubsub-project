@@ -144,7 +144,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
      * @return Whether there is still none, so that the thread may sleep. If not, stopped_sleeping has been called.
      */
     [[nodiscard]] bool may_sleep() {
-        store(reader_part_.reader_sleeps, true, std::memory_order_seq_cst);
+        store(reader_part_.reader_sleeps, uint64_t{1}, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::SleeperSetFlag);
         if (load(marks_[SharedRingBufferSenderPart::slot_of(position_, slot_count_)], std::memory_order_seq_cst) <= position_) {
             return true;
@@ -155,7 +155,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
     /// The thread is awake, so a writer need not wake it.
     void stopped_sleeping() {
-        store(reader_part_.reader_sleeps, false, std::memory_order_seq_cst);
+        store(reader_part_.reader_sleeps, uint64_t{0}, std::memory_order_seq_cst);
     }
 
     /**
@@ -226,7 +226,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         if (reserved > position_ + slot_count_ / 2) {
             return;
         }
-        if (load(sender_part_.writer_waits_for_room, std::memory_order_seq_cst)) {
+        if (load(sender_part_.writer_waits_for_room, std::memory_order_seq_cst) != 0) {
             wake_writer_();
         }
     }

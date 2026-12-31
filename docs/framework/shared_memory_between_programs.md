@@ -142,7 +142,7 @@ A message D that needs two slots must now wait until B has been read: only slot 
   made with `memfd_create`, which the library uses already (`MirroredBuffer`), and is passed to the other program over the socket.
 - **There are two pieces, one written by each program.** A program's piece holds a ring buffer for the messages it sends, their marks, the
   reserved position, the flags it sets, and the position up to which it has read the other's ring buffer. The other program maps it for reading only.
-- **Its size is fixed**, and set in the configuration. The program that makes it takes all of it from the operating system at once (`fallocate`), so that a shortage is found then, when a socket can still be used instead. Setting only the length takes
+- **Its size is fixed**, and set in the configuration. The program that makes it takes all of it from the operating system at once (`fallocate`), so that a shortage is found then, when a socket can still be used instead. It asks for no more than 1 GB, because the operating system sets no limit of its own on such memory, and would give it out until the machine had none left. Setting only the length takes
   nothing: in a trial `ftruncate` to 256 MB took no memory, and `fallocate` took all of it. Each program also touches every page before the first message, so that no message waits for one to be mapped.
 - **It is sealed** so that neither program can shrink it or make it grow, and so that it cannot be mapped again for writing. It is made with `MFD_ALLOW_SEALING`, taken from the operating system, and mapped for writing by the program that made it. Only then are the
   seals added, all at once: `F_SEAL_SHRINK`, `F_SEAL_GROW`, `F_SEAL_FUTURE_WRITE`, and `F_SEAL_SEAL`, which stops any seal being added later. Without them, a program would be killed at the moment it touched a part that had gone. In the same trial, once it was
@@ -534,8 +534,8 @@ and it cannot see any other memory of that program. That needs these rules:
 | Waking the other program is a call that [cannot wait](#shared_memory_wake) | A thread stopped for ever by a wake-up call | Tried, to be built |
 | When the connection has closed, the place to stop reading is [fixed at the start](#shared_memory_failures), from this program's own numbers | A program kept busy by another that goes on writing | Built and tested |
 | No more descriptors are taken from the socket than the design names, and any others are closed | A program that runs out of descriptors | To be built |
-| The memory is sealed with `F_SEAL_FUTURE_WRITE` by the program that made it, before it is passed on | The other program mapping for writing what it was given to read | To be built |
-| A program accepts memory only if its size, its kind and its seals are the ones expected, and looks at them before it maps it | Memory that is made shorter later, which would kill the program that reads it | To be built |
+| The memory is sealed with `F_SEAL_FUTURE_WRITE` by the program that made it, before it is passed on | The other program mapping for writing what it was given to read | Built and tested, in `SharedMemory` |
+| A program accepts memory only if its size, its kind and its seals are the ones expected, and looks at them before it maps it | Memory that is made shorter later, which would kill the program that reads it | Built and tested, in `SharedMemory` |
 | The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | To be built |
 | Nothing is written into the memory but the messages and the values the design names, and slots not yet used are zero | The other program seeing something it was not sent | To be built |
 
@@ -651,6 +651,20 @@ More than twenty faults have been put into the code on purpose, among them each 
 
 **How long a message takes.** With both ends in one program, both awake, and each on a core of its own, a message of 400 bytes takes 0.23 microseconds from one thread to the other, and 0.27 at the 99th percentile. The checksum is about 0.015 of that. That is the ring buffer
 alone. It leaves out everything a program does before and after, and is not the time the venue would take.
+
+### Between two programs {#shared_memory_stage_two}
+
+**The time for a message of 400 bytes to go from one program to another**, each on a core of its own, passing one message back and forth. Three runs of 58,000 round trips differ by 0.04 microseconds at most in the median. The figures are half a round trip, in microseconds:
+
+| | Median | 99th percentile |
+|---|---|---|
+| Shared memory, both threads awake | 0.24 | 0.27 |
+| A TCP socket, both threads awake | 2.96 | 3.64 |
+| Shared memory, each thread asleep until the message comes | 2.12 | 2.53 |
+| A TCP socket, each thread asleep until the message comes | 4.17 | 4.81 |
+
+**So the memory itself saves about 3 microseconds of a crossing, and a crossing in the venue takes 20.** [Most of the 20](a_shorter_round_trip.md#a_shorter_round_trip_parts) is spent passing the message between application threads and reactor threads, and in the reactor threads' other work. Shared memory saves that only because the application threads
+use it themselves. An application thread that read and wrote a socket itself would save much of it too. The trial in the venue therefore has to compare three things: the venue as it is, application threads that use the socket themselves, and application threads that use shared memory.
 
 ### The venue, by scenarios
 

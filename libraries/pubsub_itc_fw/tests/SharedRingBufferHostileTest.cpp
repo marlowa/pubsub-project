@@ -71,7 +71,7 @@ void write_anything_in_sender_part(SharedRingBufferForTest& buffer, HostileValue
     } else if (choice == 2) {
         buffer.sender_part().published_reserved_position.store(values.near(position));
     } else if (choice == 3) {
-        buffer.sender_part().writer_waits_for_room.store(values.below(2) == 0);
+        buffer.sender_part().writer_waits_for_room.store(static_cast<uint64_t>(values.near(0)));
     } else {
         // A forged message that is right in every way but its content.
         const auto length = static_cast<int64_t>(1 + values.below(static_cast<size_t>(SharedRingBufferSenderPart::longest_message(slot_count))));
@@ -131,7 +131,7 @@ TEST(SharedRingBufferHostileTest, AHostileReaderCanOnlyStopTheSender) {
         int64_t position = 0;
         const auto write_anything = [&] {
             buffer.reader_part().read_position.store(values.near(position));
-            buffer.reader_part().reader_sleeps.store(values.below(2) == 0);
+            buffer.reader_part().reader_sleeps.store(static_cast<uint64_t>(values.near(0)));
         };
         auto writer = buffer.writer(SharedRingBufferForTest::nothing_to_wake, [&](SharedRingBufferStep) { write_anything(); });
         for (int attempt = 0; attempt < takes_each_round; ++attempt) {

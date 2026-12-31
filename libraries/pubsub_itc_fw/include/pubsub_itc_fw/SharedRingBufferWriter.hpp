@@ -98,7 +98,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         observer_(SharedRingBufferStep::WriterWroteHeader);
         store(marks_[SharedRingBufferSenderPart::slot_of(position, slot_count_)], position + 1, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::WriterSetMark);
-        if (load(reader_part_.reader_sleeps, std::memory_order_seq_cst)) {
+        if (load(reader_part_.reader_sleeps, std::memory_order_seq_cst) != 0) {
             wake_reader_();
         }
         return SharedRingBufferSendOutcome::Sent;
@@ -116,7 +116,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
      */
     [[nodiscard]] bool may_wait_for_room(int64_t message_bytes) {
         const int64_t slots = slots_checked(message_bytes);
-        store(sender_part_.writer_waits_for_room, true, std::memory_order_seq_cst);
+        store(sender_part_.writer_waits_for_room, uint64_t{1}, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::SleeperSetFlag);
         const int64_t read = load(reader_part_.read_position, std::memory_order_seq_cst);
         // A position that cannot be right is not used in a sum, which it could overflow, nor slept on. The next send refuses it.
@@ -129,7 +129,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
 
     /// The thread is no longer waiting for room, so the reader need not wake it.
     void stopped_waiting_for_room() {
-        store(sender_part_.writer_waits_for_room, false, std::memory_order_seq_cst);
+        store(sender_part_.writer_waits_for_room, uint64_t{0}, std::memory_order_seq_cst);
     }
 
     /// Up to which position slots have been reserved.

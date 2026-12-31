@@ -122,7 +122,7 @@ TEST(SharedRingBufferTest, AMessageArrivingAsTheReaderSetsItsFlagKeepsItAwake) {
     });
     ASSERT_EQ(reader.take(), TakeOutcome::Nothing);
     EXPECT_FALSE(reader.may_sleep());
-    EXPECT_FALSE(buffer.reader_part().reader_sleeps.load());
+    EXPECT_EQ(buffer.reader_part().reader_sleeps.load(), 0U);
     EXPECT_EQ(reader.take(), TakeOutcome::Message);
 }
 
@@ -155,7 +155,7 @@ TEST(SharedRingBufferTest, RoomComingAsAWriterSetsItsFlagKeepsItAwake) {
     });
     ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'x'))), SendOutcome::Sent);
     EXPECT_FALSE(writer.may_wait_for_room(1));
-    EXPECT_FALSE(buffer.sender_part().writer_waits_for_room.load());
+    EXPECT_EQ(buffer.sender_part().writer_waits_for_room.load(), 0U);
 }
 
 TEST(SharedRingBufferTest, TheTimeWaitingForAReservedMessageIsCountedAndThenForgotten) {
