@@ -448,7 +448,7 @@ and not from the copy it has made, the reader from its own copy. For a message o
 - **A message that was wrong before it was sent.** The checksum is then of the wrong message.
 - **Two pieces of damage at once, if they hide that a message is missing.** With a mark damaged, and the published reserved position too, the reader sees nothing to wait for. If nothing more is ever sent, nobody notices. The
   next message shows it. Two pieces of damage never make the reader hand on a message that is not the next one, whole: [the model](#shared_memory_models) has every two at any two moments, for a few messages, and
-  the [test of the code](#shared_memory_stage_one) every two at one moment. With more than two, it is the checksum that decides, and damage that happened to match it would pass.
+  the [test of the code](#shared_memory_stage_one) the same, for the values that say where messages are and whether they are complete. With more than two, it is the checksum that decides, and damage that happened to match it would pass.
 
 ### One of the two programs is hostile {#shared_memory_hostile}
 
@@ -563,7 +563,7 @@ The code is `SharedRingBufferWriter` and `SharedRingBufferReader`, with the two 
 - **Each rule by itself** (`SharedRingBufferTest.cpp`). A test can act between any two steps of a thread, so each race and each kind of damage is made to happen on every run.
 - **In every order** (`SharedRingBufferEveryOrderTest.cpp`). The writer and the reader run the real code, one at a time, and the test chooses which goes on before every single use of the shared memory. It tries every choice, as TLC does for a model,
   with no limit on how often one interrupts the other. It does so with nothing wrong, with the sending program dying or a thread stopping for ever at any point, and with any one value damaged at any point, every word of the messages included, for four mixtures of short and
-  long messages. For a smaller mixture it damages every two of the values that say where messages are and whether they are complete, both at one moment, at every moment. The test fails if a damage never struck while a thread was asleep, while the writer waited for room, or while a
+  long messages. For a smaller mixture it damages every two of the values that say where messages are and whether they are complete, both at one moment, at every moment. A longer test, run when the ring buffer is changed and not in every build, damages every two of them at any two moments, over 120 million orders, and finds nothing. The test fails if a damage never struck while a thread was asleep, while the writer waited for room, or while a
   message was unfinished. `check_standards.py` refuses a use of the shared memory that the test could not act before.
 - **Against a hostile program** (`SharedRingBufferHostileTest.cpp`), described [above](#shared_memory_hostile).
 - **As hard as it can be run** (`SharedRingBufferStressTest.cpp`), with a few slots, so that it is nearly always full or empty, and every thread held up at random between its steps: two threads that take turns to send, and a reader, that

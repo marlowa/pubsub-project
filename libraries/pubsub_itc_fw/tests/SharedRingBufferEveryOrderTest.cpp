@@ -746,7 +746,8 @@ TEST(SharedRingBufferEveryOrderTwoDamagesTest, NoTwoDamagesAtOneMomentPassOffAny
     try_every_two_damages(at_one_moment);
 }
 
-/// It takes many minutes, so it is run on purpose, with --gtest_also_run_disabled_tests.
+/// It takes a minute and a half with 16 threads, so it is left out of every build, and run on purpose with
+/// --gtest_also_run_disabled_tests when the ring buffer is changed.
 TEST(SharedRingBufferEveryOrderTwoDamagesTest, DISABLED_NoTwoDamagesAtMomentsOfTheirOwnPassOffAnythingAsAMessageThatIsNot) {
     constexpr bool at_one_moment = false;
     try_every_two_damages(at_one_moment);
