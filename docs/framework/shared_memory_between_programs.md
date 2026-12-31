@@ -158,17 +158,18 @@ the memory across, and a Unix domain socket cannot reach another machine, so a m
 The two programs agree over the socket, before the application thread of either is told that there is a connection:
 
 1. One program connects to the other's socket file. Each asks the operating system which user the other runs as, and closes the socket if it is not the one expected.
-2. **Each sends an offer:** the version of the layout it was built with, the number of slots, and the memory for the messages it will send, sealed, with the descriptor by which it is woken. A program that could not make the memory says so in its offer.
-3. **Each looks at the other's offer and sends an answer.** Before it maps anything, it checks that the version is its own, that the memory has the size, the kind and the seals it should have, and that the other descriptor is a Unix domain socket of the kind used for waking. The
+2. **Each says which run of the program it is**, and reads the same from the other, so that [failures are counted](#shared_memory_give_up) for the right run. Neither waits for the other before it sends this, and the time limit below covers it.
+3. **Each sends an offer:** the version of the layout it was built with, the number of slots, and the memory for the messages it will send, sealed, with the descriptor by which it is woken. A program that could not make the memory says so in its offer.
+4. **Each looks at the other's offer and sends an answer.** Before it maps anything, it checks that the version is its own, that the memory has the size, the kind and the seals it should have, and that the other descriptor is a Unix domain socket of the kind used for waking. The
    answer is yes only if all of that is right, the memory could be mapped, and the program made memory of its own.
-4. **Each reads the other's answer.** If both are yes, messages go through the memory. If either is no, they go through the same socket, after the answers, as they do through any socket now. The program raises an alarm, and closes every descriptor it was sent and every one it had made to send.
+5. **Each reads the other's answer.** If both are yes, messages go through the memory. If either is no, they go through the same socket, after the answers, as they do through any socket now. The program raises an alarm, and closes every descriptor it was sent and every one it had made to send.
 
 **Both always come to the same conclusion**, because both go by the same two answers. One of them may know it first and send a message at once. The message waits, in the memory or in the socket behind the answer, until the other has read the answer as well.
 
 **There is no second connection to fall back to, and no change part of the way through.** A connection settles on one or the other when it is made, and keeps to it until it closes.
 
 **If a program dies on the way**, its socket closes, and the operating system lets go of everything it had, including a descriptor sent and not yet received. The other gives the attempt up and connects again as it does now. **If a program stops and does not die**, the other
-closes the socket when it has waited for an offer or an answer for longer than a time limit. [A model](tla/findings.md#ring_buffer_set_up) with either program dying or stopping at any step confirms all of this.
+closes the socket when it has waited for any of these for longer than a time limit. [A model](tla/findings.md#ring_buffer_set_up) with either program dying or stopping at any step confirms all of this from the offers on. It does not have step 2, which stage 2 adds.
 
 If the socket's file cannot be made or reached at all, the program uses a TCP connection, as it does between machines, and raises the same alarm.
 
@@ -200,6 +201,9 @@ The reader:
 | Mark | `seq_cst` | `acquire`; `seq_cst` for the second look before sleeping |
 | Position up to which the reader has read | `seq_cst` | `acquire`; `seq_cst` for the second look before waiting for room; `relaxed` when the reader looks at its own |
 | The two flags that say a thread sleeps | `seq_cst` | `seq_cst` |
+
+Two pairs need `seq_cst`: the mark with the flag of a sleeping reader, and the position the reader has read up to with the flag of a waiting writer. In each, one thread writes the first and then reads the second, and the other does the opposite ([why](#shared_memory_wake_race)). When the reader decides whether to wake the
+writer, it also reads the reserved position, to see whether the ring buffer is half empty. That read is not part of a pair, and `acquire` would be enough. On x86 the two are the same instruction.
 
 **The marks are kept apart from the messages.** The reader cannot clear what it has read, because it may not
 write there. If a mark sat among the messages, its place could hold bytes of an older message that happened to look like one. So the marks
@@ -315,7 +319,7 @@ Neither answer needs anything new. The venue has never been able to rely on the 
 It is the same with sockets, where such a connection closes only for a fault. Shared memory closes one on purpose when its ring buffer is full, damaged or waited for too long, so it depends on the second row. Scenario 194 loses the reports of 50 orders on their way, over
 sockets, and every one reaches the member once ([matching_engine.md](../venue/matching_engine.md)).
 
-**A report has arrived when the sequencer's own thread has taken it** and is dealing with it, and not when it waits in a queue or in the ring buffer. If the sequencer dies before the report is in the WAL, the one started in its place answers from its WAL, and the engine sends the report again.
+**A report has arrived when the sequencer's own thread has taken it into its own memory**, from where it writes it to the WAL, and not when it waits in a queue or in the ring buffer. It is safe from the death of that sequencer only once it is in the WAL. If the sequencer dies before the report is in the WAL, the one started in its place answers from its WAL, and the engine sends the report again.
 
 **The engine keeps enough of them.** It keeps the most recent 100,000 reports, up to 64 MB, and stops taking commands when 4,096 wait. The command it is part of the way through adds at most 4,000 more. The program does not compile if those come to more than it keeps. If one of those needed is no longer kept, it says so at Error, with the numbers.
 
@@ -374,7 +378,7 @@ Nothing of the memory survives, and nothing needs to. The programs on the other 
 
 ### A thread stops part of the way through a message {#shared_memory_time_limit}
 
-If the sending thread stops after it has reserved slots and before the message in them is complete, the reader waits at that message. If the thread never goes on and its program stays alive,
+If the sending thread stops after it has reserved slots and before the message in them is complete, that message is left pending, and the reader can take nothing after it. If the thread never goes on and its program stays alive,
 the socket says nothing, and the connection would stop for ever.
 
 So the reader looks at the published reserved position too. When slots have been reserved and the message there is still not complete **after a time limit**, the reader says so at Error and
@@ -410,11 +414,13 @@ alarm for an operator ([decision 7](#shared_memory_decisions)). Three and ten mi
 
 What is counted should never happen while two sound programs run on a sound machine. Three of them mean a fault in a program or in the machine, and the socket then keeps the venue trading, a little slower, while somebody finds it. What is not counted either happens in ordinary use, or would happen with a socket too.
 
-**It lasts until either program is started again, or the day ends.** Each offer names the run of the program that sent it, so a program sees that the other has been started again, and begins its count again. Other pairs of programs go on using shared memory.
+**It lasts until either program is started again, or the day ends.** The first thing each program sends on a connection is a number that says which run of the program it is, and neither makes its offer until it has read the other's. So a program that finds the other has been started again begins its count again before it
+makes its offer, and that same connection can use shared memory. If the offers were made first, a program could refuse shared memory to one that had just been started again, and the connection would stay on a socket until it closed. The day ends when the venue's programs are stopped after the close. No program has to
+detect that: the count is in its own memory only, and goes with it. Other pairs of programs go on using shared memory.
 
 **Both programs count.** Either may find a failure, so the one that finds it says so on the socket before it closes it, and the other counts it when it reads that. If only the finder counted, the two could take turns, and shared memory would fail five times and not three. Two more rules follow:
 
-- **A connection counts once**, though both programs may find something wrong with it.
+- **Each program counts a connection once at most.** It keeps a flag for each connection that says whether it has counted it. If both find something wrong with the same connection, each adds one to its own count, and neither adds another when it reads what the other said.
 - **A program reads the old socket to its end before it makes the next offer**, or it could offer memory again before it had heard of the third failure.
 
 **Nothing new is needed to change to the socket.** A program that has counted enough says in its next offer that it has no memory, and [both then use the socket](#shared_memory_set_up). A hostile program could use this to make the venue slower. It can do so anyway, by offering no memory in the first place.
@@ -431,7 +437,7 @@ hears of the first. Three rules keep that safe:
    both, it could apply a command twice.
 3. **Both programs hold the memory from the moment the connection is made**, and the last to let go releases it.
 
-### A reader falls asleep just as a message arrives
+### A reader falls asleep just as a message arrives {#shared_memory_wake_race}
 
 A reader that has found nothing for a while sleeps, and the writer has to wake it with a system call, by a byte sent on a [socket made for it](#shared_memory_wake).
 To save that call while the reader is awake, the reader sets a flag to say that it is about to sleep, and the writer looks at the
@@ -466,7 +472,7 @@ In the sequencer, its own thread sends new commands to an engine, and `WalReadin
 an engine no orders while the engine is catching up.
 
 **Decided: a ring buffer has one writer, and one thread at a time owns it.** Ownership passes with the message by which `WalReadingThread` tells the sequencer's thread that it has handed the engine over. Putting that
-message on a queue and taking it off makes everything the first thread wrote seen by the second, the reserved position included, so nothing more is needed. There is no lock, and no two threads ever compete for a slot.
+message on a queue and taking it off makes everything the first thread wrote seen by the second (`LockFreeMessageQueue` adds a message with a release store and takes it with an acquire load), the reserved position included, so nothing more is needed. There is no lock, and no two threads ever compete for a slot.
 
 **Two messages the sequencer's thread may send during a catch-up** have to follow the same rule: `VoidedCommands`, which tells an engine which commands were given up, and `EnginePositionQuery`, which asks how far it has applied. While
 `WalReadingThread` owns the writer, the sequencer's thread gives it these to send.
@@ -496,7 +502,7 @@ nothing else.
 | The sender reserves from a position in its own memory, and only publishes a copy | A published position that has gone back, which would make the sender overwrite messages not yet read | Yes |
 | The [time limit](#shared_memory_time_limit) | A damaged mark, or a reserved position that is too high, either of which makes the reader wait for a message that never comes | Yes |
 | The reader, finding no message, looks whether the position it published is still the one it wrote | A position that has gone back a little, to one a writer can believe. A writer that waits then finds the ring buffer full, the reader finds it empty, and both wait for ever | Yes |
-| After a copy, the reader looks whether the slots have been reserved again | A message overwritten while it was being copied, because the reader's own position was damaged. It never refuses a good message: a sound writer cannot reserve slots the reader has not freed, and the reader frees them only after this look. The check value finds it too | No, but it does not depend on a checksum, which a mixture could pass by chance once in four thousand million times |
+| After a copy, the reader looks whether the slots have been reserved again | A message overwritten while it was being copied, because the reader's own position was damaged. While the memory is sound it never refuses a good message: the writer cannot reserve slots the reader has not freed, and the reader frees them only after this look. If the position the reader published has been damaged, it may refuse a message whose content is still good, which is right, because something is wrong. The check value finds it too | No, but it does not depend on a checksum, which a mixture could pass by chance once in four thousand million times |
 | The length is possible | A copy that goes past the end of the reader's own memory. It has to be looked at before the copy, and the check value can only be worked out after it | Yes |
 | The mark is not later than the one expected; the reader's position has not gone back or past what was reserved | The same damage, sooner | No, but they cost almost nothing and say what is wrong |
 
@@ -539,6 +545,8 @@ and it cannot see any other memory of that program. That needs these rules:
 | The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | To be built |
 | Nothing is written into the memory but the messages and the values the design names, and slots not yet used are zero | The other program seeing something it was not sent | To be built |
 
+The last rule is one for the honest program to keep, and does not limit the hostile one. The hostile program is allowed to read the whole of the other's piece of memory, so nothing but this rule keeps something it was not sent out of its sight.
+
 **How it is shown that the shared memory gives a hostile program nothing more.** A program learns of the shared memory only through its reads. So whatever the other does to the memory, at whatever moment, is the same as each read returning a value of the other's choice. `SharedRingBufferAnyValueTest` runs the
 real reader and the real writer with every read returning each of eight values: the right one, and those at and just beyond every limit it is compared with, where the code could go one way or the other. It tries every combination, two messages one after another for the reader and three for the writer, over a million in all.
 Whatever the reads return:
@@ -547,7 +555,7 @@ Whatever the reads return:
 - The writer never writes over a slot that the reader has not said is free, and never believes a reader that went back, or that read what was not sent.
 - Every call ends after no more than 20 uses of the shared memory, with messages of up to seven words. Nothing it reads can make it go on longer.
 
-This says nothing about values between those tried. The code compares each value with its limits and does nothing else with it before it is accepted, so the others go the same way as one of the eight.
+This rests on an assumption about values between those tried, which no check enforces: whoever changes the reader or the writer has to keep to it. The code compares each value with its limits and does nothing else with it before it is accepted, so the others go the same way as one of the eight.
 
 `SharedRingBufferHostileTest` has one program write anything it likes into its own part of the memory, before every use the other makes of it, with check values that are right. It is run with the compiler's checks for memory used
 wrongly and for sums that overflow.
