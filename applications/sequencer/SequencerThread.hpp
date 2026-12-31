@@ -425,6 +425,10 @@ class SequencerThread : public pubsub_itc_fw::ApplicationThread {
     // and logged when the answer changes (WalDiskRoom; docs/bug_list.md, BUG-0048).
     WalDiskRoom wal_disk_room_;
     void check_wal_disk_room(const pubsub_itc_fw::Wal& wal);
+    // The same figures on the metrics port, so that they can be seen before the disk is short.
+    pubsub_itc_fw::GaugeHandle wal_bytes_gauge_;
+    pubsub_itc_fw::GaugeHandle wal_disk_free_bytes_gauge_;
+    pubsub_itc_fw::GaugeHandle wal_disk_needed_bytes_gauge_;
     // Once, at start-up: whether the disk holding the WAL has room for the busiest day configured. Logs either way, at
     // Warning when it is short, and the sequencer starts regardless (docs/bug_list.md, BUG-0048).
     void check_wal_disk_room_at_start_up(const pubsub_itc_fw::Wal& wal);

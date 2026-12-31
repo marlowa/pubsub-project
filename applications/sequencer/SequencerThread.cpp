@@ -298,6 +298,14 @@ void SequencerThread::on_initial_event() {
         "sequencer_thread", "sequencer_disk_check_worst_milliseconds",
         "The longest of the trial records of the epoch made at start-up, in milliseconds: how fast the WAL's disk syncs. Expected to be well under a "
         "quarter of the lease");
+    wal_bytes_gauge_ = get_reactor().metrics().register_gauge("sequencer_thread", "sequencer_wal_bytes",
+                                                              "The size of this instance's write-ahead log, which is never trimmed during the day");
+    wal_disk_free_bytes_gauge_ = get_reactor().metrics().register_gauge("sequencer_thread", "sequencer_wal_disk_free_bytes",
+                                                                        "The bytes free on the disk that holds the write-ahead log");
+    wal_disk_needed_bytes_gauge_ = get_reactor().metrics().register_gauge(
+        "sequencer_thread", "sequencer_wal_disk_needed_bytes",
+        "About how many more bytes the write-ahead log needs for the rest of the trading day, if as many orders arrive as the venue is configured to take. "
+        "Expected to be less than sequencer_wal_disk_free_bytes");
     leases_run_out_counter_ = get_reactor().metrics().register_counter("sequencer_thread", "sequencer_leases_run_out_total",
                                                                        "Times this instance stopped leading because its lease ran out. Expected to be 0");
     wal_syncs_without_follower_counter_ = get_reactor().metrics().register_counter(
@@ -1448,6 +1456,12 @@ void SequencerThread::check_wal_disk_room(const pubsub_itc_fw::Wal& wal) {
     figures.commands_recorded = static_cast<int64_t>(record->size());
     figures.command_capacity = static_cast<int64_t>(record->capacity());
     const WalDiskRoom::Judgement judgement = WalDiskRoom::judge(figures);
+    wal_bytes_gauge_.set(static_cast<double>(wal_bytes));
+    wal_disk_free_bytes_gauge_.set(static_cast<double>(free_bytes));
+    if (judgement.room != WalDiskRoom::Room::not_judged) {
+        // Until enough commands are recorded to judge by, the figure worked out at start-up stands.
+        wal_disk_needed_bytes_gauge_.set(static_cast<double>(judgement.bytes_needed));
+    }
     if (!wal_disk_room_.changed_to(judgement.room)) {
         return;
     }
@@ -1484,6 +1498,9 @@ void SequencerThread::check_wal_disk_room_at_start_up(const pubsub_itc_fw::Wal& 
     figures.command_capacity = static_cast<int64_t>(config_.record_entries());
     figures.bytes_for_each_command = config_.wal_bytes_for_each_command;
     const WalDiskRoom::Judgement judgement = WalDiskRoom::judge_at_start_up(figures);
+    wal_bytes_gauge_.set(static_cast<double>(wal_bytes));
+    wal_disk_free_bytes_gauge_.set(static_cast<double>(free_bytes));
+    wal_disk_needed_bytes_gauge_.set(static_cast<double>(judgement.bytes_needed));
     constexpr double bytes_in_a_megabyte = 1024.0 * 1024.0;
     if (judgement.room == WalDiskRoom::Room::short_of_room) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,

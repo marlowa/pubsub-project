@@ -11,6 +11,7 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/CounterHandle.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -59,6 +60,7 @@ class AuthenticationThread : public pubsub_itc_fw::TopicSubscriberThread {
                          const AuthenticationServiceConfiguration& config);
 
   protected:
+    void on_started() override;
     void on_other_connection_established(pubsub_itc_fw::ConnectionID id) override;
     void on_other_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) override;
     void on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) override;
@@ -91,6 +93,11 @@ class AuthenticationThread : public pubsub_itc_fw::TopicSubscriberThread {
     ScramExchanges scram_exchanges_;
     // Tracks connections accepted on the TLS admin listener.
     std::unordered_set<pubsub_itc_fw::ConnectionID> admin_connections_;
+
+    // What this service reports on its metrics port (docs/operations/metrics.md). Each does nothing when metrics are disabled.
+    pubsub_itc_fw::CounterHandle logons_granted_counter_;
+    pubsub_itc_fw::CounterHandle logons_unknown_comp_id_counter_;
+    pubsub_itc_fw::CounterHandle logons_wrong_password_counter_;
 
     // Reusable scratch buffer for encoding admin result PDUs (measure then fit) -- no
     // fixed cap that could silently drop a result, no per-result allocation after warmup.

@@ -33,3 +33,28 @@ groups:
           description: >-
             Members who use the protocol cannot trade, and their day orders are cancelled as their grace periods run out. The Quill log of
             {{ $labels.component }} names the protocol, at Critical. Trading goes on for every other member.
+
+      # An arbiter that is up says that it is not the active one, and no other says that it is. A few seconds of it are normal after a
+      # start or the death of the active arbiter. Nothing is raised when no arbiter is up at all: there is then nobody to say so.
+      - alert: NoArbiterIsActive
+        expr: max by (application) (arbiter_active{application="pubsub"}) == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "No arbiter is active"
+          description: >-
+            Trading goes on, because each leader still has its peer's vote. But if a leading sequencer or matching engine fails now, the other
+            cannot take its place, and trading stops. Bring the other arbiter or the witness back.
+
+      # The WAL is never trimmed during the day, so its disk must hold all of it.
+      - alert: WalDiskTooSmallForTheDay
+        expr: sequencer_wal_disk_free_bytes{application="pubsub"} < sequencer_wal_disk_needed_bytes{application="pubsub"}
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The disk of {{ $labels.component }} may fill before the trading day ends"
+          description: >-
+            If as many orders arrive today as the venue is configured to take, the write-ahead log of {{ $labels.component }} needs more room
+            than is free on its disk. Make room on the disk. The sequencer's Quill log gives the figures.

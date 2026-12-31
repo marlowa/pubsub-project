@@ -3,19 +3,18 @@
 | | |
 |---|---|
 | Bugs recorded | 412 |
-| Open | 29 (11 defects, 18 tasks) |
-| Closed | 383 |
+| Open | 28 (11 defects, 17 tasks) |
+| Closed | 384 |
 | Next id | BUG-0413 |
 
 ## Open bugs by severity
 
-1 high, 21 medium, 7 low.
+1 high, 20 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
 | [BUG-0222](#bug_0222) | high     | task   | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
-| [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium   | task   | A member cannot ask the venue what it is holding |
 | [BUG-0104](#bug_0104) | medium   | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0113](#bug_0113) | medium   | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
@@ -953,54 +952,6 @@ The gateway must log the peer and what it sent, count the failures, put the peer
 the threshold and say so, refuse its connections without reading them while the cooldown lasts,
 release it afterwards, and leave the other members' orders unaffected.
 
-### BUG-0069: The arbiters, the witness and the authentication services report no metrics of their own {#bug_0069}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task -- a component on the order path that nothing can see |
-| Found | 2026-08-31 |
-| Recorded | 2026-08-31 |
-| How | Noticed during the first trading-day performance run, while trying to explain a latency tail that turned out to be in the sequencer |
-| Impact | Nothing about how the arbiters, the witness or the authentication services are behaving can be seen on a dashboard; a fault in one of them is found only by reading its Quill log |
-| Description | Some of the venue's components report no metrics of their own. The sequencer reports its metrics, but the arbiters, the witness and the authentication services register none, so nothing about how they are behaving can be seen on a dashboard |
-
-`pubsub_metrics.py --list` reports five components: the four gateways and the two matching
-engines. **The sequencer is not among them, and neither are the arbiters, the witness or the
-authentication services.** None of them registers a counter, a gauge or a histogram.
-
-Every order the venue takes passes through the sequencer. It commits each one to the log,
-routes each report back, and holds the maps that make a report deliverable -- and the only
-window onto any of that is its log file.
-
-**What made this worth recording.** On 2026-08-31 a trading-day run showed a p99 round trip of
-about 2 ms with occasional excursions past 300 ms. The excursions correlated exactly with
-reactor stalls on the sequencer, growing from 32 ms to 407 ms over an hour. Establishing even
-that much meant reading log lines and correlating timestamps by hand, because there was no
-series to plot. Whatever the cause turns out to be, the venue could not have shown it.
-
-**What would be worth having**, in the order the evidence would have wanted it:
-
-- **How long a sequenced order spends in the sequencer**, as a histogram. The gateway measures
-  the whole round trip; nothing measures this leg, so a tail cannot be attributed to it or
-  ruled out.
-- **The size of the log and the free space left on its disk.** The sequencer logs a Warning when the
-  free space on its WAL's disk is less than the rest of the day needs, but publishes neither the size of
-  the WAL nor the free space as a metric. The WAL is never trimmed, so the free space on its disk is what
-  an operator needs to watch ([BUG-0048](#bug_0048)).
-- **The maps that grow**: `seq_no_to_session_` and `pending_er_` are bounded by orders in
-  flight rather than by resting orders, which is a claim worth being able to check rather than
-  read from the source.
-- **Reports dropped for a disconnected gateway**, which scenario 18 of `ha_test.py` asserts
-  happens and which nothing counts.
-
-**Not simply "add metrics to everything".** A gauge nobody reads is a cost with no return, and
-the framework's own guidance is that touching a metric on the order path to buy resolution
-nobody looks at is the wrong trade. The list above is what one investigation actually wanted;
-the arbiters and witness are quieter and can wait until something needs explaining about them.
-
----
-
 ### BUG-0060: Microbursts are not measured, and the venue has no story for them {#bug_0060}
 
 | | |
@@ -1677,6 +1628,32 @@ number of reports an engine may hold; or it records, for its next process, the c
 process sends again every report after it, marked as a possible repeat.
 
 ## Closed
+
+### BUG-0069: The arbiters, the witness and the authentication services report no metrics of their own {#bug_0069}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task -- a component on the order path that nothing can see |
+| Found | 2026-08-31 |
+| Recorded | 2026-08-31 |
+| Fixed | 2026-12-31 -- the arbiters, the witness and the authentication services report metrics of their own, and the sequencer reports the size of its WAL and the room on its disk. Two alerts and three dashboard panels use them. Scenario 2 checks the figures after the active arbiter has died |
+| How | Noticed during the first trading-day performance run, while trying to explain a latency tail that turned out to be in the sequencer |
+| Impact | Nothing about how the arbiters, the witness or the authentication services are behaving can be seen on a dashboard; a fault in one of them is found only by reading its Quill log |
+| Description | Some of the venue's components report no metrics of their own. The sequencer reports its metrics, but the arbiters, the witness and the authentication services register none, so nothing about how they are behaving can be seen on a dashboard |
+
+**What is reported now**, each chosen because somebody would act on it ([metrics.md](operations/metrics.md)):
+
+- **The arbiters:** which one is active; how many of the other two voters each is connected to; whether an active one is answering nobody; leases granted and refused; changes of leader; and failures to
+  write the leaders' statements to disk.
+- **The witness:** how many arbiters are connected to it, and the votes it has granted and refused.
+- **The authentication services:** logons granted, refused for a wrong password, and refused because the comp id is not known.
+- **The sequencer:** the size of the WAL, the free space on its disk, and about how much the rest of the day may need.
+
+**The alerts.** `NoArbiterIsActive` is raised when an arbiter is up and none has been active for 30 seconds. `WalDiskTooSmallForTheDay` is raised when the disk has had less room than the rest of the day may need for a minute.
+
+**What the sequencer reported already.** How long an order spends in it (`order_path_elapsed_nanoseconds`), reports dropped for a member connected to no gateway (`sequencer_reports_dropped_unbound`),
+and the size of its record of command identifiers (`sequencer_command_record_entries`).
 
 ### BUG-0412: When an engine's connection for reports to the leading sequencer closes and both programs live on, the reports on their way are not sent again {#bug_0412}
 

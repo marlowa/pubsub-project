@@ -27,6 +27,7 @@
 #include <pubsub_itc_fw/EventMessage.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -59,6 +60,9 @@ constexpr uint8_t admin_pdu_version = 1;
 // The random part of the server nonce, appended to the gateway's client nonce (RFC 5802, section 5.1).
 constexpr size_t server_nonce_random_bytes = 16;
 
+// The scope label of the metrics this thread records.
+constexpr const char* metrics_scope = "authentication_thread";
+
 pubsub_itc_fw::QueueConfiguration make_queue_config() {
     pubsub_itc_fw::QueueConfiguration queue_configuration{};
     queue_configuration.low_watermark = 1;
@@ -89,6 +93,17 @@ AuthenticationThread::AuthenticationThread(pubsub_itc_fw::ApplicationThread::Con
     , credentials_(config.credentials)
     , session_policies_(config.session_policies)
     , scram_exchanges_(credentials_, session_policies_) {}
+
+void AuthenticationThread::on_started() {
+    pubsub_itc_fw::PrometheusEndpoint& metrics = get_reactor().metrics();
+    logons_granted_counter_ =
+        metrics.register_counter(metrics_scope, "authentication_logons_granted_total", "Members whose password this service found to be right");
+    logons_unknown_comp_id_counter_ = metrics.register_counter(metrics_scope, "authentication_logons_unknown_comp_id_total",
+                                                               "Requests refused because the venue knows no member by the comp id given");
+    logons_wrong_password_counter_ =
+        metrics.register_counter(metrics_scope, "authentication_logons_wrong_password_total",
+                                 "Requests refused because the password was wrong. A steady rise may be somebody trying to guess one");
+}
 
 void AuthenticationThread::on_other_connection_established(pubsub_itc_fw::ConnectionID id) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: connection established conn_id={}", id.get_value());
@@ -177,6 +192,7 @@ void AuthenticationThread::handle_authentication_request(const pubsub_itc_fw::Co
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: unknown comp_id={} conn_id={} request_id={} -- UnknownUser", comp_id,
                    connection_id.get_value(), view.request_id);
         send_pdu(connection_id, pubsub_itc_fw_app::AuthenticationResult::message_pdu_id, 0, ScramExchanges::unknown_user_message(view.request_id));
+        logons_unknown_comp_id_counter_.increment();
         return;
     }
 
@@ -216,9 +232,11 @@ void AuthenticationThread::handle_authentication_proof(const pubsub_itc_fw::Conn
     }
 
     if (answer.outcome == pubsub_itc_fw_app::AuthenticationOutcome::Granted) {
+        logons_granted_counter_.increment();
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "AuthenticationThread: AuthenticationResult Granted request_id={} comp_id={} conn_id={}",
                    view.request_id, answer.comp_id, connection_id.get_value());
     } else {
+        logons_wrong_password_counter_.increment();
         // At Info: a wrong password is the member's doing, and is handled.
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                    "AuthenticationThread: ClientProof verification failed (proof of {} bytes) request_id={} comp_id={} conn_id={} -- BadPassword",

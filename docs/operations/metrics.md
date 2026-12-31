@@ -605,6 +605,12 @@ the `scope` label.
 | `reactor_lap_nanoseconds` | histogram | The reactor; scope `reactor` | Nanoseconds between one look for work and the next, during which nothing is noticed |
 | `wal_append_nanoseconds` | histogram | The sequencer; scope `sequencer_thread` | Nanoseconds spent committing one record to the write-ahead log, on the leader and the follower alike: the sequencer's thread is the only one that writes it |
 | `sequencer_gateway_protocols_down` | gauge | The leading sequencer; scope `sequencer_thread` | How many protocols, FIX and binary, have had no gateway instance up for longer than `[recovery] gateway_outage_alarm_after_seconds`. Expected to be 0 |
+| `sequencer_wal_bytes`, `sequencer_wal_disk_free_bytes`, `sequencer_wal_disk_needed_bytes` | gauge | Both sequencers; scope `sequencer_thread` | The size of this instance's WAL; the bytes free on its disk; and about how many more the WAL needs for the rest of the day, if as many orders arrive as the venue is configured to take. Set at start-up and then every `wal.check_interval_seconds`, which is 30. The third is worked out from the configured size of a command until enough commands have been recorded to judge by |
+| `arbiter_active`, `arbiter_other_voters_connected`, `arbiter_may_be_behind` | gauge | Both arbiters; scope `arbiter_thread` | 1 on the active arbiter; how many of the other arbiter and the witness this one is connected to, expected to be 2; and 1 while an active arbiter answers no lease request because it may lack a statement the other confirmed, expected to be 0 |
+| `arbiter_leases_granted_total`, `arbiter_leases_refused_total`, `arbiter_leader_changes_total`, `arbiter_statement_writes_failed_total` | counter | Both arbiters; scope `arbiter_thread` | Leases granted to sequencers and matching engines, renewals included, and refused; grants to an instance other than the last one granted to in its pair, the first in each pair included; and failures to write the leaders' statements to disk. The first three rise only on the active arbiter |
+| `witness_arbiters_connected` | gauge | The witness; scope `witness_thread` | How many arbiters are connected to it. Expected to be 2 |
+| `witness_votes_granted_total`, `witness_votes_refused_total` | counter | The witness; scope `witness_thread` | Votes given to an arbiter to be active, renewals included, and refused |
+| `authentication_logons_granted_total`, `authentication_logons_wrong_password_total`, `authentication_logons_unknown_comp_id_total` | counter | Both authentication services; scope `authentication_thread` | Members whose password was found to be right; requests refused for a wrong password; and requests naming a comp id the venue does not know |
 | `throttled_new_orders_total`, `throttled_amends_total`, `throttled_cancels_total` | counter | Both order gateways; scope `gateway_thread` | Orders, amends and cancels refused because the session had reached its limit per second |
 | `gateway_orders_received_total`, `gateway_execution_reports_sent_total`, `gateway_execution_reports_dropped_total`, `gateway_orders_refused_total`, `gateway_sessions_established_total`, `gateway_sessions_lost_total`, `gateway_gap_fills_sent_total` | counter | Both order gateways, through `GatewayProgressMetrics`; scope `gateway_thread`. The binary gateway sends no gap fills, so its last counter stays at zero | New orders taken from members; execution reports delivered, and dropped because the member's session had gone; new orders refused because the venue could not process orders; member sessions that logged on, and connections that closed; gap fills sent in answer to a resend request. `perf_run.py` and `callgrind_run.py` read them to decide when a run has finished: in a run of new orders alone, every order has been answered when reports sent, reports dropped and orders refused together reach the orders received |
 | `gateway_sessions_awaiting_resend`, `gateway_oldest_open_gap_start_timestamp_seconds` | gauge | The FIX order gateway; scope `gateway_thread` | The member sessions whose orders are not processed because their numbering has a gap the gateway has asked them to fill, and when the oldest of those gaps began, in seconds since the epoch, 0 when none is open. A dashboard shows the time now less the second, which climbs while a member is stuck; the gateway ends a session whose gap is not filled within fifteen seconds. Set when a gap opens or closes and when a session goes. The binary gateway has no sequence numbers to fall behind on, and does not register them |
@@ -659,9 +665,11 @@ against.
 |---|---|
 | `TradingWithoutAStandbySequencer` | A sequencer has led without waiting for its follower, for any reason, for 30 seconds. A few seconds of it are normal after a start or a change of leader |
 | `EveryGatewayOfAProtocolIsDown` | The leading sequencer says that no FIX gateway, or no binary gateway, has been up for `[recovery] gateway_outage_alarm_after_seconds` |
+| `NoArbiterIsActive` | An arbiter is up, and for 30 seconds none has been active. Trading goes on, but a leader that failed could not be replaced |
+| `WalDiskTooSmallForTheDay` | For a minute, the disk holding a sequencer's WAL has had less room than the rest of the day may need |
 
 `release.py` puts the file in a release, and `devenv.py` names it in the configuration it writes for Prometheus. The dashboard
-that `scripts/make_grafana_dashboard.py` writes shows both gauges and the alerts raised now at the top of the page. Prometheus
+that `scripts/make_grafana_dashboard.py` writes shows the first two alerts' gauges and the alerts raised now at the top of the page, and the figures behind the other two below them. Prometheus
 only decides that an alert is raised; sending it to a person's telephone or mailbox needs Prometheus's Alertmanager or Grafana's own notifications, which
 each site sets up for itself.
 
@@ -690,7 +698,7 @@ that seam if it turns out to be wanted.
 
 - **Several components set no `metrics_scope`.** Both order gateways, the matching engine and
   the sequencer are opted in; the arbiter, witness, authentication services, matching engine
-  publisher and topic probe are not, so they expose only the reactor's series.
+  publisher and topic probe are not, so they expose only the reactor's series and the metrics listed for them above.
 - **Bucket boundaries beyond the gateway histogram**, for any later latency metric.
 - **Scrape interval and retention**, and whether a Prometheus server is deployed alongside
   the venue or scrapes from outside it.

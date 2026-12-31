@@ -2082,6 +2082,9 @@ class Scenario(NamedTuple):
     # standby (BUG-0251; docs/availability/a_gateway_limits_its_unanswered_commands.md). Decided from test events. See
     # run_scenario's "orders offered faster than the venue answers them" block.
     assert_overload_keeps_leaders_and_standbys: bool = False
+    # Whether the voters, the authentication services and the leading sequencer must report on their metrics ports what happened
+    # when the active arbiter died.
+    assert_components_report_after_arbiter_death: bool = False
 
 
 # ── helpers shared by scenario definitions ────────────────────────────────────
@@ -2267,6 +2270,7 @@ _SCENARIOS: list[Scenario] = [
     Scenario(
         number=2,
         short_name="primary_arbiter_death",
+        assert_components_report_after_arbiter_death=True,
         me_ha=True,
         recovery_on_primary=True,
         description="Death of primary arbiter",
@@ -10652,8 +10656,8 @@ def installed_toml_section_value(config: Path, section: str, key: str) -> str:
     return ""  # unreachable; die() exits
 
 
-def sequencer_metric(config: Path, name: str) -> str:
-    """The value of the metric called name, as the sequencer whose deployed configuration is config serves it on its
+def component_metric(config: Path, name: str) -> str:
+    """The value of the metric called name, as the component whose deployed configuration is config serves it on its
     metrics port, or "absent" if it serves no such metric."""
     metrics_port = installed_toml_section_value(config, "metrics", "listen_port")
     with urllib.request.urlopen(f"http://127.0.0.1:{metrics_port}/metrics", timeout=5) as response:
@@ -10663,16 +10667,45 @@ def sequencer_metric(config: Path, name: str) -> str:
     return "absent"
 
 
+def check_components_report_after_arbiter_death(etc_dir: Path) -> None:
+    """Checks what the voters, an authentication service and the leading sequencer report on their metrics ports once the active
+    arbiter has died and the other has taken its place (docs/bug_list.md, BUG-0069)."""
+    arbiter = etc_dir / "arbiter" / "arbiter_secondary.toml"
+    witness = etc_dir / "witness" / "witness.toml"
+    sequencer = etc_dir / "sequencer" / "sequencer_primary.toml"
+    wanted = [(arbiter, "arbiter_active", 1.0), (arbiter, "arbiter_other_voters_connected", 1.0), (arbiter, "arbiter_leases_granted_total", None),
+              (arbiter, "arbiter_leader_changes_total", None), (witness, "witness_arbiters_connected", 1.0),
+              (witness, "witness_votes_granted_total", None), (sequencer, "sequencer_wal_bytes", None),
+              (sequencer, "sequencer_wal_disk_free_bytes", None), (sequencer, "sequencer_wal_disk_needed_bytes", None)]
+    # An arbiter that has just become active grants no lease for one lease period, because it does not know what the other had
+    # promised, so the figures are waited for.
+    deadline = time.monotonic() + 15.0
+    for config, name, expected in wanted:
+        while True:
+            value = component_metric(config, name)
+            reached = value != "absent" and (float(value) == expected if expected is not None else float(value) > 0)
+            if reached or time.monotonic() >= deadline:
+                break
+            time.sleep(0.2)
+        if not reached:
+            die(f"metrics: {name} of {config.stem} is {value}, and {'more than 0' if expected is None else expected} was expected")
+    services = [etc_dir / "authentication_service" / f"authentication_service_{instance}.toml" for instance in ("a", "b")]
+    granted = [component_metric(service, "authentication_logons_granted_total") for service in services]
+    if "absent" in granted or sum(float(value) for value in granted) <= 0:
+        die(f"metrics: the authentication services report {granted} logons granted, though a member has logged on")
+    log("  the arbiter, the witness, the authentication services and the sequencer report what happened on their metrics ports -- OK")
+
+
 def sequencer_running_alone_gauge(config: Path) -> str:
     """The value of the gauge sequencer_running_alone, or "absent". It reads 1 while that sequencer leads and commits orders
     without waiting for its follower, for any reason, and 0 otherwise."""
-    return sequencer_metric(config, "sequencer_running_alone")
+    return component_metric(config, "sequencer_running_alone")
 
 
 def sequencer_wal_syncs_without_follower(config: Path) -> float:
     """How many times the sequencer whose deployed configuration is config has synced its WAL to disk while it led without
     waiting for its follower (docs/bug_list.md, BUG-0135). Fails the test if the sequencer does not serve the counter."""
-    value = sequencer_metric(config, "sequencer_wal_syncs_without_follower_total")
+    value = component_metric(config, "sequencer_wal_syncs_without_follower_total")
     if value == "absent":
         die(f"the sequencer configured by {config} serves no sequencer_wal_syncs_without_follower_total counter")
     return float(value)
@@ -13131,7 +13164,7 @@ def check_every_fix_gateway_lost(prefix: Path, args, proc_by_name: dict, app_pro
         return component_event(leader, "sequencer_test_events", message, since, timeout, settle=settle, protocol=fix_protocol)
 
     def protocols_down() -> float:
-        return float(sequencer_metric(config, "sequencer_gateway_protocols_down"))
+        return float(component_metric(config, "sequencer_gateway_protocols_down"))
 
     began = _TEST_EVENTS.mark()
     if not has_happened(expect_connection_made("fix_order_gateway_b", leader), _LOGON_TIMEOUT):
@@ -14182,6 +14215,9 @@ def run_scenario(scenario: Scenario, args) -> bool:
             if scenario.assert_orders_that_waited_in_the_log_reach_engine and name in ("sequencer_primary", "sequencer_secondary"):
                 config = config_with_few_held_orders(config)
                 log(f"  {name} holds at most {_FEW_HELD_ORDERS} orders while it waits for its follower or a voter")
+            if scenario.assert_components_report_after_arbiter_death and name == "sequencer_primary":
+                config = config_with_values(config, {("wal", "check_interval_seconds"): "1"}, config.with_name(config.stem + "_quick_wal_check.toml"))
+                log(f"  {name} looks at the size of its WAL and the room on its disk every second")
             if scenario.quick_authentication_heartbeats and name == "fix_order_gateway_a":
                 config = config_with_values(config, {("timeouts", "authentication_heartbeat_interval"): f'"{_QUICK_AUTHENTICATION_HEARTBEAT}"'},
                                             config.with_name(config.stem + "_quick_heartbeats.toml"))
@@ -20804,6 +20840,10 @@ def run_scenario(scenario: Scenario, args) -> bool:
         if scenario.assert_reports_lost_on_their_way_are_sent_again:
             check_reports_lost_on_their_way_are_sent_again(me_log.stem, gateway_listen_port(prefix, "a"), member_proc)
             member_proc = None
+
+        # ── What the quieter components report ────────────────────────────────
+        if scenario.assert_components_report_after_arbiter_death:
+            check_components_report_after_arbiter_death(prefix / "etc")
 
         # ── Engines whose settings differ ─────────────────────────────────────
         # Phase 7 step 2. The two engines exchange their settings when they connect, and the one that leads, finding its

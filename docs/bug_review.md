@@ -8,12 +8,12 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 29 open entries, and each is judged below. The figures:
+There are 28 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
 | Breach of a named principle | 2: BUG-0119, BUG-0410; and 1 more if its cause proves to be in the venue: BUG-0184 |
-| Partly done | 3: BUG-0121, BUG-0283, BUG-0069 |
+| Partly done | 2: BUG-0121, BUG-0283 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
@@ -106,7 +106,6 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0283](bug_list.md#bug_0283) | Parts of the library are not reached by any test; the venue runs them every day |
 | [BUG-0104](bug_list.md#bug_0104), [BUG-0280](bug_list.md#bug_0280) | Each is a question about performance or memory ordering to measure or check; none has shown a wrong result |
 | [BUG-0296](bug_list.md#bug_0296), [BUG-0267](bug_list.md#bug_0267), [BUG-0301](bug_list.md#bug_0301), [BUG-0311](bug_list.md#bug_0311), [BUG-0312](bug_list.md#bug_0312) | Each is in a test, a script, a model check or the build, not in the venue |
-| [BUG-0069](bug_list.md#bug_0069) | The arbiters, the witness and the authentication services report no metrics; their state is in their logs and test events |
 | [BUG-0322](bug_list.md#bug_0322) | The security matters it lists are to be decided before a production deployment, which this release is not |
 
 ## How each entry is judged
@@ -240,13 +239,11 @@ a time.
 
 ## 8. Operations, deployment and metrics
 
-Three entries.
+Two entries.
 
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
-| [BUG-0069](bug_list.md#bug_0069): the arbiters, the witness and the authentication services report no metrics of their own | **Partly done** | The sequencer registers its metrics, among them `sequencer_running_alone` and the measures of a slow disk. The arbiter, the witness and the authentication service register none of their own | Metrics for the arbiters (which is active, leases granted and refused, statements held) and the witness |
 | [BUG-0060](bug_list.md#bug_0060): microbursts are not measured | **New requirement** | Nothing measures them | Place in the order of work |
 | [BUG-0322](bug_list.md#bug_0322): what the venue does about certificates, secrets, outages of the authentication service and administrators' rights is not decided | **Decision needed** | The security chapter specifies authentication only; its section "Matters not yet decided" lists the five questions | Andrew's answer to each, then requirements in the security chapter |
 
-**Recommended order in this area.** BUG-0069's remainder first. BUG-0266 is small now that the subscription
-exists.
+**Recommended order in this area.** BUG-0322 first, because it needs decisions before anything can be built.

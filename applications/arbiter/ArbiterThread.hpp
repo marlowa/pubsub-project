@@ -15,7 +15,9 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/CounterHandle.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TopicSubscriberThread.hpp>
@@ -196,6 +198,19 @@ class ArbiterThread : public pubsub_itc_fw::TopicSubscriberThread {
     // The instance last refused a lease in each pair, and why, so that the test is told once of an instance that goes on
     // asking.
     std::map<int32_t, std::pair<int64_t, pubsub_itc_fw::LeaseRefusalReason>> last_refused_to_;
+
+    // What this arbiter reports on its metrics port (docs/operations/metrics.md). Each does nothing when metrics are disabled.
+    pubsub_itc_fw::GaugeHandle active_gauge_;
+    pubsub_itc_fw::GaugeHandle other_voters_connected_gauge_;
+    pubsub_itc_fw::GaugeHandle may_be_behind_gauge_;
+    pubsub_itc_fw::CounterHandle leases_granted_counter_;
+    pubsub_itc_fw::CounterHandle leases_refused_counter_;
+    pubsub_itc_fw::CounterHandle leader_changes_counter_;
+    pubsub_itc_fw::CounterHandle statement_writes_failed_counter_;
+
+    void register_metrics();
+    /// Sets the gauge of how many of the two other voters, the other arbiter and the witness, this arbiter is connected to.
+    void report_other_voters_connected();
 
     pubsub_itc_fw::ConnectionID peer_active_connection() const;
     void adopt_role(ArbiterRole new_role);

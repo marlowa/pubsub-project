@@ -167,6 +167,32 @@ panels.append({
                 "stateFilter": {"firing": True, "pending": True, "noData": False, "normal": False, "error": True}},
 })
 
+panels.append(stat(
+    "The voters — one arbiter active, and each connected to the others",
+    [tgt(f'arbiter_active{{{APP}}}', "{{component}} active", "A"),
+     tgt(f'arbiter_other_voters_connected{{{APP}}}', "{{component}}: other voters connected, of 2", "B"),
+     tgt(f'witness_arbiters_connected{{{APP}}}', "{{component}}: arbiters connected, of 2", "C"),
+     tgt(f'arbiter_may_be_behind{{{APP}}}', "{{component}}: active but answering nobody", "D")],
+    h=8,
+    desc="The arbiters and the witness decide which sequencer and which matching engine lead. With one of the three down trading goes on, "
+         "but a second failure among them would leave no arbiter active."))
+
+panels.append(ts(
+    "Logons — answers from the authentication services",
+    [tgt(f'increase(authentication_logons_granted_total{{{APP}}}[$__rate_interval])', "{{component}} granted", "A"),
+     tgt(f'increase(authentication_logons_wrong_password_total{{{APP}}}[$__rate_interval])', "{{component}} wrong password", "B"),
+     tgt(f'increase(authentication_logons_unknown_comp_id_total{{{APP}}}[$__rate_interval])', "{{component}} unknown comp id", "C")],
+    unit="short", h=8,
+    desc="A steady rise in wrong passwords may be somebody trying to guess one."))
+
+panels.append(ts(
+    "The WAL's disk — free space, and what the rest of the day may need",
+    [tgt(f'sequencer_wal_disk_free_bytes{{{APP}}}', "{{component}} free", "A"),
+     tgt(f'sequencer_wal_disk_needed_bytes{{{APP}}}', "{{component}} may still need", "B"),
+     tgt(f'sequencer_wal_bytes{{{APP}}}', "{{component}} WAL so far", "C")],
+    w=24, unit="bytes", h=8,
+    desc="The WAL is never trimmed during the day. If the free space falls below what the rest of the day may need, make room on the disk."))
+
 # --- the ITC hand-off: the new instrumentation, and the point of the exercise ---
 panels.append(heat(
     "ITC hop — $component — queue wait + wakeup",
