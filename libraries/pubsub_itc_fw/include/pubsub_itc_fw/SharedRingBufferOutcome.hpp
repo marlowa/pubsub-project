@@ -31,7 +31,7 @@ enum class SharedRingBufferDamage : int8_t {
     /// The mark is for a later message than the next one, which has therefore been overwritten.
     LaterMark,
     ImpossibleLength,
-    /// The header's check value does not come from the message's position and length.
+    /// The header's check value does not come from the message's position, length and content.
     WrongCheckValue,
     /// The slots were reserved again while the message was being copied out, so the copy may be of two messages.
     ReservedAgainWhileCopying,

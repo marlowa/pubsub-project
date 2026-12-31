@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <array>
 #include <atomic>
 #include <new>
 
@@ -42,7 +41,6 @@ class SharedRingBufferSenderPart {
     static constexpr int64_t header_words = 2;
     static constexpr int64_t header_bytes = header_words * 8;
     static constexpr int64_t smallest_slot_count = 2;
-    static constexpr size_t most_writers = 2;
 
     ~SharedRingBufferSenderPart() = default;
     SharedRingBufferSenderPart(const SharedRingBufferSenderPart&) = delete;
@@ -88,18 +86,22 @@ class SharedRingBufferSenderPart {
     }
 
     /**
-     * @brief The check value of a header. It depends on the position, so that a header left from an earlier message is
-     *        refused, and on the length, so that a damaged length is. It is not zero for a position and length of zero, so that
-     *        memory never written to is not taken for a header.
+     * @brief The check value of a message. It depends on the position, so that a header left from an earlier message is
+     *        refused, on the length, so that a damaged length is, and on the content, so that a damaged message is, or one
+     *        made of parts of two. It is not zero for memory never written to.
+     *
+     * It is a guard against accidents. Whoever can write the message can work it out.
+     *
      * @param[in] position Where the message starts.
      * @param[in] length Its length in bytes.
+     * @param[in] content_checksum The CRC-32C of its content.
      */
-    [[nodiscard]] static uint64_t check_value(int64_t position, int64_t length) {
+    [[nodiscard]] static uint64_t check_value(int64_t position, int64_t length, uint32_t content_checksum) {
         // Every bit of either number changes about half the bits of the result (the final steps of the SplitMix64 generator).
         uint64_t mixed = (static_cast<uint64_t>(position + 1) * 0x9e3779b97f4a7c15ULL) ^ static_cast<uint64_t>(length);
         mixed = (mixed ^ (mixed >> 30U)) * 0xbf58476d1ce4e5b9ULL;
         mixed = (mixed ^ (mixed >> 27U)) * 0x94d049bb133111ebULL;
-        return mixed ^ (mixed >> 31U);
+        return mixed ^ (mixed >> 31U) ^ content_checksum;
     }
 
     /// The marks. A mark holds one more than the position of the complete message starting in its slot, and zero if there has been none.
@@ -137,12 +139,12 @@ class SharedRingBufferSenderPart {
     std::atomic<int64_t> layout_version{current_layout_version};
     std::atomic<int64_t> slot_count_when_made;
 
-    /// Up to which position slots have been reserved, for the reader to see. A copy: the writers reserve from a position in
-    /// their own program's memory, so that damage here cannot make them overwrite messages that have not been read.
+    /// Up to which position slots have been reserved, for the reader to see. A copy: the writer reserves from a position in
+    /// its own memory, so that damage here cannot make it overwrite messages that have not been read.
     alignas(slot_bytes) std::atomic<int64_t> published_reserved_position{0};
 
-    /// For each writer, whether it is about to sleep, or sleeping, until there is room.
-    alignas(slot_bytes) std::array<std::atomic<bool>, most_writers> writer_waits_for_room{};
+    /// Whether the writer is about to sleep, or sleeping, until there is room.
+    alignas(slot_bytes) std::atomic<bool> writer_waits_for_room{false};
 
   private:
     explicit SharedRingBufferSenderPart(int64_t slot_count) : slot_count_when_made(slot_count) {}

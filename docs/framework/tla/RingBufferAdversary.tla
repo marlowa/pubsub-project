@@ -4,41 +4,46 @@
 (* specification, with everything that can go wrong allowed at any step. A *)
 (* message takes one slot. The adversary may:                              *)
 (*   - hold any thread up for ever between any two steps;                  *)
-(*   - complete messages in another order than their room was reserved;    *)
+(*   - hand the writing over from one thread to another between any two     *)
+(*     messages;                                                           *)
 (*   - delay the moment a write is seen by other threads;                  *)
 (*   - wake any thread for no reason;                                      *)
 (*   - kill either program, or have a writer that may not wait close the   *)
 (*     connection because the ring buffer is full.                         *)
-(* A writer in Waiters sleeps when the ring buffer is full. The others     *)
-(* close the connection.                                                   *)
+(* One thread at a time writes: the owner. A writer in Waiters sleeps when *)
+(* the ring buffer is full. The others close the connection.               *)
 (*                                                                         *)
 (* With Damages = 1 it may also overwrite one value in the memory with any *)
-(* other, at any step: a mark, the position in a header, the published     *)
-(* reserved position, the reader's position, or the flag of any thread.    *)
+(* other, at any step: a mark, the position in a header, the content of a  *)
+(* message, the published reserved position, the reader's position, or the *)
+(* flag of any thread.                                                     *)
 (* Then a thread that sleeps wakes by itself now and then, and the reader  *)
 (* closes the connection if a reserved message stays incomplete. With      *)
 (* WriterStops a writer stops for ever at any step instead.                *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS Writers, Waiters, Slots, Messages,
+    OneAtATime,      \* TRUE: a thread writes only while it is the owner
+    HandOvers,       \* how often the writing is handed over by a thread that has more to send
     InOrder,         \* TRUE: a write is seen before the thread's next read (memory_order_seq_cst)
     MarkAfterMessage,\* TRUE: a mark is never seen before the message it marks (a release store)
     LookAgain, Spurious,
     Damages,         \* how many times a value is overwritten, or a writer stops
     WriterStops,     \* TRUE: a writer stops for ever, and its program goes on, instead of a value being overwritten
-    CheckHeader, CheckAfterCopy, CheckOwnPosition, TimeLimit, WakeByItself, PublishWhenFull \* the rules that answer for damage
+    CheckHeader, CheckContent, CheckAfterCopy, CheckOwnPosition, TimeLimit, WakeByItself \* the rules that answer for damage
 Reader == "reader"
 Threads == Writers \cup {Reader}
 Empty == <<"empty", 0, 99>>   \* 99: no position, because memory never written to has no right check value
+Damaged == 0          \* the content of a message that has been overwritten: no message has this number
 Total == Cardinality(Writers) * Messages
-VARIABLES published, left, last,
+VARIABLES owner, handed, published, left, last,
     reserved, slot, mark, readTo, flag, buffer, signal, pc, sent, pos, saw, next, got, received, tell, died, told, order, due
-vars == <<published, left, last, reserved, slot, mark, readTo, flag, buffer, signal, pc, sent, pos, saw, next, got, received, tell, died, told, order, due>>
+vars == <<owner, handed, published, left, last, reserved, slot, mark, readTo, flag, buffer, signal, pc, sent, pos, saw, next, got, received, tell, died, told, order, due>>
 Go(t, step) == pc' = [pc EXCEPT ![t] = step]
 Idx(p) == p % Slots
 
 Init ==
-    /\ published = 0 /\ left = Damages /\ last = [w \in Writers |-> 0]
+    /\ owner \in Writers /\ handed = 0 /\ published = 0 /\ left = Damages /\ last = 0
     /\ reserved = 0 /\ readTo = 0 /\ next = 0 /\ got = Empty
     /\ slot = [i \in 0..(Slots-1) |-> Empty] /\ mark = [i \in 0..(Slots-1) |-> 0]
     /\ flag = [t \in Threads |-> FALSE] /\ buffer = [t \in Threads |-> <<>>] /\ signal = [t \in Threads |-> FALSE]
@@ -84,6 +89,7 @@ WakeForNothing(t) ==
 
 LookAtQueue(t) ==
     /\ pc[t] = "queue"
+    /\ (OneAtATime /\ t \in Writers) => (owner = t \/ died # "none" \/ sent[t] = Messages)
     /\ told' = [told EXCEPT ![t] = died # "none"]
     /\ Go(t, IF t \in Writers /\ (died # "none" \/ sent[t] = Messages) THEN "stopped" ELSE "look")
     /\ UNCHANGED <<published, left, last, reserved, slot, mark, readTo, flag, buffer, signal, sent, pos, saw, next, got, received, tell, died, order, due>>
@@ -97,25 +103,20 @@ WLook(w) ==
 Close(who, w) == buffer[w] = <<>> /\ (IF died = "none" THEN End(who, {}) ELSE UNCHANGED <<died, due, signal>>)
 WRoom(w) == \* saw: the reader's position read before; pos: the reserved position read now
     /\ pc[w] = "room" /\ MayRead(w)
-    /\ IF saw[w] < last[w] \/ saw[w] > reserved
+    /\ IF saw[w] < last \/ saw[w] > reserved
        THEN Go(w, "queue") /\ Close("damage", w) /\ UNCHANGED <<last, pos>>
-       ELSE /\ last' = [last EXCEPT ![w] = saw[w]]
+       ELSE /\ last' = saw[w]
             /\ IF reserved < saw[w] + Slots THEN Go(w, "reserve") /\ pos' = [pos EXCEPT ![w] = reserved] /\ UNCHANGED <<died, due, signal>>
                ELSE IF w \in Waiters THEN Go(w, "set_flag") /\ UNCHANGED <<died, due, signal, pos>>
                ELSE Go(w, "queue") /\ Close("closed", w) /\ UNCHANGED pos
-    /\ published' = IF /\ PublishWhenFull /\ saw[w] >= last[w] /\ saw[w] <= reserved
-                       /\ reserved >= saw[w] + Slots /\ published < reserved
-                    THEN reserved ELSE published
-    /\ UNCHANGED <<left, reserved, slot, mark, readTo, flag, buffer, sent, saw, next, got, received, tell, told, order>>
-WReserve(w) == \* a compare-and-exchange, which also makes the thread's earlier writes seen
-    /\ pc[w] = "reserve" /\ buffer[w] = <<>>
-    /\ IF reserved = pos[w]
-       THEN reserved' = reserved + 1 /\ order' = Append(order, <<w, sent[w] + 1, reserved>>) /\ Go(w, "publish")
-       ELSE UNCHANGED <<reserved, order>> /\ Go(w, "look")
+    /\ UNCHANGED <<published, left, reserved, slot, mark, readTo, flag, buffer, sent, saw, next, got, received, tell, told, order>>
+WReserve(w) == \* in the sending program's own memory
+    /\ pc[w] = "reserve" /\ Go(w, "publish")
+    /\ reserved' = pos[w] + 1 /\ order' = Append(order, <<w, sent[w] + 1, pos[w]>>)
     /\ UNCHANGED <<published, left, last, slot, mark, readTo, flag, buffer, signal, sent, pos, saw, next, got, received, tell, died, told, due>>
 WPublish(w) ==
-    /\ pc[w] = "publish" /\ Go(w, "write")
-    /\ published' = IF published < pos[w] + 1 THEN pos[w] + 1 ELSE published
+    /\ pc[w] = "publish" /\ MayRead(w) /\ Go(w, "write")
+    /\ published' = pos[w] + 1
     /\ UNCHANGED <<left, last, reserved, slot, mark, readTo, flag, buffer, signal, sent, pos, saw, next, got, received, tell, died, told, order, due>>
 WWrite(w) ==
     /\ pc[w] = "write"
@@ -143,7 +144,7 @@ RLook ==
 \* The header and the content are one step here. RingBufferDamage.tla has them apart.
 RCopy ==
     /\ pc[Reader] = "copy" /\ got' = slot[Idx(next)]
-    /\ Go(Reader, IF CheckHeader /\ slot[Idx(next)][3] # next THEN "refuse" ELSE "after_copy")
+    /\ Go(Reader, IF (CheckHeader /\ slot[Idx(next)][3] # next) \/ (CheckContent /\ slot[Idx(next)][2] = Damaged) THEN "refuse" ELSE "after_copy")
     /\ UNCHANGED <<published, left, last, reserved, slot, mark, readTo, flag, buffer, signal, sent, pos, saw, next, received, tell, died, told, order, due>>
 RAfterCopy ==
     /\ pc[Reader] = "after_copy" /\ Go(Reader, IF CheckAfterCopy /\ published > next + Slots THEN "refuse" ELSE "tell")
@@ -202,20 +203,36 @@ Damage ==
     /\ ~WriterStops /\ left > 0 /\ died = "none" /\ left' = left - 1
     /\ \/ \E i \in 0..(Slots-1), v \in 0..(Total+1) : mark[i] # v /\ mark' = [mark EXCEPT ![i] = v] /\ UNCHANGED <<slot, published, readTo, flag>>
        \/ \E i \in 0..(Slots-1), v \in 0..Total : slot[i][3] # v /\ slot' = [slot EXCEPT ![i][3] = v] /\ UNCHANGED <<mark, published, readTo, flag>>
+       \/ \E i \in 0..(Slots-1) : slot' = [slot EXCEPT ![i][2] = Damaged] /\ UNCHANGED <<mark, published, readTo, flag>>
        \/ \E v \in 0..(Total+1) : published # v /\ published' = v /\ UNCHANGED <<slot, mark, readTo, flag>>
        \/ \E v \in 0..(Total+1) : readTo # v /\ readTo' = v /\ UNCHANGED <<slot, mark, published, flag>>
        \/ \E t \in Threads : flag' = [flag EXCEPT ![t] = ~@] /\ UNCHANGED <<slot, mark, published, readTo>>
     /\ UNCHANGED <<last, reserved, buffer, signal, pc, sent, pos, saw, next, got, received, tell, died, told, order, due>>
+
+\* The writing passes to another thread, by a message on its queue, which makes what the first has written seen. Not more than so
+\* many times, because otherwise two threads could hand it to and fro for ever and send nothing.
+HandOver(w) ==
+    /\ owner = w /\ died = "none" /\ buffer[w] = <<>>
+    /\ \/ pc[w] = "queue" /\ sent[w] < Messages /\ handed < HandOvers /\ handed' = handed + 1
+       \/ pc[w] = "stopped" /\ UNCHANGED handed
+    /\ \E other \in Writers : sent[other] < Messages /\ other # w /\ owner' = other
+    /\ UNCHANGED <<published, left, last, reserved, slot, mark, readTo, flag, buffer, signal, pc, sent, pos, saw, next, got, received, tell, died, told, order, due>>
+OtherThanHandOver == UNCHANGED <<owner, handed>>
 
 Step(t) ==
     /\ Alive(t)
     /\ \/ LookAtQueue(t) \/ SetFlag(t) \/ Wake(t) \/ ClearFlag(t)
        \/ t \in Writers /\ (WLook(t) \/ WRoom(t) \/ WReserve(t) \/ WPublish(t) \/ WWrite(t) \/ WSeeFlag(t) \/ WLookAgain(t))
        \/ t = Reader /\ (RLook \/ RCopy \/ RAfterCopy \/ RRefuse \/ RTell \/ RSeeUsed \/ RSeeFlags \/ RLookAgain)
-Next == (\E t \in Threads : Step(t) \/ Seen(t) \/ WakeForNothing(t)) \/ (\E t \in Threads : WakesByItself(t)) \/ RTimeLimit \/ Damage \/ (\E w \in Writers : Stop(w))
-        \/ Die("reader", {Reader}) \/ Die("writers", Writers)
-Spec == Init /\ [][Next]_vars /\ \A t \in Threads : WF_vars(Step(t)) /\ WF_vars(Seen(t)) /\ WF_vars(WakesByItself(t))
-             /\ SF_vars(RTimeLimit) \* strong, because the time passes though the reader wakes now and then
+Next == \/ \E w \in Writers : HandOver(w)
+        \/ /\ OtherThanHandOver
+           /\ \/ \E t \in Threads : Step(t) \/ Seen(t) \/ WakeForNothing(t) \/ WakesByItself(t)
+              \/ RTimeLimit \/ Damage \/ \E w \in Writers : Stop(w)
+              \/ Die("reader", {Reader}) \/ Die("writers", Writers)
+Spec == Init /\ [][Next]_vars /\ \A t \in Threads : WF_vars(Step(t) /\ OtherThanHandOver) /\ WF_vars(Seen(t) /\ OtherThanHandOver)
+                                                      /\ WF_vars(WakesByItself(t) /\ OtherThanHandOver)
+             /\ \A w \in Writers : WF_vars(HandOver(w) /\ pc[w] = "stopped")
+             /\ SF_vars(RTimeLimit /\ OtherThanHandOver) \* strong, because the time passes though the reader wakes now and then
 
 InOrderAndWhole == Len(received) <= Len(order) /\ \A i \in 1..Len(received) : received[i] = order[i]
 NothingCompleteLeftBehind == (pc[Reader] = "stopped" /\ left = Damages) => Len(received) >= due
@@ -227,9 +244,9 @@ WriterNeverForgotten ==
       /\ pc[Reader] = "asleep" /\ ~signal[Reader] /\ buffer[Reader] = <<>> /\ reserved = next)
 \* A connection is closed for damage only when there has been damage.
 NeverClosedForNothing == left = Damages => died # "damage"
-\* The other writers have done all they had to, and nothing published waits.
+\* The other writers have done all they had to or wait for a turn that will not come, and nothing published waits.
 NothingHeldUp == /\ \E w \in Writers : pc[w] = "stuck"
-                 /\ \A w \in Writers : pc[w] \in {"stopped", "stuck"}
+                 /\ \A w \in Writers : pc[w] \in {"stopped", "stuck"} \/ (owner # w /\ pc[owner] = "stuck")
                  /\ published = next
 EveryMessageTaken == <>(died # "none" \/ Len(received) = Total \/ NothingHeldUp)
 EndIsNoticed == (died # "none") ~> \A t \in Threads : ~Alive(t) \/ pc[t] \in {"stopped", "stuck"}

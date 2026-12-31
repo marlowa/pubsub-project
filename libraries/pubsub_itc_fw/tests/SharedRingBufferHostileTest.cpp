@@ -9,6 +9,7 @@
 #include <chrono>
 #include <limits>
 #include <random>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -70,12 +71,12 @@ void write_anything_in_sender_part(SharedRingBufferForTest& buffer, HostileValue
     } else if (choice == 2) {
         buffer.sender_part().published_reserved_position.store(values.near(position));
     } else if (choice == 3) {
-        buffer.sender_part().writer_waits_for_room.at(values.below(SharedRingBufferSenderPart::most_writers)).store(values.below(2) == 0);
+        buffer.sender_part().writer_waits_for_room.store(values.below(2) == 0);
     } else {
         // A forged message that is right in every way but its content.
         const auto length = static_cast<int64_t>(1 + values.below(static_cast<size_t>(SharedRingBufferSenderPart::longest_message(slot_count))));
         buffer.word(position, 0).store(static_cast<uint64_t>(length));
-        buffer.word(position, 1).store(SharedRingBufferSenderPart::check_value(position, length));
+        buffer.word(position, 1).store(buffer.check_value_of(position, length));
         buffer.mark(position).store(position + 1);
     }
 }
@@ -89,8 +90,8 @@ TEST(SharedRingBufferHostileTest, AHostileSenderCanOnlySendFalseMessagesOrBeRefu
         SharedRingBufferForTest buffer(slot_count);
         HostileValues values(static_cast<uint64_t>(round));
         int64_t position = 0;
-        auto reader = buffer.reader({SharedRingBufferForTest::nothing_to_wake, SharedRingBufferForTest::nothing_to_wake},
-                                    [&](SharedRingBufferStep) { write_anything_in_sender_part(buffer, values, position); });
+        auto reader =
+            buffer.reader(SharedRingBufferForTest::nothing_to_wake, [&](SharedRingBufferStep) { write_anything_in_sender_part(buffer, values, position); });
         for (int attempt = 0; attempt < takes_each_round; ++attempt) {
             write_anything_in_sender_part(buffer, values, position);
             const SharedRingBufferTakeOutcome outcome = reader.take();
@@ -132,7 +133,7 @@ TEST(SharedRingBufferHostileTest, AHostileReaderCanOnlyStopTheSender) {
             buffer.reader_part().read_position.store(values.near(position));
             buffer.reader_part().reader_sleeps.store(values.below(2) == 0);
         };
-        auto writer = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](SharedRingBufferStep) { write_anything(); });
+        auto writer = buffer.writer(SharedRingBufferForTest::nothing_to_wake, [&](SharedRingBufferStep) { write_anything(); });
         for (int attempt = 0; attempt < takes_each_round; ++attempt) {
             write_anything();
             const std::vector<uint8_t> message(1 + values.below(static_cast<size_t>(SharedRingBufferSenderPart::longest_message(slot_count))));
@@ -149,6 +150,37 @@ TEST(SharedRingBufferHostileTest, AHostileReaderCanOnlyStopTheSender) {
     }
     EXPECT_GT(sent, rounds / 10);
     EXPECT_GT(refusals, rounds / 10);
+}
+
+TEST(SharedRingBufferHostileTest, AHostileSenderWritingAllTheTimeOnAnotherThreadCanDoNoMore) {
+    constexpr int connections = 400;
+    int messages = 0;
+    for (int connection = 0; connection < connections; ++connection) {
+        SharedRingBufferForTest buffer(slot_count);
+        std::atomic<int64_t> position{0};
+        std::atomic<bool> stop{false};
+        std::thread hostile([&] {
+            HostileValues values(static_cast<uint64_t>(connection));
+            while (!stop.load()) {
+                write_anything_in_sender_part(buffer, values, position.load());
+            }
+        });
+        auto reader = buffer.reader();
+        for (int attempt = 0; attempt < 5000; ++attempt) {
+            const SharedRingBufferTakeOutcome outcome = reader.take();
+            if (outcome == SharedRingBufferTakeOutcome::Damaged) {
+                break;
+            }
+            if (outcome == SharedRingBufferTakeOutcome::Message) {
+                ++messages;
+                EXPECT_LE(reader.message().size(), static_cast<size_t>(SharedRingBufferSenderPart::longest_message(slot_count)));
+                position.store(reader.position());
+            }
+        }
+        stop.store(true);
+        hostile.join();
+    }
+    EXPECT_GT(messages, 0);
 }
 
 } // namespaces

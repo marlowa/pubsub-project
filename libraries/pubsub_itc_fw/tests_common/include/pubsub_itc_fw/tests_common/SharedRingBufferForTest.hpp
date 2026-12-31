@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/SharedRingBufferReader.hpp>
 #include <pubsub_itc_fw/SharedRingBufferReaderPart.hpp>
 #include <pubsub_itc_fw/SharedRingBufferSenderPart.hpp>
@@ -56,12 +57,12 @@ class SharedRingBufferForTest {
         , slot_count_(slot_count)
         , sender_part_(SharedRingBufferSenderPart::create(blocks_.data(), slot_count)) {}
 
-    [[nodiscard]] Writer writer(size_t writer_number, std::function<void()> wake_reader = nothing_to_wake, Observer observer = nothing_to_observe) {
-        return Writer(sender_part_, reader_part_, slot_count_, reserved_position_, writer_number, std::move(wake_reader), std::move(observer));
+    [[nodiscard]] Writer writer(std::function<void()> wake_reader = nothing_to_wake, Observer observer = nothing_to_observe) {
+        return Writer(sender_part_, reader_part_, slot_count_, std::move(wake_reader), std::move(observer));
     }
 
-    [[nodiscard]] Reader reader(Reader::WakeWriters wake_writers = {nothing_to_wake, nothing_to_wake}, Observer observer = nothing_to_observe) {
-        return Reader(sender_part_, reader_part_, slot_count_, longest_message(), std::move(wake_writers), std::move(observer));
+    [[nodiscard]] Reader reader(std::function<void()> wake_writer = nothing_to_wake, Observer observer = nothing_to_observe) {
+        return Reader(sender_part_, reader_part_, slot_count_, longest_message(), std::move(wake_writer), std::move(observer));
     }
 
     [[nodiscard]] int64_t longest_message() const {
@@ -94,9 +95,13 @@ class SharedRingBufferForTest {
     static void nothing_to_observe(SharedRingBufferStep) {}
     static void nothing_loaded(uint64_t) {}
 
-    /// The position up to which slots are reserved, which the writers keep in their own memory.
-    [[nodiscard]] int64_t reserved_position() const {
-        return reserved_position_.load();
+    /// The check value of the message now in the slots at a position, if it were this long, as a hostile program would work it out.
+    [[nodiscard]] uint64_t check_value_of(int64_t position, int64_t length) {
+        std::vector<uint64_t> content(static_cast<size_t>(length + 7) / 8);
+        for (size_t index = 0; index < content.size(); ++index) {
+            content[index] = word(position, SharedRingBufferSenderPart::header_words + static_cast<int64_t>(index)).load();
+        }
+        return SharedRingBufferSenderPart::check_value(position, length, Crc32c::compute(content.data(), static_cast<size_t>(length)));
     }
 
   private:
@@ -108,7 +113,6 @@ class SharedRingBufferForTest {
     int64_t slot_count_;
     SharedRingBufferSenderPart& sender_part_;
     SharedRingBufferReaderPart reader_part_;
-    std::atomic<int64_t> reserved_position_{0};
 };
 
 } // namespaces

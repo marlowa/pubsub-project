@@ -6,13 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
 #include <utility>
 #include <vector>
 
+#include <pubsub_itc_fw/Crc32c.hpp>
 #include <pubsub_itc_fw/PreconditionAssertion.hpp>
 #include <pubsub_itc_fw/SharedRingBufferOutcome.hpp>
 #include <pubsub_itc_fw/SharedRingBufferReaderPart.hpp>
@@ -29,15 +29,13 @@ namespace pubsub_itc_fw {
  *        (docs/framework/shared_memory_between_programs.md).
  *
  * It trusts nothing it finds in the sender's part of the memory. A message is copied out before it is looked at, and is
- * handed on only if its header's check value is right and its slots were not reserved again meanwhile. Once damage has
+ * handed on only if its check value is right and its slots were not reserved again meanwhile. Once damage has
  * been found, no more messages are taken.
  *
  * @tparam Observer Called at each SharedRingBufferStep. For tests: the default does nothing.
  */
 template <typename Observer = NoSharedRingBufferObserver> class SharedRingBufferReader {
   public:
-    using WakeWriters = std::array<std::function<void()>, SharedRingBufferSenderPart::most_writers>;
-
     ~SharedRingBufferReader() = default;
     SharedRingBufferReader(const SharedRingBufferReader&) = delete;
     SharedRingBufferReader& operator=(const SharedRingBufferReader&) = delete;
@@ -47,27 +45,25 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
      * @param[in] reader_part The part of the memory this program writes.
      * @param[in] slot_count The number of slots the ring buffer was made with.
      * @param[in] longest_message The longest message the connection carries. A longer one is taken as damage.
-     * @param[in] wake_writers Wakes each writer. Called on the reading thread, when the writer has said that it waits for room.
+     * @param[in] wake_writer Wakes the writer. Called on the reading thread, when the writer has said that it waits for room.
      * @param[in] observer Called at each step.
      */
     SharedRingBufferReader(const SharedRingBufferSenderPart& sender_part, SharedRingBufferReaderPart& reader_part, int64_t slot_count, int64_t longest_message,
-                           WakeWriters wake_writers, Observer observer = Observer())
+                           std::function<void()> wake_writer, Observer observer = Observer())
         : sender_part_(sender_part)
         , reader_part_(reader_part)
         , marks_(sender_part.marks())
         , words_(sender_part.words(slot_count))
         , slot_count_(slot_count)
         , longest_message_(longest_message)
-        , wake_writers_(std::move(wake_writers))
+        , wake_writer_(std::move(wake_writer))
         , observer_(std::move(observer)) {
         SharedRingBufferSenderPart::check_slot_count(slot_count);
         if (longest_message < 1 || longest_message > SharedRingBufferSenderPart::longest_message(slot_count)) {
             throw PreconditionAssertion("SharedRingBufferReader: the ring buffer cannot hold the longest message", __FILE__, __LINE__);
         }
-        for (const std::function<void()>& wake_writer : wake_writers_) {
-            if (!wake_writer) {
-                throw PreconditionAssertion("SharedRingBufferReader: needs a way to wake each writer", __FILE__, __LINE__);
-            }
+        if (!wake_writer_) {
+            throw PreconditionAssertion("SharedRingBufferReader: needs a way to wake the writer", __FILE__, __LINE__);
         }
         copy_.resize(static_cast<size_t>(longest_message + 7) / 8);
     }
@@ -87,9 +83,6 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         if (length < 1 || length > longest_message_) {
             return damaged(SharedRingBufferDamage::ImpossibleLength);
         }
-        if (check_value != SharedRingBufferSenderPart::check_value(position_, length)) {
-            return damaged(SharedRingBufferDamage::WrongCheckValue);
-        }
         observer_(SharedRingBufferStep::ReaderReadHeader);
         // Each word is read with acquire, so if one was written for a later message, the reserved position read below is at
         // least the one published before that message was written.
@@ -101,11 +94,14 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         if (load(sender_part_.published_reserved_position, std::memory_order_acquire) > position_ + slot_count_) {
             return damaged(SharedRingBufferDamage::ReservedAgainWhileCopying);
         }
+        if (check_value != SharedRingBufferSenderPart::check_value(position_, length, Crc32c::compute(copy_.data(), static_cast<size_t>(length)))) {
+            return damaged(SharedRingBufferDamage::WrongCheckValue);
+        }
         length_ = length;
         position_ += SharedRingBufferSenderPart::slots_for(length);
         store(reader_part_.read_position, position_, std::memory_order_seq_cst);
         observer_(SharedRingBufferStep::ReaderFreedSlots);
-        wake_writers_waiting_for_room();
+        wake_writer_waiting_for_room();
         return SharedRingBufferTakeOutcome::Message;
     }
 
@@ -206,17 +202,15 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
         return SharedRingBufferTakeOutcome::Nothing;
     }
 
-    /// Wakes the writers that wait, once half the slots are free, so that they are not woken for every message.
-    void wake_writers_waiting_for_room() {
+    /// Wakes the writer if it waits, once half the slots are free, so that it is not woken for every message.
+    void wake_writer_waiting_for_room() {
         const int64_t reserved = load(sender_part_.published_reserved_position, std::memory_order_seq_cst);
         // Compared with a sum of this program's own numbers, because one made with a hostile program's number could overflow.
         if (reserved > position_ + slot_count_ / 2) {
             return;
         }
-        for (size_t writer = 0; writer < wake_writers_.size(); ++writer) {
-            if (load(sender_part_.writer_waits_for_room.at(writer), std::memory_order_seq_cst)) {
-                wake_writers_.at(writer)();
-            }
+        if (load(sender_part_.writer_waits_for_room, std::memory_order_seq_cst)) {
+            wake_writer_();
         }
     }
 
@@ -231,7 +225,7 @@ template <typename Observer = NoSharedRingBufferObserver> class SharedRingBuffer
     const std::atomic<uint64_t>* words_;
     int64_t slot_count_;
     int64_t longest_message_;
-    WakeWriters wake_writers_;
+    std::function<void()> wake_writer_;
     Observer observer_;
     std::vector<uint64_t> copy_;
     int64_t position_{0};

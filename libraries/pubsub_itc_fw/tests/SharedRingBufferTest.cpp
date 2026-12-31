@@ -7,6 +7,7 @@
 #include <chrono>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -46,7 +47,7 @@ std::string message_of_slots(int64_t slots, char letter) {
 
 TEST(SharedRingBufferTest, MessagesOfEveryLengthArriveWholeAndInOrderAsTheBufferGoesRound) {
     SharedRingBufferForTest buffer(4);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     auto reader = buffer.reader();
     for (int round = 0; round < 3; ++round) {
         for (int64_t length = 1; length <= buffer.longest_message(); ++length) {
@@ -62,7 +63,7 @@ TEST(SharedRingBufferTest, MessagesOfEveryLengthArriveWholeAndInOrderAsTheBuffer
 TEST(SharedRingBufferTest, AMessageGoesOnFromTheLastSlotToTheFirst) {
     // The example in docs/framework/shared_memory_between_programs.md, with a buffer of four slots: A, B and then C, which wraps round.
     SharedRingBufferForTest buffer(4);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     auto reader = buffer.reader();
     ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'A'))), SendOutcome::Sent);
     ASSERT_EQ(writer.send(bytes_of(message_of_slots(1, 'B'))), SendOutcome::Sent);
@@ -82,7 +83,7 @@ TEST(SharedRingBufferTest, AMessageIsNotTakenAtAnyStepBeforeItsMarkIsSet) {
     auto reader = buffer.reader();
     int looks_before_the_mark = 0;
     bool taken = false;
-    auto writer = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
+    auto writer = buffer.writer(SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
         if (step == Step::WriterSetMark) {
             taken = reader.take() == TakeOutcome::Message;
         } else if (!taken) {
@@ -95,57 +96,10 @@ TEST(SharedRingBufferTest, AMessageIsNotTakenAtAnyStepBeforeItsMarkIsSet) {
     EXPECT_GT(looks_before_the_mark, 5);
 }
 
-TEST(SharedRingBufferTest, WhatASecondWriterCompletesWaitsBehindAMessageReservedBeforeIt) {
-    SharedRingBufferForTest buffer(8);
-    auto reader = buffer.reader();
-    auto second = buffer.writer(1);
-    auto first = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
-        if (step == Step::WriterReservedSlots) {
-            ASSERT_EQ(second.send(bytes_of("later")), SendOutcome::Sent);
-            ASSERT_EQ(reader.take(), TakeOutcome::Nothing);
-        }
-    });
-    ASSERT_EQ(first.send(bytes_of("earlier")), SendOutcome::Sent);
-    ASSERT_EQ(reader.take(), TakeOutcome::Message);
-    EXPECT_EQ(text_of(reader), "earlier");
-    ASSERT_EQ(reader.take(), TakeOutcome::Message);
-    EXPECT_EQ(text_of(reader), "later");
-}
-
-TEST(SharedRingBufferTest, AWriterThatPublishesLateDoesNotLowerThePublishedPosition) {
-    SharedRingBufferForTest buffer(8);
-    auto second = buffer.writer(1);
-    auto first = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
-        if (step == Step::WriterReservedSlots) {
-            ASSERT_EQ(second.send(bytes_of("later")), SendOutcome::Sent);
-        }
-    });
-    ASSERT_EQ(first.send(bytes_of("earlier")), SendOutcome::Sent);
-    EXPECT_EQ(buffer.sender_part().published_reserved_position.load(), 2);
-}
-
-TEST(SharedRingBufferTest, AWriterWhoseSlotsAnotherTookTriesAgain) {
-    SharedRingBufferForTest buffer(8);
-    auto reader = buffer.reader();
-    auto second = buffer.writer(1);
-    bool overtaken = false;
-    auto first = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
-        if (step == Step::WriterFoundRoom && !overtaken) {
-            overtaken = true;
-            ASSERT_EQ(second.send(bytes_of("second")), SendOutcome::Sent);
-        }
-    });
-    ASSERT_EQ(first.send(bytes_of("first")), SendOutcome::Sent);
-    ASSERT_EQ(reader.take(), TakeOutcome::Message);
-    EXPECT_EQ(text_of(reader), "second");
-    ASSERT_EQ(reader.take(), TakeOutcome::Message);
-    EXPECT_EQ(text_of(reader), "first");
-}
-
 TEST(SharedRingBufferTest, TheReaderIsWokenOnlyWhileItSaysItSleeps) {
     SharedRingBufferForTest buffer(4);
     int woken = 0;
-    auto writer = buffer.writer(0, [&] { ++woken; });
+    auto writer = buffer.writer([&] { ++woken; });
     auto reader = buffer.reader();
     ASSERT_EQ(writer.send(bytes_of("a")), SendOutcome::Sent);
     EXPECT_EQ(woken, 0);
@@ -160,8 +114,8 @@ TEST(SharedRingBufferTest, TheReaderIsWokenOnlyWhileItSaysItSleeps) {
 
 TEST(SharedRingBufferTest, AMessageArrivingAsTheReaderSetsItsFlagKeepsItAwake) {
     SharedRingBufferForTest buffer(4);
-    auto writer = buffer.writer(0);
-    auto reader = buffer.reader({SharedRingBufferForTest::nothing_to_wake, SharedRingBufferForTest::nothing_to_wake}, [&](Step step) {
+    auto writer = buffer.writer();
+    auto reader = buffer.reader(SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
         if (step == Step::SleeperSetFlag) {
             ASSERT_EQ(writer.send(bytes_of("just in time")), SendOutcome::Sent);
         }
@@ -175,8 +129,8 @@ TEST(SharedRingBufferTest, AMessageArrivingAsTheReaderSetsItsFlagKeepsItAwake) {
 TEST(SharedRingBufferTest, AWriterWaitingForRoomIsWokenWhenHalfTheSlotsAreFreeAndNotBefore) {
     SharedRingBufferForTest buffer(4);
     int woken = 0;
-    auto writer = buffer.writer(1);
-    auto reader = buffer.reader({SharedRingBufferForTest::nothing_to_wake, [&] { ++woken; }});
+    auto writer = buffer.writer();
+    auto reader = buffer.reader([&] { ++woken; });
     for (int message = 0; message < 4; ++message) {
         ASSERT_EQ(writer.send(bytes_of("x")), SendOutcome::Sent);
     }
@@ -194,14 +148,14 @@ TEST(SharedRingBufferTest, AWriterWaitingForRoomIsWokenWhenHalfTheSlotsAreFreeAn
 TEST(SharedRingBufferTest, RoomComingAsAWriterSetsItsFlagKeepsItAwake) {
     SharedRingBufferForTest buffer(2);
     auto reader = buffer.reader();
-    auto writer = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
+    auto writer = buffer.writer(SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
         if (step == Step::SleeperSetFlag) {
             ASSERT_EQ(reader.take(), TakeOutcome::Message);
         }
     });
     ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'x'))), SendOutcome::Sent);
     EXPECT_FALSE(writer.may_wait_for_room(1));
-    EXPECT_FALSE(buffer.sender_part().writer_waits_for_room.at(0).load());
+    EXPECT_FALSE(buffer.sender_part().writer_waits_for_room.load());
 }
 
 TEST(SharedRingBufferTest, TheTimeWaitingForAReservedMessageIsCountedAndThenForgotten) {
@@ -211,7 +165,7 @@ TEST(SharedRingBufferTest, TheTimeWaitingForAReservedMessageIsCountedAndThenForg
     auto reader = buffer.reader();
     const std::chrono::steady_clock::time_point start{};
     EXPECT_EQ(reader.time_waiting_for_reserved_message(start), nanoseconds::zero());
-    auto writer = buffer.writer(0, SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
+    auto writer = buffer.writer(SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
         if (step == Step::WriterCopiedMessage) {
             EXPECT_EQ(reader.time_waiting_for_reserved_message(start + milliseconds(100)), nanoseconds::zero());
             EXPECT_EQ(reader.time_waiting_for_reserved_message(start + milliseconds(350)), milliseconds(250));
@@ -225,7 +179,7 @@ TEST(SharedRingBufferTest, TheTimeWaitingForAReservedMessageIsCountedAndThenForg
 
 TEST(SharedRingBufferTest, ADamagedLengthThatIsStillPossibleIsRefused) {
     SharedRingBufferForTest buffer(4);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     auto reader = buffer.reader();
     ASSERT_EQ(writer.send(bytes_of("first")), SendOutcome::Sent);
     ASSERT_EQ(writer.send(bytes_of("stepped over if the length is believed")), SendOutcome::Sent);
@@ -240,7 +194,7 @@ TEST(SharedRingBufferTest, ADamagedLengthThatIsStillPossibleIsRefused) {
 TEST(SharedRingBufferTest, AnImpossibleLengthIsRefused) {
     for (const int64_t length : {int64_t{0}, int64_t{-1}, int64_t{241}, INT64_MAX}) {
         SharedRingBufferForTest buffer(4);
-        auto writer = buffer.writer(0);
+        auto writer = buffer.writer();
         auto reader = buffer.reader();
         ASSERT_EQ(writer.send(bytes_of("first")), SendOutcome::Sent);
         buffer.word(0, 0).store(static_cast<uint64_t>(length));
@@ -251,7 +205,7 @@ TEST(SharedRingBufferTest, AnImpossibleLengthIsRefused) {
 
 TEST(SharedRingBufferTest, AMarkSetByDamageDoesNotPassOffAnOldMessageAsNew) {
     SharedRingBufferForTest buffer(2);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     auto reader = buffer.reader();
     for (int message = 0; message < 2; ++message) {
         ASSERT_EQ(writer.send(bytes_of("old")), SendOutcome::Sent);
@@ -263,7 +217,7 @@ TEST(SharedRingBufferTest, AMarkSetByDamageDoesNotPassOffAnOldMessageAsNew) {
 }
 
 TEST(SharedRingBufferTest, MemoryNeverWrittenToDoesNotLookLikeAHeader) {
-    EXPECT_NE(SharedRingBufferSenderPart::check_value(0, 0), 0U);
+    EXPECT_NE(SharedRingBufferSenderPart::check_value(0, 0, 0), 0U);
 }
 
 TEST(SharedRingBufferTest, AMarkForALaterMessageIsRefused) {
@@ -275,12 +229,12 @@ TEST(SharedRingBufferTest, AMarkForALaterMessageIsRefused) {
 }
 
 TEST(SharedRingBufferTest, AMessageOverwrittenWhileItIsCopiedIsRefused) {
-    // The reader's position is damaged after it has read the header, so that a writer finds room where there is none and writes
-    // over the message the reader is about to copy. The header it read was right, so only the reserved position can tell.
+    // The reader's position is damaged after it has read the header, so that the writer finds room where there is none and writes
+    // over the message the reader is about to copy.
     SharedRingBufferForTest buffer(2);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'a'))), SendOutcome::Sent);
-    auto reader = buffer.reader({SharedRingBufferForTest::nothing_to_wake, SharedRingBufferForTest::nothing_to_wake}, [&](Step step) {
+    auto reader = buffer.reader(SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
         if (step == Step::ReaderReadHeader) {
             buffer.reader_part().read_position.store(2);
             ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'b'))), SendOutcome::Sent);
@@ -290,10 +244,52 @@ TEST(SharedRingBufferTest, AMessageOverwrittenWhileItIsCopiedIsRefused) {
     EXPECT_EQ(reader.damage(), Damage::ReservedAgainWhileCopying);
 }
 
+TEST(SharedRingBufferTest, AMixtureOfTwoMessagesIsRefusedWhenTheReservedPositionIsDamagedToo) {
+    // Two pieces of damage at once: the one above, and then the position that would have shown it.
+    SharedRingBufferForTest buffer(2);
+    auto writer = buffer.writer();
+    ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'a'))), SendOutcome::Sent);
+    auto reader = buffer.reader(SharedRingBufferForTest::nothing_to_wake, [&](Step step) {
+        if (step == Step::ReaderReadHeader) {
+            buffer.reader_part().read_position.store(2);
+            ASSERT_EQ(writer.send(bytes_of(message_of_slots(2, 'b'))), SendOutcome::Sent);
+            buffer.sender_part().published_reserved_position.store(2);
+        }
+    });
+    EXPECT_EQ(reader.take(), TakeOutcome::Damaged);
+    EXPECT_EQ(reader.damage(), Damage::WrongCheckValue);
+}
+
+TEST(SharedRingBufferTest, OneChangedBitAnywhereInAMessageIsRefused) {
+    const std::string order = "sell 100 of something at 25.17";
+    for (int64_t bit = 0; bit < static_cast<int64_t>(order.size()) * 8; ++bit) {
+        SharedRingBufferForTest buffer(4);
+        auto writer = buffer.writer();
+        auto reader = buffer.reader();
+        ASSERT_EQ(writer.send(bytes_of(order)), SendOutcome::Sent);
+        buffer.word(0, SharedRingBufferSenderPart::header_words + bit / 64).fetch_xor(uint64_t{1} << static_cast<uint64_t>(bit % 64));
+        ASSERT_EQ(reader.take(), TakeOutcome::Damaged) << bit;
+        ASSERT_EQ(reader.damage(), Damage::WrongCheckValue) << bit;
+    }
+}
+
+TEST(SharedRingBufferTest, AWriterMayBeHandedToAnotherThread) {
+    SharedRingBufferForTest buffer(8);
+    auto writer = buffer.writer();
+    auto reader = buffer.reader();
+    ASSERT_EQ(writer.send(bytes_of("first")), SendOutcome::Sent);
+    std::thread([&] { EXPECT_EQ(writer.send(bytes_of("second")), SendOutcome::Sent); }).join();
+    ASSERT_EQ(writer.send(bytes_of("third")), SendOutcome::Sent);
+    for (const std::string expected : {"first", "second", "third"}) {
+        ASSERT_EQ(reader.take(), TakeOutcome::Message);
+        EXPECT_EQ(text_of(reader), expected);
+    }
+}
+
 TEST(SharedRingBufferTest, AReadersPositionThatIsImpossibleIsRefused) {
     for (const int64_t impossible : {int64_t{0}, int64_t{-1}, int64_t{3}, INT64_MAX}) {
         SharedRingBufferForTest buffer(4);
-        auto writer = buffer.writer(0);
+        auto writer = buffer.writer();
         auto reader = buffer.reader();
         ASSERT_EQ(writer.send(bytes_of("a")), SendOutcome::Sent);
         ASSERT_EQ(reader.take(), TakeOutcome::Message);
@@ -306,7 +302,7 @@ TEST(SharedRingBufferTest, AReadersPositionThatIsImpossibleIsRefused) {
 TEST(SharedRingBufferTest, AReadersPositionThatHasGoneBackALittleDoesNotLeaveBothEndsWaiting) {
     // The writer last saw position 0, so it believes 0 again, and finds the buffer full when it is empty.
     SharedRingBufferForTest buffer(2);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     auto reader = buffer.reader();
     ASSERT_EQ(writer.send(bytes_of("a")), SendOutcome::Sent);
     ASSERT_EQ(writer.send(bytes_of("b")), SendOutcome::Sent);
@@ -321,7 +317,7 @@ TEST(SharedRingBufferTest, AReadersPositionThatHasGoneBackALittleDoesNotLeaveBot
 
 TEST(SharedRingBufferTest, APublishedPositionThatHasGoneBackDoesNotMakeAWriterOverwriteWhatIsUnread) {
     SharedRingBufferForTest buffer(4);
-    auto writer = buffer.writer(0);
+    auto writer = buffer.writer();
     auto reader = buffer.reader();
     ASSERT_EQ(writer.send(bytes_of("a")), SendOutcome::Sent);
     ASSERT_EQ(writer.send(bytes_of("b")), SendOutcome::Sent);
@@ -339,10 +335,9 @@ TEST(SharedRingBufferTest, WhatCannotWorkIsRefusedAtTheStart) {
     EXPECT_THROW(static_cast<void>(SharedRingBufferSenderPart::bytes_needed(6)), PreconditionAssertion);
     EXPECT_THROW(static_cast<void>(SharedRingBufferSenderPart::create(nullptr, 4)), PreconditionAssertion);
     SharedRingBufferForTest buffer(4);
-    EXPECT_THROW(static_cast<void>(buffer.writer(2)), PreconditionAssertion);
-    EXPECT_THROW(static_cast<void>(buffer.writer(0, nullptr)), PreconditionAssertion);
-    EXPECT_THROW(static_cast<void>(buffer.reader({SharedRingBufferForTest::nothing_to_wake, nullptr})), PreconditionAssertion);
-    auto writer = buffer.writer(0);
+    EXPECT_THROW(static_cast<void>(buffer.writer(nullptr)), PreconditionAssertion);
+    EXPECT_THROW(static_cast<void>(buffer.reader(nullptr)), PreconditionAssertion);
+    auto writer = buffer.writer();
     EXPECT_THROW(static_cast<void>(writer.send(SimpleSpan<const uint8_t>())), PreconditionAssertion);
     EXPECT_THROW(static_cast<void>(writer.send(bytes_of(std::string(241, 'x')))), PreconditionAssertion);
 }

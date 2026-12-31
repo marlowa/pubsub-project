@@ -7,14 +7,13 @@
 (*                                                                         *)
 (* The ring buffer is Slots slots. A position counts slots from the start  *)
 (* of the connection and never goes back; position p is in slot p % Slots. *)
-(* A message takes one or more slots, one after another. Several threads   *)
-(* of the sending program write, and one thread of the other program       *)
-(* reads.                                                                  *)
+(* A message takes one or more slots, one after another. One thread of the *)
+(* sending program at a time writes, and hands the writing over to         *)
+(* another between two messages. One thread of the other program reads.    *)
 (*                                                                         *)
 (* A writer: reads the reserved position, reads how far the reader has     *)
-(* got, and if there is room moves the reserved position on by a           *)
-(* compare-and-swap, trying again if another writer moved it first. It     *)
-(* then copies its message in, a slot at a time, and last of all marks it  *)
+(* got, and if there is room moves the reserved position on. It then       *)
+(* copies its message in, a slot at a time, and last of all marks it       *)
 (* complete, by writing the message's position into the mark of its first  *)
 (* slot. Marks have places of their own, where nothing else is written. If *)
 (* there is no room, it closes the connection.                             *)
@@ -30,7 +29,8 @@
 (*                                                                         *)
 (* Each of these constants is set to its other value by one configuration, *)
 (* in which TLC must find the fault it makes:                              *)
-(*   ReserveByCompareAndSwap = FALSE: two writers reserve the same slots.  *)
+(*   OneAtATime = FALSE: two threads write at once, and reserve the same   *)
+(*     slots.                                                              *)
 (*   CheckRoom = FALSE: a writer overwrites what has not been read.        *)
 (*   MarkLast = FALSE: a message is marked before it is copied in.         *)
 (*   MarkHoldsPosition = FALSE: a mark says only "complete", so that one   *)
@@ -48,7 +48,7 @@ CONSTANTS
     Slots,          \* the slots in the ring buffer
     Messages,       \* the messages each writer sends
     MostSlots,      \* the most slots one message takes
-    ReserveByCompareAndSwap, CheckRoom, MarkLast, MarkHoldsPosition, MarksApart, ReadRestAtClose
+    OneAtATime, CheckRoom, MarkLast, MarkHoldsPosition, MarksApart, ReadRestAtClose
 
 MaxPosition == Cardinality(Writers) * Messages * MostSlots
 Positions == 0..MaxPosition
@@ -64,14 +64,15 @@ VARIABLES
     readTo,     \* how far the reader says it has read
     closed,     \* the connection has closed
     dead,       \* the sending program has died
+    owner,      \* the thread whose turn it is to write
     wpc, sent, size, sawReserved, start, copied,   \* each writer
     rpc, taking, sawClosed, received,                       \* the reader
     order,      \* for checking only: the messages in the order their room was reserved
     dueAtClose  \* for checking only: how many messages the reader must have received by the time it stops
 
-vars == <<reserved, slot, mark, readTo, closed, dead, wpc, sent, size, sawReserved, start, copied,
+vars == <<reserved, slot, mark, readTo, closed, dead, owner, wpc, sent, size, sawReserved, start, copied,
           rpc, taking, sawClosed, received, order, dueAtClose>>
-writerVars == <<wpc, sent, size, sawReserved, start, copied>>
+writerVars == <<owner, wpc, sent, size, sawReserved, start, copied>>
 readerVars == <<rpc, taking, sawClosed, received>>
 
 Init ==
@@ -81,6 +82,7 @@ Init ==
     /\ readTo = 0
     /\ closed = FALSE
     /\ dead = FALSE
+    /\ owner \in Writers
     /\ wpc = [w \in Writers |-> "idle"]
     /\ sent = [w \in Writers |-> 0]
     /\ size = [w \in Writers |-> 1]
@@ -111,7 +113,7 @@ Close ==
 (* A writer.                                                               *)
 (***************************************************************************)
 Begin(w) ==
-    /\ wpc[w] = "idle" /\ sent[w] < Messages
+    /\ wpc[w] = "idle" /\ sent[w] < Messages /\ (OneAtATime => owner = w)
     /\ \E k \in 1..MostSlots : size' = [size EXCEPT ![w] = k]
     /\ sawReserved' = [sawReserved EXCEPT ![w] = reserved]
     /\ wpc' = [wpc EXCEPT ![w] = "room"]
@@ -128,17 +130,12 @@ Room(w) ==
 
 Reserve(w) ==
     /\ wpc[w] = "reserve"
-    /\ IF ~ReserveByCompareAndSwap \/ reserved = sawReserved[w]
-       THEN /\ reserved' = sawReserved[w] + size[w]
-            /\ start' = [start EXCEPT ![w] = sawReserved[w]]
-            /\ copied' = [copied EXCEPT ![w] = 0]
-            /\ order' = Append(order, <<w, sent[w] + 1, size[w]>>)
-            /\ wpc' = [wpc EXCEPT ![w] = IF MarkLast THEN "copy" ELSE "mark"]
-            /\ UNCHANGED sawReserved
-       ELSE /\ sawReserved' = [sawReserved EXCEPT ![w] = reserved]
-            /\ wpc' = [wpc EXCEPT ![w] = "room"]
-            /\ UNCHANGED <<reserved, start, copied, order>>
-    /\ UNCHANGED <<slot, mark, closed, sent, size, dueAtClose>>
+    /\ reserved' = sawReserved[w] + size[w]
+    /\ start' = [start EXCEPT ![w] = sawReserved[w]]
+    /\ copied' = [copied EXCEPT ![w] = 0]
+    /\ order' = Append(order, <<w, sent[w] + 1, size[w]>>)
+    /\ wpc' = [wpc EXCEPT ![w] = IF MarkLast THEN "copy" ELSE "mark"]
+    /\ UNCHANGED <<slot, mark, closed, sent, size, sawReserved, dueAtClose>>
 
 \* With the marks among the messages, the bytes written may be any, and so may be the very ones that would mark this slot
 \* complete the next time round.
@@ -167,7 +164,12 @@ Mark(w) ==
 Writer(w) ==
     /\ ~dead
     /\ Begin(w) \/ Room(w) \/ Reserve(w) \/ Copy(w) \/ Mark(w)
-    /\ UNCHANGED <<readTo, dead>> /\ UNCHANGED readerVars
+    /\ UNCHANGED <<readTo, dead, owner>> /\ UNCHANGED readerVars
+
+HandOver(w) ==
+    /\ ~dead /\ owner # w /\ wpc[owner] = "idle" /\ owner' = w
+    /\ UNCHANGED <<reserved, slot, mark, readTo, closed, dead, wpc, sent, size, sawReserved, start, copied, order, dueAtClose>>
+    /\ UNCHANGED readerVars
 
 Die ==
     /\ ~dead
@@ -213,7 +215,7 @@ Reader ==
     /\ LearnClosed \/ Look \/ Take \/ Tell
     /\ UNCHANGED <<reserved, slot, mark, closed, dead, order, dueAtClose>> /\ UNCHANGED writerVars
 
-Next == (\E w \in Writers : Writer(w)) \/ Die \/ Reader
+Next == (\E w \in Writers : Writer(w) \/ HandOver(w)) \/ Die \/ Reader
 
 Spec == Init /\ [][Next]_vars
 

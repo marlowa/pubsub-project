@@ -8,11 +8,11 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 29 open entries, and each is judged below. The figures:
+There are 30 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
-| Breach of a named principle | 2: BUG-0119, BUG-0410; and 1 more if its cause proves to be in the venue: BUG-0184 |
+| Breach of a named principle | 3: BUG-0119, BUG-0410, BUG-0412; and 1 more if its cause proves to be in the venue: BUG-0184 |
 | Partly done | 3: BUG-0121, BUG-0283, BUG-0069 |
 | Decision needed from Andrew | 2: BUG-0229, BUG-0322 |
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
@@ -91,6 +91,7 @@ for its area. The table gives, for each, why the venue can be released with it.
 | [BUG-0229](bug_list.md#bug_0229) | The specification is being extended area by area; what it does not yet say is listed in `docs/book/functional_coverage_map.md` |
 | [BUG-0361](bug_list.md#bug_0361) | It is a review of the tests; any defect it finds is recorded and judged on its own |
 | [BUG-0410](bug_list.md#bug_0410) | It needs a record to be lost between the sequencer and the engine, which only a fault in the venue's own programs could cause; none is known |
+| [BUG-0412](bug_list.md#bug_0412) | It needs the connection for reports to close while both programs go on running. The engine names the commands in an Error, so the venue knows which members were not told |
 | [BUG-0119](bug_list.md#bug_0119) | It can crash a component only while the component is shutting down |
 | [BUG-0332](bug_list.md#bug_0332) | A few hundred orders at most in a run take over 10 ms, and none is lost |
 | [BUG-0184](bug_list.md#bug_0184) | It is a test that fails about one run in five; whether the fault is in the test or the reactor is not known, and no run of the venue has shown the fault |
@@ -147,6 +148,7 @@ Four entries.
 | Entry | Judgement | Evidence | What is left |
 |---|---|---|---|
 | [BUG-0410](bug_list.md#bug_0410): an engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing | **Breach** of V8, every report the matching engine produces reaches the member | Read in `FullyReportedThrough.hpp` and `MatchingEngineThread::EngineOutputs::send_report`; not seen in a run, and possible only after a record is lost by a fault in the venue's own programs | Hold the reports of a catch-up until its count of the records agrees, or have the next process send them all again, as the entry describes |
+| [BUG-0412](bug_list.md#bug_0412): the reports on their way when an engine's connection to the leading sequencer closes are not sent again | **Breach** of V8, every report the matching engine produces reaches the member | Read in `EngineReportSending.cpp` and `MatchingEngineThread::on_connection_lost`; not seen in a run | When the connection is made again, send from the engine's file of recent reports those the WAL lacks |
 | [BUG-0121](bug_list.md#bug_0121): a restarted sequencer takes longer to start than its peer's lease | **Partly done** | The record of command identifiers is built in the background (`LoggedCommandIdentifiersBuilder`). `ReplicatedWal::open` still reads the whole WAL, because the table of epochs needs every record's epoch and the check for a gap needs every record's number. So a supervised restart late in a busy day is not back within the lease, and rule 6's promise that a restarted leader keeps the lead does not hold then | The decided change, not yet designed: keep the table of epochs in a small file written when the epoch changes, and check for gaps only after the last snapshot |
 | [BUG-0222](bug_list.md#bug_0222): no operator procedure lets the follower lead after the old leader's machine is lost while it ran alone | **New requirement** (R-0161, R-0162) | Not built; [a_follower_behind_does_not_lead.md](availability/a_follower_behind_does_not_lead.md), section 4.4, says so | The operator's tool and the procedure for telling members, designed together |
 | [BUG-0314](bug_list.md#bug_0314): nothing checks that a leading matching engine whose follower has died goes on acting on commands | **Test or tool**, a missing model check | `FollowerBehindHA.cfg` lists invariants and no properties; the only progress property for leadership is in `EngineStallLiveHA.cfg` | A progress property in `FollowerBehindHA.tla`, under the fairness the findings already state |

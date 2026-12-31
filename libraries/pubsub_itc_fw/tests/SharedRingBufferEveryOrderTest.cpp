@@ -27,13 +27,12 @@
 #include <pubsub_itc_fw/tests_common/SharedRingBufferForTest.hpp>
 
 /*
- * Runs the ring buffer's own code through every order in which the steps of two writers and a reader can happen, with something
+ * Runs the ring buffer's own code through every order in which the steps of the writer and the reader can happen, with something
  * going wrong at every point, for a few messages.
  *
- * The three are not threads but contexts on one thread, each with a stack of its own, and one runs until it is about to use
- * the shared memory. Which goes on from there is chosen by the test, which runs the whole thing again for each choice it could
- * have made. A context is taken off the processor when it could have gone on at most a given number of times in one run, because
- * the number of orders grows enormously with that number, and few faults need more than two.
+ * The two are not threads but contexts on one thread, each with a stack of its own, and one runs until it is about to use the
+ * shared memory. Which goes on from there is chosen by the test, which runs the whole thing again for each choice it could have
+ * made. There is no limit on how often one interrupts the other.
  *
  * This shows nothing about a processor's reordering of memory accesses, because every step is seen by all at once. The stress
  * tests run on real threads for that.
@@ -51,24 +50,28 @@ using tests_common::SharedRingBufferForTest;
 using SendOutcome = SharedRingBufferSendOutcome;
 using TakeOutcome = SharedRingBufferTakeOutcome;
 
-constexpr size_t writer_count = SharedRingBufferSenderPart::most_writers;
-constexpr size_t reader_index = writer_count;
-constexpr size_t context_count = writer_count + 1;
+constexpr size_t writer_index = 0;
+constexpr size_t reader_index = 1;
+constexpr size_t context_count = 2;
 constexpr milliseconds time_limit{1000};
-/// How many times in one run a context that could go on is stopped so that another goes on instead.
-constexpr int interruptions_when_nothing_goes_wrong = 3;
-constexpr int interruptions_when_the_writers_die = 2;
-constexpr int interruptions_with_damage = 1;
 /// Far more than any run takes that comes to an end.
 constexpr int most_pauses = 3000;
 
 /// What goes wrong in a run, at a point the test chooses.
 struct Mishap {
     std::string name;
-    /// Changes the memory. Empty when a thread stops, or the writers' program dies, instead.
-    std::function<void(SharedRingBufferForTest&)> damage;
+    /// Changes to the memory, made in this order, each at a point of its own. Empty when a thread stops, or the writer's program
+    /// dies, instead.
+    std::vector<std::function<void(SharedRingBufferForTest&)>> damage;
     /// The context that stops for ever while its program goes on, or context_count for none.
     size_t stops{context_count};
+    /// Whether the connection may stop with nobody noticing. Only what is taken is then checked.
+    bool may_stop_unnoticed{false};
+
+    /// How many things go wrong.
+    [[nodiscard]] size_t strikes() const {
+        return std::max(damage.size(), size_t{1});
+    }
 };
 
 /// What the threads were doing when a mishap struck. docs/framework/shared_memory_failures.toml has an answer for each.
@@ -82,8 +85,8 @@ struct Situations {
 /// What is sent through what.
 struct Shape {
     int64_t slot_count;
-    /// For each writer, the length of each of its messages.
-    std::array<std::vector<int64_t>, writer_count> lengths;
+    /// The length of each message.
+    std::vector<int64_t> lengths;
 };
 
 /// The orders already tried, and the next to try: at each choice, which of the possible ways to go on was taken, and how many there were.
@@ -150,38 +153,17 @@ class Run {
     Run(const Run&) = delete;
     Run& operator=(const Run&) = delete;
 
-    Run(const Shape& shape, const Mishap* mishap, int most_interruptions, Choices& choices, StatesSeen& states_seen, Situations& situations,
-        std::vector<std::vector<uint8_t>>& stacks)
-        : shape_(shape)
-        , mishap_(mishap)
-        , interruptions_left_(most_interruptions)
-        , choices_(choices)
-        , states_seen_(states_seen)
-        , situations_(situations)
-        , stacks_(stacks)
-        , buffer_(shape.slot_count) {}
+    Run(const Shape& shape, const Mishap* mishap, Choices& choices, StatesSeen& states_seen, Situations& situations, std::vector<std::vector<uint8_t>>& stacks)
+        : shape_(shape), mishap_(mishap), choices_(choices), states_seen_(states_seen), situations_(situations), stacks_(stacks), buffer_(shape.slot_count) {}
 
     /// Returns what went wrong that must not, or an empty string.
     [[nodiscard]] std::string carry_out() {
         for (size_t index = 0; index < context_count; ++index) {
             prepare(index);
         }
-        while (wrong_.empty() && !finished()) {
-            if (!choices_.repeating() && !states_seen_.insert(state()).second) {
-                break;
-            }
-            if (++pauses_ > most_pauses) {
-                wrong_ = "went on for ever";
-                break;
-            }
-            consider_mishap();
-            const std::vector<size_t> ready = ready_contexts();
-            if (ready.empty()) {
-                nobody_can_go_on();
-                continue;
-            }
-            running_ = chosen_from(ready);
-            resume(running_);
+        for (size_t next = decide_who_goes_on(); next != context_count; next = ended_ ? context_count : decide_who_goes_on()) {
+            running_ = next;
+            resume(next);
         }
         const bool ended = finished();
         take_down_contexts();
@@ -211,7 +193,7 @@ class Run {
             if (index == reader_index) {
                 run.read_all();
             } else {
-                run.write_all(index);
+                run.write_all();
             }
         } catch (const Abandoned&) {
             // Nothing more is wanted of it.
@@ -249,9 +231,38 @@ class Run {
         }
     }
 
-    /// Back to the scheduler, which decides who goes on.
+    /// Decides which context goes on, or that the run is at its end, for which it returns context_count.
+    [[nodiscard]] size_t decide_who_goes_on() {
+        while (wrong_.empty() && !finished()) {
+            if (!choices_.repeating() && !states_seen_.insert(state()).second) {
+                break;
+            }
+            if (++pauses_ > most_pauses) {
+                wrong_ = "went on for ever";
+                break;
+            }
+            consider_mishap();
+            const std::vector<size_t> ready = ready_contexts();
+            if (!ready.empty()) {
+                return ready.at(choices_.choose(ready.size()));
+            }
+            nobody_can_go_on();
+        }
+        ended_ = true;
+        return context_count;
+    }
+
+    /// Where a context stops for another to go on, unless it is chosen to go on itself.
     void pause() {
-        swapcontext(&contexts_.at(running_).registers, &scheduler_);
+        const size_t stopping = running_;
+        const size_t next = decide_who_goes_on();
+        if (next != stopping) {
+            running_ = next;
+            if (next != context_count) {
+                contexts_.at(next).started = true;
+            }
+            swapcontext(&contexts_.at(stopping).registers, next == context_count ? &scheduler_ : &contexts_.at(next).registers);
+        }
         if (abandoned_) {
             throw Abandoned();
         }
@@ -267,6 +278,24 @@ class Run {
         give(closed_ ? 3 : 2);
     }
 
+    /// At the top of a thread's loop, all that decides what it does from there on is these values. What else it has read is
+    /// forgotten, so that runs that have come to the same place in different ways are known to be the same.
+    void forget_all_but(const std::vector<uint64_t>& values) {
+        contexts_.at(running_).given = 1;
+        for (const uint64_t value : values) {
+            give(value);
+        }
+    }
+
+    /// Everything a thread reads from the shared memory comes here.
+    void loaded(uint64_t value) {
+        if (first_value_wanted_.at(running_)) {
+            first_value_wanted_.at(running_) = false;
+            first_value_.at(running_) = value;
+        }
+        give(value);
+    }
+
     void give(uint64_t value) {
         mix(contexts_.at(running_).given, value);
     }
@@ -279,25 +308,25 @@ class Run {
         }
     }
 
-    static uint8_t byte_of(size_t writer, size_t number, size_t index) {
-        return static_cast<uint8_t>(1 + writer * 100 + number * 10 + index / 8 % 10);
-    }
-
-    static std::vector<uint8_t> message_of(size_t writer, size_t number, int64_t length) {
+    static std::vector<uint8_t> message_of(size_t number, int64_t length) {
         std::vector<uint8_t> message(static_cast<size_t>(length));
         for (size_t index = 0; index < message.size(); ++index) {
-            message[index] = byte_of(writer, number, index);
+            message[index] = static_cast<uint8_t>(1 + number * 20 + index / 8 % 20);
         }
         return message;
     }
 
-    void write_all(size_t number) {
-        auto writer = buffer_.writer(number, [this] { signal(reader_index); },
-                                     {[this, number](SharedRingBufferStep step) { writer_reached(number, step); }, [this](uint64_t value) { give(value); }});
-        const std::vector<int64_t>& lengths = shape_.lengths.at(number);
+    void write_all() {
+        auto writer = buffer_.writer([this] { signal(reader_index); },
+                                     {[this](SharedRingBufferStep step) { writer_reached(step); }, [this](uint64_t value) { loaded(value); }});
+        const std::vector<int64_t>& lengths = shape_.lengths;
+        // The first thing send reads is how far the reader has got, and it keeps that until the next send.
+        uint64_t last_read_position = 0;
         for (size_t sent = 0; sent < lengths.size() && !closed_;) {
-            give(6);
-            const SendOutcome outcome = writer.send(message_of(number, sent, lengths.at(sent)));
+            forget_all_but({sent, last_read_position});
+            first_value_wanted_.at(running_) = true;
+            const SendOutcome outcome = writer.send(message_of(sent, lengths.at(sent)));
+            last_read_position = first_value_.at(running_);
             if (outcome == SendOutcome::Sent) {
                 ++sent;
             } else if (outcome == SendOutcome::ReaderPositionDamaged) {
@@ -309,27 +338,38 @@ class Run {
         }
     }
 
-    void writer_reached(size_t number, SharedRingBufferStep step) {
+    void writer_reached(SharedRingBufferStep step) {
         if (step == SharedRingBufferStep::WriterReservedSlots) {
-            order_reserved_.push_back(number);
-            complete_.push_back(false);
-            place_of_.at(number) = complete_.size() - 1;
+            ++reserved_;
         } else if (step == SharedRingBufferStep::WriterSetMark) {
-            complete_.at(place_of_.at(number)) = true;
+            ++complete_;
         } else if (step == SharedRingBufferStep::AboutToUseSharedMemory) {
             pause();
         }
     }
 
     void read_all() {
-        auto reader = buffer_.reader({[this] { signal(0); }, [this] { signal(1); }}, {[this](SharedRingBufferStep step) {
-                                                                                          if (step == SharedRingBufferStep::AboutToUseSharedMemory) {
-                                                                                              pause();
-                                                                                          }
-                                                                                      },
-                                                                                      [this](uint64_t value) { give(value); }});
-        while (taken_ < shape_.lengths[0].size() + shape_.lengths[1].size()) {
+        const auto reached = [this](SharedRingBufferStep step) {
+            if (step == SharedRingBufferStep::AboutToUseSharedMemory) {
+                pause();
+            }
+        };
+        auto reader = buffer_.reader([this] { signal(writer_index); }, {reached, [this](uint64_t value) { loaded(value); }});
+        // The reader's own idea of which message it waits for, and since when, worked out again here because it keeps it to itself.
+        int64_t waiting_for_position = -1;
+        std::chrono::nanoseconds waiting_since{0};
+        const auto waited_too_long = [&] {
+            first_value_wanted_.at(running_) = true;
+            const std::chrono::nanoseconds waited = reader.time_waiting_for_reserved_message(now_);
+            const bool waiting = static_cast<int64_t>(first_value_.at(running_)) != reader.position();
+            waiting_for_position = waiting ? reader.position() : -1;
+            waiting_since = now_.time_since_epoch() - waited;
+            return waited > time_limit;
+        };
+        while (taken_ < shape_.lengths.size()) {
             const bool told_of_close = closed_;
+            const bool waiting_for_this = waiting_for_position == reader.position();
+            forget_all_but({taken_, static_cast<uint64_t>(reader.position()), waiting_for_this ? 1U + static_cast<uint64_t>(waiting_since.count()) : 0U});
             give(told_of_close ? 5 : 4);
             give(static_cast<uint64_t>(now_.time_since_epoch().count()));
             const TakeOutcome outcome = reader.take();
@@ -338,7 +378,7 @@ class Run {
                 if (!wrong_.empty()) {
                     return;
                 }
-            } else if (outcome == TakeOutcome::Damaged || reader.time_waiting_for_reserved_message(now_) > time_limit) {
+            } else if (outcome == TakeOutcome::Damaged || waited_too_long()) {
                 close();
                 return;
             } else if (told_of_close) {
@@ -351,13 +391,11 @@ class Run {
     }
 
     void check(SimpleSpan<const uint8_t> message) {
-        if (taken_ >= order_reserved_.size()) {
+        if (taken_ >= reserved_) {
             wrong_ = "a message was taken that nobody had sent";
             return;
         }
-        const size_t writer = order_reserved_.at(taken_);
-        const size_t number = next_.at(writer)++;
-        const std::vector<uint8_t> expected = message_of(writer, number, shape_.lengths.at(writer).at(number));
+        const std::vector<uint8_t> expected = message_of(taken_, shape_.lengths.at(taken_));
         if (message.size() != expected.size() || !std::equal(expected.begin(), expected.end(), message.begin())) {
             wrong_ = "message " + std::to_string(taken_) + " was not the one due, whole";
         }
@@ -373,8 +411,8 @@ class Run {
 
     void note_situation() {
         const bool reader_asleep = contexts_.at(reader_index).state == State::Asleep;
-        const bool writer_waiting = contexts_.at(0).state == State::Asleep || contexts_.at(1).state == State::Asleep;
-        const bool message_unfinished = std::find(complete_.begin(), complete_.end(), false) != complete_.end();
+        const bool writer_waiting = contexts_.at(writer_index).state == State::Asleep;
+        const bool message_unfinished = reserved_ > complete_;
         if (reader_asleep) {
             situations_.reader_asleep = true;
         }
@@ -390,24 +428,21 @@ class Run {
     }
 
     void consider_mishap() {
-        if (mishap_ == nullptr || mishap_done_ || choices_.choose(2) == 0) {
-            return;
+        while (mishap_ != nullptr && struck_ < mishap_->strikes() && choices_.choose(2) == 1) {
+            if (struck_ == 0) {
+                note_situation();
+            }
+            ++struck_;
+            if (!mishap_->damage.empty()) {
+                mishap_->damage.at(struck_ - 1)(buffer_);
+            } else if (mishap_->stops != context_count) {
+                contexts_.at(mishap_->stops).state = State::Done;
+            } else {
+                contexts_.at(writer_index).state = State::Done;
+                must_be_taken_ = complete_;
+                close();
+            }
         }
-        mishap_done_ = true;
-        note_situation();
-        if (mishap_->damage) {
-            mishap_->damage(buffer_);
-            return;
-        }
-        if (mishap_->stops != context_count) {
-            contexts_.at(mishap_->stops).state = State::Done;
-            return;
-        }
-        for (size_t writer = 0; writer < writer_count; ++writer) {
-            contexts_.at(writer).state = State::Done;
-        }
-        must_be_taken_ = static_cast<size_t>(std::find(complete_.begin(), complete_.end(), false) - complete_.begin());
-        close();
     }
 
     /// Stands for everything that decides what can happen from here on.
@@ -420,26 +455,19 @@ class Run {
                 add(buffer_.word(slot, index).load());
             }
         }
-        add(buffer_.reserved_position());
         add(buffer_.sender_part().published_reserved_position.load());
         add(buffer_.reader_part().read_position.load());
         add(buffer_.reader_part().reader_sleeps.load());
-        for (const std::atomic<bool>& waits : buffer_.sender_part().writer_waits_for_room) {
-            add(waits.load());
-        }
+        add(buffer_.sender_part().writer_waits_for_room.load());
         for (const Context& context : contexts_) {
             add(context.given);
             add(context.state);
             add(context.signalled);
         }
-        for (size_t place = 0; place < order_reserved_.size(); ++place) {
-            add(order_reserved_.at(place));
-            add(complete_.at(place));
-        }
-        add(running_);
-        add(interruptions_left_);
+        add(reserved_);
+        add(complete_);
         add(closed_);
-        add(mishap_done_);
+        add(struck_);
         add(must_be_taken_);
         add(times_all_asleep_);
         return all;
@@ -455,22 +483,10 @@ class Run {
         return ready;
     }
 
-    [[nodiscard]] size_t chosen_from(const std::vector<size_t>& ready) {
-        const bool could_go_on = std::find(ready.begin(), ready.end(), running_) != ready.end();
-        if (could_go_on && interruptions_left_ == 0) {
-            return running_;
-        }
-        const size_t chosen = ready.at(choices_.choose(ready.size()));
-        if (could_go_on && chosen != running_) {
-            --interruptions_left_;
-        }
-        return chosen;
-    }
-
     /// Everybody is asleep. That is a fault unless the memory was damaged, and then what has to save the connection is that every
     /// thread wakes by itself, and that a reserved message is not waited for beyond the time limit.
     void nobody_can_go_on() {
-        if (!mishap_done_) {
+        if (struck_ == 0) {
             wrong_ = "every thread was asleep, and nobody was left to wake it";
             return;
         }
@@ -479,7 +495,10 @@ class Run {
             return;
         }
         if (++times_all_asleep_ > 6) {
-            wrong_ = "stopped without anyone noticing";
+            if (!mishap_->may_stop_unnoticed) {
+                wrong_ = "stopped without anyone noticing";
+            }
+            close();
             return;
         }
         now_ += time_limit;
@@ -488,18 +507,14 @@ class Run {
         }
     }
 
-    /// When a thread has stopped for ever: whether the others have done all they can without it, so that it is right for them to
-    /// wait. A message it had begun has to be dealt with if it holds up another. If it had reserved slots and stopped before
-    /// saying so, and nobody has sent anything since, that is the same as if it had stopped before it began.
+    /// When a thread has stopped for ever: whether the other has done all it can without it, so that it is right for it to wait. A
+    /// message that had been begun has to be dealt with. If the writer had stopped before publishing that it had reserved slots,
+    /// that is the same as if it had stopped before it began.
     [[nodiscard]] bool nothing_is_left_to_do() {
         if (mishap_->stops == context_count) {
             return false;
         }
-        if (mishap_->stops == reader_index) {
-            return true;
-        }
-        return contexts_.at(1 - mishap_->stops).state == State::Done &&
-               buffer_.sender_part().published_reserved_position.load() == buffer_.reader_part().read_position.load();
+        return mishap_->stops == reader_index || buffer_.sender_part().published_reserved_position.load() == buffer_.reader_part().read_position.load();
     }
 
     [[nodiscard]] bool finished() const {
@@ -508,13 +523,13 @@ class Run {
 
     [[nodiscard]] std::string what_is_wrong_at_the_end() const {
         if (taken_ < must_be_taken_) {
-            return "a message complete before the writers died was not taken";
+            return "a message complete before the writer died was not taken";
         }
-        const bool reader_stopped = mishap_done_ && mishap_->stops == reader_index;
-        if (!closed_ && !reader_stopped && taken_ < shape_.lengths[0].size() + shape_.lengths[1].size()) {
+        const bool reader_stopped = struck_ > 0 && mishap_->stops == reader_index;
+        if (!closed_ && !reader_stopped && taken_ < shape_.lengths.size()) {
             return "ended with messages missing";
         }
-        if (closed_ && !mishap_done_) {
+        if (closed_ && struck_ == 0) {
             return "closed when nothing was wrong";
         }
         return "";
@@ -522,7 +537,6 @@ class Run {
 
     const Shape& shape_;
     const Mishap* mishap_;
-    int interruptions_left_;
     Choices& choices_;
     StatesSeen& states_seen_;
     Situations& situations_;
@@ -531,30 +545,31 @@ class Run {
     ucontext_t scheduler_{};
     std::array<Context, context_count> contexts_{};
     size_t running_{context_count};
+    std::array<bool, context_count> first_value_wanted_{};
+    std::array<uint64_t, context_count> first_value_{};
     std::string wrong_;
     bool closed_{false};
-    bool mishap_done_{false};
+    size_t struck_{0};
     int times_all_asleep_{0};
     int pauses_{0};
+    bool ended_{false};
     bool abandoned_{false};
     steady_clock::time_point now_;
-    std::vector<size_t> order_reserved_;
-    std::vector<bool> complete_;
-    std::array<size_t, writer_count> place_of_{};
-    std::array<size_t, writer_count> next_{};
+    size_t reserved_{0};
+    size_t complete_{0};
     size_t taken_{0};
     size_t must_be_taken_{0};
 };
 
 /// Tries every order. Returns how many there were, and adds to closed how many ended with the connection closed.
-int64_t try_every_order(const Shape& shape, const Mishap* mishap, int most_interruptions, int64_t& closed, Situations& situations) {
+int64_t try_every_order(const Shape& shape, const Mishap* mishap, int64_t& closed, Situations& situations) {
     constexpr size_t stack_bytes = 256 * 1024;
     std::vector<std::vector<uint8_t>> stacks(context_count, std::vector<uint8_t>(stack_bytes));
     Choices choices;
     StatesSeen states_seen;
     int64_t orders = 0;
     while (true) {
-        Run run(shape, mishap, most_interruptions, choices, states_seen, situations, stacks);
+        Run run(shape, mishap, choices, states_seen, situations, stacks);
         const std::string wrong = run.carry_out();
         ++orders;
         closed += run.closed() ? 1 : 0;
@@ -568,25 +583,22 @@ int64_t try_every_order(const Shape& shape, const Mishap* mishap, int most_inter
     }
 }
 
-/// Messages of one slot, and of two and three, so that they wrap round, are too long to fit together, and fill the buffer. They are
-/// no longer than that needs, because every word of a message is one more place where another context can go on.
+/// Messages of one slot, and of two and three, so that they wrap round, are too long to fit together, and fill the buffer.
 const std::vector<Shape>& shapes() {
-    static const std::vector<Shape> all{
-        {2, {{{8, 8}, {8}}}},
-        {2, {{{56, 8}, {8}}}},
-        {4, {{{113, 8}, {8}}}},
-        {4, {{{56, 8}, {56}}}},
-    };
+    static const std::vector<Shape> all{{2, {8, 8, 8, 8}}, {2, {56, 8, 56}}, {4, {113, 8, 56}}, {4, {56, 56, 8, 56}}};
     return all;
 }
 
-/// Every single value in the memory that the ring buffer's own code reads, set to each value that could be mistaken for right.
-std::vector<Mishap> every_damage(int64_t slot_count) {
+/// Every single value in the memory, set to each value that could be mistaken for right.
+std::vector<Mishap> every_damage(const Shape& shape) {
     std::vector<Mishap> all;
-    const auto add = [&all](std::string name, std::function<void(SharedRingBufferForTest&)> damage) {
-        all.push_back({std::move(name), std::move(damage), context_count});
-    };
-    constexpr int64_t most_positions = 10;
+    const int64_t slot_count = shape.slot_count;
+    // Every position the messages reach, the same positions the next time round, and one more.
+    int64_t most_positions = slot_count + 1;
+    for (const int64_t length : shape.lengths) {
+        most_positions += SharedRingBufferSenderPart::slots_for(length);
+    }
+    const auto add = [&all](const std::string& name, const std::function<void(SharedRingBufferForTest&)>& damage) { all.push_back({name, {damage}}); };
     for (int64_t value = 0; value <= most_positions; ++value) {
         const std::string to = " set to " + std::to_string(value);
         for (int64_t slot = 0; slot < slot_count; ++slot) {
@@ -599,34 +611,57 @@ std::vector<Mishap> every_damage(int64_t slot_count) {
     for (const bool value : {false, true}) {
         const std::string to = value ? " set" : " cleared";
         add("the reader's flag" + to, [value](SharedRingBufferForTest& buffer) { buffer.reader_part().reader_sleeps.store(value); });
-        for (size_t writer = 0; writer < writer_count; ++writer) {
-            add("the flag of writer " + std::to_string(writer) + to,
-                [writer, value](SharedRingBufferForTest& buffer) { buffer.sender_part().writer_waits_for_room.at(writer).store(value); });
+        add("the writer's flag" + to, [value](SharedRingBufferForTest& buffer) { buffer.sender_part().writer_waits_for_room.store(value); });
+    }
+    for (int64_t slot = 0; slot < slot_count; ++slot) {
+        for (int64_t index = 0; index < SharedRingBufferSenderPart::words_in_slot; ++index) {
+            const std::string word = "word " + std::to_string(index) + " of slot " + std::to_string(slot);
+            // The first word may be a length. To the checks, any value of the others is as wrong as any other, but for one left from
+            // an earlier message.
+            const std::vector<uint64_t> values = index == 0 ? std::vector<uint64_t>{0, 8, 56, 112, 113, UINT64_MAX} : std::vector<uint64_t>{0};
+            for (const uint64_t value : values) {
+                add(word + " set to " + std::to_string(value),
+                    [slot, index, value](SharedRingBufferForTest& buffer) { buffer.word(slot, index).store(value); });
+            }
+            add(word + " with one bit changed", [slot, index](SharedRingBufferForTest& buffer) { buffer.word(slot, index).fetch_xor(1U << 20U); });
+            add(word + " copied from the slot before", [slot, index, slot_count](SharedRingBufferForTest& buffer) {
+                buffer.word(slot, index).store(buffer.word((slot + slot_count - 1) % slot_count, index).load());
+            });
         }
     }
     return all;
 }
 
-/// A header's length and check value, for the message starting in a given slot. Only for a slot where a message starts, because
-/// damage to the content of a message is not detected, by design.
-std::vector<Mishap> every_header_damage(int64_t slot_count) {
-    std::vector<Mishap> all;
-    for (int64_t slot = 0; slot < slot_count; ++slot) {
-        for (const uint64_t length : {uint64_t{0}, uint64_t{1}, uint64_t{48}, uint64_t{49}, uint64_t{112}, UINT64_MAX}) {
-            all.push_back({"length " + std::to_string(length) + " in slot " + std::to_string(slot),
-                           [slot, length](SharedRingBufferForTest& buffer) { buffer.word(slot, 0).store(length); }});
+/// Every two of the values that decide which message is where and whether it is complete, damaged at one moment, as by one stray
+/// write over several values, or each at a moment of its own.
+std::vector<Mishap> every_two_damages(const Shape& shape, bool at_one_moment) {
+    std::vector<Mishap> single;
+    for (Mishap& mishap : every_damage(shape)) {
+        // The content of messages is left out, because one damaged word is found whatever else is damaged.
+        if (mishap.name.find("word") != 0 || mishap.name.find("word 0 ") == 0 || mishap.name.find("word 1 ") == 0) {
+            single.push_back(std::move(mishap));
         }
-        for (int64_t position = 0; position <= 4; ++position) {
-            all.push_back({"the check value of another position in slot " + std::to_string(slot), [slot, position](SharedRingBufferForTest& buffer) {
-                               buffer.word(slot, 1).store(SharedRingBufferSenderPart::check_value(position, 8));
-                           }});
+    }
+    std::vector<Mishap> all;
+    for (const Mishap& first : single) {
+        for (const Mishap& second : single) {
+            const std::function<void(SharedRingBufferForTest&)> both = [change = first.damage.front(),
+                                                                        change_after = second.damage.front()](SharedRingBufferForTest& buffer) {
+                change(buffer);
+                change_after(buffer);
+            };
+            Mishap mishap{first.name + " and then " + second.name, {both}, context_count, true};
+            if (!at_one_moment) {
+                mishap.damage = {first.damage.front(), second.damage.front()};
+            }
+            all.push_back(std::move(mishap));
         }
     }
     return all;
 }
 
 /// Tries every order with each mishap, several at once. Returns how many orders there were.
-int64_t try_every_mishap(const Shape& shape, const std::vector<Mishap>& mishaps, int most_interruptions, int64_t& closed) {
+int64_t try_every_mishap(const Shape& shape, const std::vector<Mishap>& mishaps, int64_t& closed) {
     std::atomic<size_t> next{0};
     std::atomic<int64_t> orders{0};
     std::atomic<int64_t> closed_in_all{0};
@@ -637,8 +672,9 @@ int64_t try_every_mishap(const Shape& shape, const std::vector<Mishap>& mishaps,
             int64_t closed_here = 0;
             for (size_t mishap = next++; mishap < mishaps.size() && !::testing::Test::HasFailure(); mishap = next++) {
                 Situations situations;
-                orders += try_every_order(shape, &mishaps.at(mishap), most_interruptions, closed_here, situations);
-                if (!situations.all_awake || !situations.reader_asleep || !situations.writer_waiting || !situations.message_unfinished) {
+                orders += try_every_order(shape, &mishaps.at(mishap), closed_here, situations);
+                if (mishaps.at(mishap).strikes() == 1 &&
+                    (!situations.all_awake || !situations.reader_asleep || !situations.writer_waiting || !situations.message_unfinished)) {
                     ADD_FAILURE() << mishaps.at(mishap).name << " never struck in one of the situations it must be tried in";
                 }
             }
@@ -652,13 +688,6 @@ int64_t try_every_mishap(const Shape& shape, const std::vector<Mishap>& mishaps,
     return orders;
 }
 
-void try_every_damage(const Shape& shape, int most_interruptions) {
-    int64_t closed = 0;
-    const int64_t orders = try_every_mishap(shape, every_damage(shape.slot_count), most_interruptions, closed);
-    EXPECT_GT(closed, 0);
-    ::testing::Test::RecordProperty("orders", std::to_string(orders));
-}
-
 } // namespaces
 
 class SharedRingBufferEveryOrderTest : public ::testing::TestWithParam<size_t> {};
@@ -666,14 +695,13 @@ class SharedRingBufferEveryOrderTest : public ::testing::TestWithParam<size_t> {
 TEST_P(SharedRingBufferEveryOrderTest, NothingIsLostMixedOrForgottenInAnyOrder) {
     Situations situations;
     int64_t closed = 0;
-    RecordProperty("orders", std::to_string(try_every_order(shapes().at(GetParam()), nullptr, interruptions_when_nothing_goes_wrong, closed, situations)));
+    RecordProperty("orders", std::to_string(try_every_order(shapes().at(GetParam()), nullptr, closed, situations)));
     EXPECT_EQ(closed, 0);
 }
 
-TEST_P(SharedRingBufferEveryOrderTest, WhateverWasCompleteWhenTheWritersDiedAtAnyPointIsTaken) {
+TEST_P(SharedRingBufferEveryOrderTest, WhateverWasCompleteWhenTheWriterDiedAtAnyPointIsTaken) {
     int64_t closed = 0;
-    const int64_t orders =
-        try_every_mishap(shapes().at(GetParam()), {{"the writers' program dead", nullptr, context_count}}, interruptions_when_the_writers_die, closed);
+    const int64_t orders = try_every_mishap(shapes().at(GetParam()), {{"the writer's program dead", {}}}, closed);
     EXPECT_GT(closed, 0);
     RecordProperty("orders", std::to_string(orders));
 }
@@ -681,35 +709,47 @@ TEST_P(SharedRingBufferEveryOrderTest, WhateverWasCompleteWhenTheWritersDiedAtAn
 TEST_P(SharedRingBufferEveryOrderTest, AThreadThatStopsForEverAtAnyPointHoldsUpNothingUnnoticed) {
     std::vector<Mishap> mishaps;
     for (size_t index = 0; index < context_count; ++index) {
-        mishaps.push_back({"context " + std::to_string(index) + " stopped for ever", nullptr, index});
+        mishaps.push_back({"context " + std::to_string(index) + " stopped for ever", {}, index});
     }
     int64_t closed = 0;
-    const int64_t orders = try_every_mishap(shapes().at(GetParam()), mishaps, interruptions_when_the_writers_die, closed);
+    const int64_t orders = try_every_mishap(shapes().at(GetParam()), mishaps, closed);
     EXPECT_GT(closed, 0);
     RecordProperty("orders", std::to_string(orders));
 }
 
 TEST_P(SharedRingBufferEveryOrderTest, NoSingleDamageAtAnyPointLosesOrMixesAMessageOrStopsTheConnectionUnnoticed) {
-    try_every_damage(shapes().at(GetParam()), interruptions_with_damage);
-}
-
-/// The same, going deeper. It takes many minutes, so it is run on purpose, with --gtest_also_run_disabled_tests.
-TEST_P(SharedRingBufferEveryOrderTest, DISABLED_NoSingleDamageAtAnyPointEvenWithOneMoreInterruption) {
-    try_every_damage(shapes().at(GetParam()), interruptions_with_damage + 1);
+    const Shape& shape = shapes().at(GetParam());
+    int64_t closed = 0;
+    const int64_t orders = try_every_mishap(shape, every_damage(shape), closed);
+    EXPECT_GT(closed, 0);
+    RecordProperty("orders", std::to_string(orders));
 }
 
 INSTANTIATE_TEST_SUITE_P(EveryShape, SharedRingBufferEveryOrderTest, ::testing::Range(size_t{0}, shapes().size()));
 
-TEST(SharedRingBufferEveryOrderHeaderTest, NoDamageToAHeaderAtAnyPointLosesOrMixesAMessage) {
-    // Messages of one slot only, so that the first two words of every slot are a header.
-    const std::array<Shape, 2> one_slot_messages{Shape{2, {{{8, 8}, {8}}}}, Shape{4, {{{8, 8, 8}, {8, 8}}}}};
+namespace {
+
+/// Two values damaged may stop the connection without anyone noticing: a mark, and the reserved position that would show that a
+/// message is missing. They must still never pass off anything as the next message that is not.
+void try_every_two_damages(bool at_one_moment) {
+    const Shape shape{2, {8, 8, 8}};
     int64_t closed = 0;
-    int64_t orders = 0;
-    for (const Shape& shape : one_slot_messages) {
-        orders += try_every_mishap(shape, every_header_damage(shape.slot_count), interruptions_with_damage, closed);
-    }
+    const int64_t orders = try_every_mishap(shape, every_two_damages(shape, at_one_moment), closed);
     EXPECT_GT(closed, 0);
-    RecordProperty("orders", std::to_string(orders));
+    ::testing::Test::RecordProperty("orders", std::to_string(orders));
+}
+
+} // namespaces
+
+TEST(SharedRingBufferEveryOrderTwoDamagesTest, NoTwoDamagesAtOneMomentPassOffAnythingAsAMessageThatIsNot) {
+    constexpr bool at_one_moment = true;
+    try_every_two_damages(at_one_moment);
+}
+
+/// It takes many minutes, so it is run on purpose, with --gtest_also_run_disabled_tests.
+TEST(SharedRingBufferEveryOrderTwoDamagesTest, DISABLED_NoTwoDamagesAtMomentsOfTheirOwnPassOffAnythingAsAMessageThatIsNot) {
+    constexpr bool at_one_moment = false;
+    try_every_two_damages(at_one_moment);
 }
 
 } // namespaces

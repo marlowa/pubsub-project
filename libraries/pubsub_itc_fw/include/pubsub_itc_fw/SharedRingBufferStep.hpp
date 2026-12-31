@@ -14,7 +14,6 @@ namespace pubsub_itc_fw {
 enum class SharedRingBufferStep : int8_t {
     /// Before every single use of the shared memory. The others say what has just been done.
     AboutToUseSharedMemory,
-    WriterFoundRoom,
     WriterReservedSlots,
     WriterPublishedPosition,
     WriterCopiedMessage,

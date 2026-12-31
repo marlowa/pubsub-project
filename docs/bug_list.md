@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 411 |
-| Open | 29 (11 defects, 18 tasks) |
+| Bugs recorded | 412 |
+| Open | 30 (12 defects, 18 tasks) |
 | Closed | 382 |
-| Next id | BUG-0412 |
+| Next id | BUG-0413 |
 
 ## Open bugs by severity
 
-1 high, 21 medium, 7 low.
+1 high, 22 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -35,6 +35,7 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
+| [BUG-0412](#bug_0412) | medium   | defect | When an engine's connection for reports to the leading sequencer closes and both programs live on, the reports on their way are not sent again |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1675,6 +1676,28 @@ with high availability on, sends no report until it knows whether it leads, so s
 **What could be done.** Either the engine holds the reports of a catch-up until its count of the records agrees, which is bounded by the
 number of reports an engine may hold; or it records, for its next process, the command its incomplete catch-up started after, and that
 process sends again every report after it, marked as a possible repeat.
+
+### BUG-0412: When an engine's connection for reports to the leading sequencer closes and both programs live on, the reports on their way are not sent again {#bug_0412}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2026-12-30 |
+| Recorded | 2026-12-30 |
+| How | Reading who sends each report again after each failure, for the [shared memory design](framework/shared_memory_between_programs.md#shared_memory_failures). Not seen in a run |
+| Impact | A member is not told what became of an order, a trade included. The engine writes one Error that names the commands, so an operator can find out |
+| Description | A matching engine that leads sends each report once to each sequencer. If its connection to the leading sequencer closes while both programs go on running, the reports it had sent and the sequencer had not read are gone, and nothing sends them again |
+
+**What happens.** `EngineReportSending` holds a report only while there is no connection to either sequencer. One already sent is not kept there, so it is not sent again when the connection is made again.
+The following sequencer has a copy (`KeptReportStore`), and uses it only if it takes the lead. The engine names the commands in an Error, as decided on 9 November 2026
+([pacing_the_engines_reports.md](availability/pacing_the_engines_reports.md), section 4). At that time the engine kept no copy of what it had sent.
+
+**When it can happen.** With sockets, when a network between two machines breaks a connection, or when the sequencer stops reading for long enough. Shared memory would make it more likely, because it closes a
+connection on purpose when its ring buffer is full, damaged or waited for too long.
+
+**What could be done.** The engine now keeps its recent reports in a file, and sends from it those the WAL lacks when it is killed and started again (`MatchingEngineThread::send_recent_reports_the_wal_lacks`). It could do the
+same when a connection for reports is made again: the sequencer says how far the WAL holds the engine's reports, and the engine sends the later ones, each marked as a possible repeat. A scenario has to close that
+connection under load.
 
 ## Closed
 

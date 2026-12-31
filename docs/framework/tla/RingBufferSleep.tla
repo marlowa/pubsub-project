@@ -50,7 +50,7 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
-    Writers,    \* the threads that send
+    Writers,    \* the threads that send, of which the design has one at a time
     Room,       \* the messages the ring buffer holds
     Messages,   \* the messages each writer sends
     LookAgain, InOrder, CloseSignals
@@ -82,8 +82,7 @@ Last(b, kind, otherwise) ==
     ELSE IF b[Len(b)][1] = kind THEN b[Len(b)][2] ELSE Last(SubSeq(b, 1, Len(b) - 1), kind, otherwise)
 Own(t) == Last(buffer[t], "done", done[t])
 
-\* How many messages the reader sees waiting, and how many places writer w sees taken. Reserving room is a compare-and-swap,
-\* which every thread sees at once, so the room other writers hold is counted with what they have completed, wherever that is.
+\* How many messages the reader sees waiting, and how many places the writer sees taken, with the room it holds itself.
 Waiting == Sum(done, Writers) - Own(Reader)
 Taken == Sum([w \in Writers |-> Own(w) + held[w]], Writers) - done[Reader]
 Used == Sum(done, Writers) - Own(Reader)
