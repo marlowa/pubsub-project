@@ -211,6 +211,21 @@ This is usually called backpressure: a receiver that cannot keep up has to have 
 
 **With shared memory the ring buffer takes the place of the first two.** There is one place where messages wait, and one limit, its size.
 
+### How a full ring buffer differs from a full TCP buffer {#shared_memory_full_compared}
+
+Both have a fixed size, and both can be found to be full. What differs is who acts on it:
+
+| | TCP | The ring buffer |
+|---|---|---|
+| Who finds that it is full | The operating system. The receiver stops reading, its buffer fills, then the sender's, and then a write is refused or waits | The writer, which looks before each message how far the reader has read |
+| What happens then | A write that may wait is held up by the operating system. The venue's never wait: the reactor thread queues the message in the program's own memory, and closes the connection at the limit in the table above | Nothing happens by itself. The program decides, by the rules in the next section: it waits, sends less, or closes the connection. Nothing is overwritten, and no message is written in part |
+| Where messages can wait | In both programs' queues and both of the operating system's buffers | In the ring buffer only |
+| How full it is | Hard to know, because the messages are in several places | Known exactly at any moment, so a metric shows it filling |
+| Two programs each waiting for the other to read | Possible with TCP too, when both send without reading | [Ruled out](#shared_memory_no_deadlock) by a rule in the design, which a model checks |
+
+**So the outcome is the same for new commands.** The sequencer closes the connection to an engine that is too far behind, as it does now, at the same 32 MB. A catch-up is held back to the engine's own speed, and the engine stops taking commands while too many of its
+reports wait, also as now.
+
 ### Who may wait, and who may not
 
 | Writer | When the ring buffer is full |
@@ -222,7 +237,7 @@ This is usually called backpressure: a receiver that cannot keep up has to have 
 A writer that waits sets a flag, looks once more, and sleeps. The reader wakes it when the ring buffer is no more than half full, and not at the first free slot, so
 that the two do not wake one another for every message.
 
-### Why the two directions cannot wait for one another
+### Why the two directions cannot wait for one another {#shared_memory_no_deadlock}
 
 Commands go one way and reports the other. If the sequencer waited for the engine to take commands, while the engine waited for the sequencer to
 take reports, neither would ever go on. That cannot happen, because one side never waits: the sequencer's own thread, which takes the reports, never waits for
@@ -282,11 +297,11 @@ Neither answer needs anything new. The venue has never been able to rely on the 
 | The engine | The sequencer it was sending to | Who sends the reports that did not arrive |
 |---|---|---|
 | Leads | Follows | Nobody needs to. The leading sequencer has them by its own connection. The other only keeps copies, in case it takes the lead. If the leading sequencer died before its records arrived, it would be the same as the next row |
-| Leads | Leads | **Nobody, today.** The engine writes one Error that names the commands, and the member is not told what became of the order ([BUG-0412](../bug_list.md#bug_0412)) |
+| Leads | Leads | **Nobody, on this branch.** The engine writes one Error that names the commands, and the member is not told what became of the order ([BUG-0412](../bug_list.md#bug_0412)). What is being built is described below |
 | Follows | Either | Nobody needs to. A follower keeps its reports and sends none |
 
-That is so with sockets, where such a connection closes only for a fault. Shared memory closes one on purpose when its ring buffer is full, damaged or waited for too long, so it is not adopted until the second row has a better answer. The engine keeps its recent reports in a file already, for
-the case in which it is killed and started again. **What is to be built:** when the connection is made again, the sequencer says how far the WAL holds the engine's reports, and the engine sends the later ones from that file, each marked as a possible repeat.
+That is so with sockets, where such a connection closes only for a fault. Shared memory closes one on purpose when its ring buffer is full, damaged or waited for too long, so it is not adopted until the second row has a better answer. **What is being built, for sockets as well:** the engine keeps its most
+recent reports, each with the number it carries already. When the connection is made again it first asks the sequencer which report arrived last, and sends every later one, in order, before any new one. The sequencer takes nothing more from the earlier connection once it has answered, so no report arrives twice.
 
 ### The socket closes and both programs are still running
 
