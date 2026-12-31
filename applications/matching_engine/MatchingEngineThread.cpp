@@ -6,6 +6,7 @@
 #include "HeldEngineReport.hpp"
 #include "MatchingEngineConfiguration.hpp"
 #include "MatchingEngineStateMachine.hpp"
+#include "NumberedReports.hpp"
 #include "UnreadableCommand.hpp"
 
 #include <algorithm>
@@ -389,13 +390,13 @@ void MatchingEngineThread::on_connection_established(pubsub_itc_fw::ConnectionID
     if (service == "sequencer_execution_report") {
         report_sending_.connection_established(EngineReportSending::Sequencer::primary, id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: primary sequencer ER connection {} established", id.get_value());
+        ask_which_reports_were_received(id);
         announce_role();
-        report_sending_.release_for_connection(epoch_, holding_reports_until_entitled());
     } else if (service == "sequencer_execution_report_secondary") {
         report_sending_.connection_established(EngineReportSending::Sequencer::secondary, id);
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "MatchingEngineThread: secondary sequencer ER connection {} established", id.get_value());
+        ask_which_reports_were_received(id);
         announce_role();
-        report_sending_.release_for_connection(epoch_, holding_reports_until_entitled());
     } else if (service == "me_peer") {
         // Our dial to the peer's listener, for the lease requests between the pair and the settings check.
         outbound_peer_connection_id_ = id;
@@ -606,6 +607,11 @@ void MatchingEngineThread::on_framework_pdu_message(const pubsub_itc_fw::EventMe
         // reports by the one that leads. One arriving from the peer engine is ignored: which instance leads is decided by
         // leases.
         handle_sequencer_role_announcement(message);
+        release_pdu_payload(message);
+        return;
+    }
+    if (pdu_id == pubsub_itc_fw_app::ReportsReceived::message_pdu_id) {
+        handle_reports_received(message);
         release_pdu_payload(message);
         return;
     }
@@ -1101,7 +1107,7 @@ void MatchingEngineThread::send_er_to_sequencer(const pubsub_itc_fw_app::Executi
         return;
     }
 
-    // Sent to both sequencers, or held: while this instance is becoming current without having been told it may serve,
+    // Sent to both sequencers, or kept: while this instance is becoming current without having been told it may serve,
     // or while there is no connection for reports. Only a report sent now is timed.
     const EngineReportSending::Report report{execution_report_encode_buffer_.data(),
                                              bytes_written,
@@ -1149,6 +1155,7 @@ void MatchingEngineThread::ReportPacingLinks::request_written_notification(const
 
 void MatchingEngineThread::on_connection_writable(pubsub_itc_fw::ConnectionID id) {
     report_pacing_.connection_written(id);
+    report_sending_.connection_written(id);
 }
 
 int64_t MatchingEngineThread::reports_held_for_leading_sequencer() const {
@@ -1254,6 +1261,40 @@ void MatchingEngineThread::handle_sequencer_role_announcement(const pubsub_itc_f
                "MatchingEngineThread: the {} sequencer (instance {}) says on connection {} that it is {} at epoch {}", which, announcement.instance_id,
                connection.get_value(), pubsub_itc_fw_app::to_string(announcement.current_role), announcement.epoch);
     pace_on_leading_sequencer();
+}
+
+void MatchingEngineThread::ask_which_reports_were_received(const pubsub_itc_fw::ConnectionID& connection) {
+    send_pdu(connection, pubsub_itc_fw_app::ReportsReceivedQuery::message_pdu_id, 0,
+             pubsub_itc_fw_app::ReportsReceivedQuery{static_cast<int64_t>(config_.instance_id)});
+}
+
+void MatchingEngineThread::handle_reports_received(const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    size_t arena_bytes_needed = 0;
+    size_t bytes_consumed = 0;
+    pubsub_itc_fw_app::ReportsReceivedView view{};
+    if (!pubsub_itc_fw_app::decode(view, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "MatchingEngineThread: failed to decode a sequencer's ReportsReceived -- dropping");
+        return;
+    }
+    for (const EngineReportSending::Sequencer sequencer : {EngineReportSending::Sequencer::primary, EngineReportSending::Sequencer::secondary}) {
+        if (message.connection_id() == report_sending_.connection(sequencer)) {
+            report_sending_.received_through(sequencer, NumberedReports::Position{view.report_engine_epoch, view.report_number});
+        }
+    }
+}
+
+void MatchingEngineThread::ReportSendingLinks::reports_lost(EngineReportSending::Sequencer sequencer, const NumberedReports::Position& received,
+                                                            const NumberedReports::Position& lost) {
+    // To a sequencer that follows, such as one started late in the day, it is no loss: the WAL it is sent holds the reports.
+    const bool primary = sequencer == EngineReportSending::Sequencer::primary;
+    const bool leads = (primary ? owner_.primary_sequencer_role_ : owner_.secondary_sequencer_role_).role == pubsub_itc_fw_app::Role::leader;
+    PUBSUB_LOG(owner_.get_logger(), leads ? pubsub_itc_fw::FwLogLevel::Error : pubsub_itc_fw::FwLogLevel::Info,
+               "MatchingEngineThread: the {} sequencer, which {}, received the reports through number {} under epoch {}, and those up to number {} under "
+               "epoch {} can no longer be sent to it, because later ones have taken their place{}",
+               primary ? "primary" : "secondary", leads ? "leads" : "does not lead", received.number, received.epoch, lost.number, lost.epoch,
+               leads ? " -- their members may not be told" : "");
 }
 
 void MatchingEngineThread::ReportSendingLinks::reports_held(int64_t count) {
@@ -1783,7 +1824,7 @@ void MatchingEngineThread::send_recent_reports_the_wal_lacks(int64_t reports_in_
         ++sent;
     }
     if (!stopped_sending_reports_by_test_) {
-        report_sending_.send_held_on_the_connections_up(epoch_);
+        report_sending_.send_held(epoch_);
     }
     // A command after the last the WAL holds every report of, and before the first the ring holds whole, may have had a
     // report the WAL never received and that cannot be sent again.
@@ -1811,7 +1852,7 @@ void MatchingEngineThread::send_recent_reports_the_wal_lacks(int64_t reports_in_
 void MatchingEngineThread::send_kept_reports_after(int64_t reported_through) {
     static_cast<void>(report_comparison_.take_reports_after(reported_through, [this](const HeldEngineReport& kept) { report_sending_.hold(kept); }));
     if (!stopped_sending_reports_by_test_) {
-        report_sending_.send_held_on_the_connections_up(epoch_);
+        report_sending_.send_held(epoch_);
     }
 }
 

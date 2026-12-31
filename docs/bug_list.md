@@ -3,19 +3,18 @@
 | | |
 |---|---|
 | Bugs recorded | 412 |
-| Open | 30 (12 defects, 18 tasks) |
-| Closed | 382 |
+| Open | 28 (11 defects, 17 tasks) |
+| Closed | 384 |
 | Next id | BUG-0413 |
 
 ## Open bugs by severity
 
-1 high, 22 medium, 7 low.
+1 high, 20 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
 | [BUG-0222](#bug_0222) | high     | task   | No operator procedure lets the follower sequencer lead after the old leader's machine is lost while the leader was running alone, and nothing tells members which orders were lost with it |
 | [BUG-0059](#bug_0059) | medium   | task   | No defence against a member reconnecting in a loop with the wrong protocol |
-| [BUG-0069](#bug_0069) | medium   | task   | The arbiters, the witness and the authentication services report no metrics of their own |
 | [BUG-0089](#bug_0089) | medium   | task   | A member cannot ask the venue what it is holding |
 | [BUG-0104](#bug_0104) | medium   | defect | A connection whose reads were paused can stay stalled for seconds after they resume |
 | [BUG-0113](#bug_0113) | medium   | defect | A request for reports from far back is read from the whole day's WAL on one thread, delaying every other member's recovery behind it |
@@ -35,7 +34,6 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
-| [BUG-0412](#bug_0412) | medium   | defect | When an engine's connection for reports to the leading sequencer closes and both programs live on, the reports on their way are not sent again |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -954,54 +952,6 @@ The gateway must log the peer and what it sent, count the failures, put the peer
 the threshold and say so, refuse its connections without reading them while the cooldown lasts,
 release it afterwards, and leave the other members' orders unaffected.
 
-### BUG-0069: The arbiters, the witness and the authentication services report no metrics of their own {#bug_0069}
-
-| | |
-|---|---|
-| Severity | medium |
-| Kind | task -- a component on the order path that nothing can see |
-| Found | 2026-08-31 |
-| Recorded | 2026-08-31 |
-| How | Noticed during the first trading-day performance run, while trying to explain a latency tail that turned out to be in the sequencer |
-| Impact | Nothing about how the arbiters, the witness or the authentication services are behaving can be seen on a dashboard; a fault in one of them is found only by reading its Quill log |
-| Description | Some of the venue's components report no metrics of their own. The sequencer reports its metrics, but the arbiters, the witness and the authentication services register none, so nothing about how they are behaving can be seen on a dashboard |
-
-`pubsub_metrics.py --list` reports five components: the four gateways and the two matching
-engines. **The sequencer is not among them, and neither are the arbiters, the witness or the
-authentication services.** None of them registers a counter, a gauge or a histogram.
-
-Every order the venue takes passes through the sequencer. It commits each one to the log,
-routes each report back, and holds the maps that make a report deliverable -- and the only
-window onto any of that is its log file.
-
-**What made this worth recording.** On 2026-08-31 a trading-day run showed a p99 round trip of
-about 2 ms with occasional excursions past 300 ms. The excursions correlated exactly with
-reactor stalls on the sequencer, growing from 32 ms to 407 ms over an hour. Establishing even
-that much meant reading log lines and correlating timestamps by hand, because there was no
-series to plot. Whatever the cause turns out to be, the venue could not have shown it.
-
-**What would be worth having**, in the order the evidence would have wanted it:
-
-- **How long a sequenced order spends in the sequencer**, as a histogram. The gateway measures
-  the whole round trip; nothing measures this leg, so a tail cannot be attributed to it or
-  ruled out.
-- **The size of the log and the free space left on its disk.** The sequencer logs a Warning when the
-  free space on its WAL's disk is less than the rest of the day needs, but publishes neither the size of
-  the WAL nor the free space as a metric. The WAL is never trimmed, so the free space on its disk is what
-  an operator needs to watch ([BUG-0048](#bug_0048)).
-- **The maps that grow**: `seq_no_to_session_` and `pending_er_` are bounded by orders in
-  flight rather than by resting orders, which is a claim worth being able to check rather than
-  read from the source.
-- **Reports dropped for a disconnected gateway**, which scenario 18 of `ha_test.py` asserts
-  happens and which nothing counts.
-
-**Not simply "add metrics to everything".** A gauge nobody reads is a cost with no return, and
-the framework's own guidance is that touching a metric on the order path to buy resolution
-nobody looks at is the wrong trade. The list above is what one investigation actually wanted;
-the arbiters and witness are quieter and can wait until something needs explaining about them.
-
----
-
 ### BUG-0060: Microbursts are not measured, and the venue has no story for them {#bug_0060}
 
 | | |
@@ -1677,6 +1627,34 @@ with high availability on, sends no report until it knows whether it leads, so s
 number of reports an engine may hold; or it records, for its next process, the command its incomplete catch-up started after, and that
 process sends again every report after it, marked as a possible repeat.
 
+## Closed
+
+### BUG-0069: The arbiters, the witness and the authentication services report no metrics of their own {#bug_0069}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task -- a component on the order path that nothing can see |
+| Found | 2026-08-31 |
+| Recorded | 2026-08-31 |
+| Fixed | 2026-12-31 -- the arbiters, the witness and the authentication services report metrics of their own, and the sequencer reports the size of its WAL and the room on its disk. Two alerts and three dashboard panels use them. Scenario 2 checks the figures after the active arbiter has died |
+| How | Noticed during the first trading-day performance run, while trying to explain a latency tail that turned out to be in the sequencer |
+| Impact | Nothing about how the arbiters, the witness or the authentication services are behaving can be seen on a dashboard; a fault in one of them is found only by reading its Quill log |
+| Description | Some of the venue's components report no metrics of their own. The sequencer reports its metrics, but the arbiters, the witness and the authentication services register none, so nothing about how they are behaving can be seen on a dashboard |
+
+**What is reported now**, each chosen because somebody would act on it ([metrics.md](operations/metrics.md)):
+
+- **The arbiters:** which one is active; how many of the other two voters each is connected to; whether an active one is answering nobody; leases granted and refused; changes of leader; and failures to
+  write the leaders' statements to disk.
+- **The witness:** how many arbiters are connected to it, and the votes it has granted and refused.
+- **The authentication services:** logons granted, refused for a wrong password, and refused because the comp id is not known.
+- **The sequencer:** the size of the WAL, the free space on its disk, and about how much the rest of the day may need.
+
+**The alerts.** `NoArbiterIsActive` is raised when an arbiter is up and none has been active for 30 seconds. `WalDiskTooSmallForTheDay` is raised when the disk has had less room than the rest of the day may need for a minute.
+
+**What the sequencer reported already.** How long an order spends in it (`order_path_elapsed_nanoseconds`), reports dropped for a member connected to no gateway (`sequencer_reports_dropped_unbound`),
+and the size of its record of command identifiers (`sequencer_command_record_entries`).
+
 ### BUG-0412: When an engine's connection for reports to the leading sequencer closes and both programs live on, the reports on their way are not sent again {#bug_0412}
 
 | | |
@@ -1684,22 +1662,21 @@ process sends again every report after it, marked as a possible repeat.
 | Severity | medium |
 | Found | 2026-12-30 |
 | Recorded | 2026-12-30 |
-| How | Reading who sends each report again after each failure, for the [shared memory design](framework/shared_memory_between_programs.md#shared_memory_failures). Not seen in a run |
-| Impact | A member is not told what became of an order, a trade included. The engine writes one Error that names the commands, so an operator can find out |
-| Description | A matching engine that leads sends each report once to each sequencer. If its connection to the leading sequencer closes while both programs go on running, the reports it had sent and the sequencer had not read are gone, and nothing sends them again |
+| Fixed | 2026-12-31 -- the engine keeps its most recent 100,000 numbered reports (`NumberedReports`). On each new connection for reports it first asks the sequencer which report arrived last (`ReportsReceivedQuery`), and sends every later one, in order and with the number it had, before any new one. Scenario 194 loses the reports of 50 orders on their way |
+| How | Reading who sends each report again after each kind of failure, for the design of shared memory between programs. Reproduced by scenario 194: 50 orders were accepted by the engine and never reported to the member |
+| Impact | A member is not told what became of an order, a trade included. The engine wrote one Error that named the commands, so an operator could find out |
+| Description | A matching engine that led sent each report once to each sequencer. If its connection to the leading sequencer closed while both programs went on running, the reports it had sent and the sequencer had not read were gone, and nothing sent them again |
 
-**What happens.** `EngineReportSending` holds a report only while there is no connection to either sequencer. One already sent is not kept there, so it is not sent again when the connection is made again.
-The following sequencer has a copy (`KeptReportStore`), and uses it only if it takes the lead. The engine names the commands in an Error, as decided on 9 November 2026
-([pacing_the_engines_reports.md](availability/pacing_the_engines_reports.md), section 4). At that time the engine kept no copy of what it had sent.
+**What happened.** The engine held a report only while it had no connection to either sequencer. One already sent was not kept, so it was not sent again. Nor was one produced while the connection to the
+leader was down and the other sequencer's was up: it went to the other only. The following sequencer has a copy (`KeptReportStore`), and uses it only if it takes the lead.
 
-**When it can happen.** With sockets, when a network between two machines breaks a connection, or when the sequencer stops reading for long enough. Shared memory would make it more likely, because it closes a
-connection on purpose when its ring buffer is full, damaged or waited for too long.
+**Why the engine asks first.** Only the sequencer knows what arrived. It answers with the epoch and number of the last report it received, or, if it was started since, of the latest in its WAL. So nothing is lost and nothing is
+sent twice, and no report has to be marked as a possible repeat. The engine sends nothing on the connection until it has the answer, because one new report sent ahead of the missing ones would make the WAL seem to hold
+every report before it (`FullyReportedThrough.hpp`).
 
-**What could be done.** The engine now keeps its recent reports in a file, and sends from it those the WAL lacks when it is killed and started again (`MatchingEngineThread::send_recent_reports_the_wal_lacks`). It could do the
-same when a connection for reports is made again: the sequencer says how far the WAL holds the engine's reports, and the engine sends the later ones, each marked as a possible repeat. A scenario has to close that
-connection under load.
+**Why the sequencer passes over the earlier connection once it has answered** (`ReportsFromEngines`). Reports may still be waiting to be read on it. The answer did not count them, so they are sent again on the new connection, and a member would be given both.
 
-## Closed
+**What remains.** Reports older than the most recent 100,000, or 64 MB, can no longer be sent again. If the leading sequencer lacks any of them, the engine says so at Error with the numbers.
 
 ### BUG-0373: No scenario asks a newly started arbiter about a pair it has not been told of, or has a component hear from no arbiter {#bug_0373}
 

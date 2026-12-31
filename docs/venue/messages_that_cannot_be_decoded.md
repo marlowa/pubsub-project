@@ -92,7 +92,7 @@ The leases and statements between the arbiters, the witness, the sequencers, the
 publishers (`LeaseRequest`, `LeaseGrant`, `LeaseRefusal`, `StatementHeld`, `StatementFromAnotherPair`,
 `RoleAnnouncement`, `ArbiterStateRecord`); the queries and answers between a sequencer and the engines
 (`EnginePosition`, `EnginePositionQuery`, `AppliedThroughQuery`, `AppliedThrough`, `EngineSettings`,
-`WalFollowCaughtUp`, `VoidDeclined`); the session announcements between the gateways and the sequencer
+`WalFollowCaughtUp`, `VoidDeclined`, `ReportsReceivedQuery`, `ReportsReceived`); the session announcements between the gateways and the sequencer
 (`SessionBound`, `SessionUnbound`, `SessionsAnnounced`, `SessionSequenceUpdate`, `SessionReplayRequest`,
 `UndeliveredReportsRequest`); and the topic subscription messages (`TopicSubscribeRequest`, `TopicAck`,
 `TopicSubscribeAck`). Each is dropped at Error. Leases are asked for again on a timer, and

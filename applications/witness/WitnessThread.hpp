@@ -9,7 +9,9 @@
 
 #include <pubsub_itc_fw/ApplicationThread.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
+#include <pubsub_itc_fw/CounterHandle.hpp>
 #include <pubsub_itc_fw/EventMessage.hpp>
+#include <pubsub_itc_fw/GaugeHandle.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
 #include <pubsub_itc_fw/TopicSubscriberThread.hpp>
@@ -63,6 +65,14 @@ class WitnessThread : public pubsub_itc_fw::TopicSubscriberThread {
 
     // The arbiter the witness last granted to, so that a change of holder is logged and a renewal is not.
     int64_t last_granted_to_{0};
+
+    // How many arbiters are connected to the witness.
+    int arbiters_connected_{0};
+
+    // What the witness reports on its metrics port (docs/operations/metrics.md). Each does nothing when metrics are disabled.
+    pubsub_itc_fw::GaugeHandle arbiters_connected_gauge_;
+    pubsub_itc_fw::CounterHandle votes_granted_counter_;
+    pubsub_itc_fw::CounterHandle votes_refused_counter_;
 
     void handle_lease_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message);
 };

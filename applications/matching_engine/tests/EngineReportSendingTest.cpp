@@ -1,10 +1,12 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,6 +22,7 @@
 #include "EngineReportSending.hpp"
 #include "GatewayIds.hpp"
 #include "HeldEngineReport.hpp"
+#include "NumberedReports.hpp"
 #include "SessionIdentity.hpp"
 
 namespace matching_engine::tests {
@@ -47,6 +50,9 @@ struct RecordingLinks : public EngineReportSendingLinksInterface {
                             envelope.report_engine_epoch, envelope.report_number, envelope.poss_resend, envelope.has_gateway_ingress_ns,
                             envelope.gateway_ingress_ns, std::string(envelope.sender_comp_id), envelope.produced_by_seq_no});
     }
+    void reports_lost(ReportsSequencer sequencer, const NumberedReports::Position& received, const NumberedReports::Position& lost) override {
+        lost_reports.push_back(Lost{sequencer, received.number, lost.number});
+    }
     void reports_held(int64_t count) override {
         held_events.push_back(count);
     }
@@ -66,6 +72,12 @@ struct RecordingLinks : public EngineReportSendingLinksInterface {
         }
         return payloads;
     }
+    struct Lost {
+        ReportsSequencer sequencer;
+        int64_t received{0};
+        int64_t lost{0};
+    };
+    std::vector<Lost> lost_reports;
     std::vector<Sent> sent;
     std::vector<int64_t> held_events;
     std::vector<std::pair<pubsub_itc_fw_app::ReleaseReason, int64_t>> released_events;
@@ -87,9 +99,27 @@ class EngineReportSendingTest : public ::testing::Test {
         return sending_->send(report, epoch, holding_until_entitled);
     }
 
+    // Connects to @p sequencer as @p connection, and has it say that the last report it received is number @p received
+    // under epoch 7.
+    void connect(Sequencer sequencer, const pubsub_itc_fw::ConnectionID& connection, int64_t received = 0) {
+        sending_->connection_established(sequencer, connection);
+        sending_->received_through(sequencer, NumberedReports::Position{received == 0 ? 0 : 7, received});
+    }
+
     void connect_both() {
-        sending_->connection_established(Sequencer::primary, primary_);
-        sending_->connection_established(Sequencer::secondary, secondary_);
+        connect(Sequencer::primary, primary_);
+        connect(Sequencer::secondary, secondary_);
+    }
+
+    // The numbers sent on @p connection, in the order sent.
+    [[nodiscard]] std::vector<int64_t> numbers_on(int connection) const {
+        std::vector<int64_t> numbers;
+        for (const RecordingLinks::Sent& one : links_.sent) {
+            if (one.connection == connection) {
+                numbers.push_back(one.number);
+            }
+        }
+        return numbers;
     }
 
     std::vector<std::string> log_;
@@ -155,7 +185,7 @@ TEST_F(EngineReportSendingTest, ReportsAreHeldUntilTheEngineServesAndThenSentNum
     EXPECT_FALSE(send("report-1", 1, 7, true));
     EXPECT_FALSE(send("report-2", 2, 7, true));
     EXPECT_TRUE(links_.sent.empty());
-    sending_->release_for_connection(7, true);
+    connect(Sequencer::primary, primary_);
     EXPECT_TRUE(links_.sent.empty()) << "a connection made does not release reports held until the engine knows whether it serves";
     sending_->release_now_serving(9);
     EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"report-1", "report-2"}));
@@ -167,17 +197,15 @@ TEST_F(EngineReportSendingTest, ReportsAreHeldUntilTheEngineServesAndThenSentNum
     EXPECT_EQ(sending_->held(), 0U);
 }
 
-TEST_F(EngineReportSendingTest, ReportsSentToOneSequencerAndHeldForTheOtherAreNotHeldBackFromTheFirst) {
-    // Produced while no connection for reports is up, so held; then the primary's connection comes back and they are sent
-    // on it, and kept for the secondary, which is expected and still not connected.
+TEST_F(EngineReportSendingTest, ReportsWaitingForOneSequencerAreNotCountedAsWaitingForTheOther) {
     EXPECT_FALSE(send("report-1", 1));
     EXPECT_FALSE(send("report-2", 2));
-    sending_->connection_established(Sequencer::primary, primary_);
-    sending_->release_for_connection(7, false);
+    EXPECT_EQ(sending_->held(), 2U);
+    connect(Sequencer::primary, primary_);
     EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"report-1", "report-2"}));
-    EXPECT_EQ(sending_->held(), 2U) << "kept for the secondary";
+    EXPECT_EQ(sending_->held(), 0U) << "each has been sent to one sequencer";
     EXPECT_EQ(sending_->held_not_sent_to(Sequencer::primary), 0U);
-    EXPECT_EQ(sending_->held_not_sent_to(Sequencer::secondary), 2U);
+    EXPECT_EQ(sending_->held_not_sent_to(Sequencer::secondary), 0U) << "it is not connected, so they wait for it and not for the engine";
 }
 
 TEST_F(EngineReportSendingTest, ReportsHeldUntilTheEngineServesAreDiscardedWhenItFollows) {
@@ -196,40 +224,178 @@ TEST_F(EngineReportSendingTest, WithNoConnectionReportsAreHeldAndTheStartIsSaidO
     EXPECT_EQ(sending_->held(), 2U);
 }
 
-TEST_F(EngineReportSendingTest, ReportsHeldForAConnectionAreSentWhenOneIsEstablished) {
+TEST_F(EngineReportSendingTest, NothingIsSentOnANewConnectionUntilTheSequencerSaysWhatItReceived) {
     EXPECT_FALSE(send("report-1"));
     sending_->connection_established(Sequencer::primary, primary_);
-    sending_->release_for_connection(7, false);
-    EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"report-1"}));
+    EXPECT_FALSE(send("report-2"));
+    EXPECT_TRUE(links_.sent.empty());
+    EXPECT_EQ(sending_->held_not_sent_to(Sequencer::primary), 0U) << "they wait for the sequencer's answer, not for the engine";
+    sending_->received_through(Sequencer::primary, NumberedReports::Position{});
+    EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"report-1", "report-2"}));
     ASSERT_EQ(links_.released_events.size(), 1U);
     EXPECT_EQ(links_.released_events[0].first, pubsub_itc_fw_app::ReleaseReason::ConnectionMade);
-    EXPECT_EQ(sending_->held(), 1U) << "kept until it has been sent to the secondary too";
+    EXPECT_EQ(links_.released_events[0].second, 2);
 }
 
-TEST_F(EngineReportSendingTest, AHeldReportSentToOneSequencerGoesToTheOtherWithTheSameNumber) {
-    EXPECT_FALSE(send("report-1"));
-    sending_->connection_established(Sequencer::primary, primary_);
-    sending_->release_for_connection(7, false);
-    sending_->connection_established(Sequencer::secondary, secondary_);
-    sending_->release_for_connection(8, false);
-    ASSERT_EQ(links_.sent.size(), 2U);
-    EXPECT_EQ(links_.sent[1].connection, 12);
-    EXPECT_EQ(links_.sent[1].number, links_.sent[0].number);
-    EXPECT_EQ(links_.sent[1].epoch, 7) << "the number it was given when first sent";
-    EXPECT_EQ(sending_->held(), 0U);
-    links_.held_events.clear();
+// The reports on their way when a connection closes, and those produced while it is down, are sent when it is made again: each
+// once, in order, with its own number, and not marked as a possible repeat (docs/bug_list.md, BUG-0412).
+TEST_F(EngineReportSendingTest, WhatTheSequencerDidNotReceiveIsSentAgainAndNothingElse) {
+    connect_both();
+    for (int64_t command = 1; command <= 5; ++command) {
+        ASSERT_TRUE(send("report-" + std::to_string(command), command));
+    }
     sending_->connection_lost(Sequencer::primary);
-    sending_->connection_lost(Sequencer::secondary);
-    EXPECT_FALSE(send("report-2"));
-    EXPECT_EQ(links_.held_events, (std::vector<int64_t>{1})) << "holding for want of a connection is said again once it has ended";
+    EXPECT_TRUE(send("report-6", 6)) << "sent to the other sequencer";
+    links_.sent.clear();
+    connect(Sequencer::primary, pubsub_itc_fw::ConnectionID{21}, 3);
+    ASSERT_TRUE(send("report-7", 7));
+    EXPECT_EQ(links_.sent_on(21), (std::vector<std::string>{"report-4", "report-5", "report-6", "report-7"}));
+    EXPECT_EQ(numbers_on(21), (std::vector<int64_t>{4, 5, 6, 7}));
+    EXPECT_EQ(links_.sent_on(12), (std::vector<std::string>{"report-7"})) << "the sequencer whose connection stayed up is sent nothing twice";
+    for (const RecordingLinks::Sent& one : links_.sent) {
+        EXPECT_FALSE(one.poss_resend) << one.payload;
+    }
+    EXPECT_TRUE(links_.lost_reports.empty());
 }
 
-TEST_F(EngineReportSendingTest, WithHighAvailabilityOffAReportSentToThePrimaryIsNotKeptForASecondary) {
+TEST_F(EngineReportSendingTest, ManyReportsAreSentAFewThousandAtATimeAndANewOneWaitsBehindThem) {
+    connect(Sequencer::secondary, secondary_);
+    constexpr int64_t count = 2 * EngineReportSending::reports_at_once + 10;
+    for (int64_t command = 1; command <= count; ++command) {
+        ASSERT_TRUE(send("report", command));
+    }
+    connect(Sequencer::primary, primary_);
+    EXPECT_EQ(static_cast<int64_t>(numbers_on(11).size()), EngineReportSending::reports_at_once);
+    EXPECT_EQ(static_cast<int64_t>(sending_->held_not_sent_to(Sequencer::primary)), count - EngineReportSending::reports_at_once);
+    ASSERT_TRUE(send("a-new-one", count + 1));
+    EXPECT_EQ(static_cast<int64_t>(numbers_on(11).size()), EngineReportSending::reports_at_once) << "the new one overtook those that wait";
+    sending_->connection_written(primary_);
+    sending_->connection_written(primary_);
+    const std::vector<int64_t> numbers = numbers_on(11);
+    ASSERT_EQ(static_cast<int64_t>(numbers.size()), count + 1);
+    for (int64_t index = 0; index < count + 1; ++index) {
+        ASSERT_EQ(numbers[static_cast<size_t>(index)], index + 1);
+    }
+    ASSERT_TRUE(send("at-once", count + 2));
+    EXPECT_EQ(links_.sent_on(11).back(), "at-once");
+}
+
+TEST_F(EngineReportSendingTest, WhatCanNoLongerBeSentIsSaid) {
+    connect_both();
+    ASSERT_TRUE(send("report"));
+    sending_->connection_lost(Sequencer::primary);
+    for (int64_t index = 0; index < EngineReportSending::numbered_report_capacity + 4; ++index) {
+        ASSERT_TRUE(send("report"));
+    }
+    connect(Sequencer::primary, pubsub_itc_fw::ConnectionID{21}, 1);
+    ASSERT_EQ(links_.lost_reports.size(), 1U);
+    EXPECT_EQ(links_.lost_reports[0].sequencer, Sequencer::primary);
+    EXPECT_EQ(links_.lost_reports[0].received, 1);
+    EXPECT_EQ(links_.lost_reports[0].lost, 5);
+    EXPECT_EQ(numbers_on(21).front(), 6);
+}
+
+TEST_F(EngineReportSendingTest, AReportOverwrittenAfterTheSequencerReceivedItIsNoLoss) {
+    connect_both();
+    for (int64_t index = 0; index < EngineReportSending::numbered_report_capacity + 5; ++index) {
+        ASSERT_TRUE(send("report"));
+    }
+    sending_->connection_lost(Sequencer::primary);
+    connect(Sequencer::primary, pubsub_itc_fw::ConnectionID{21}, 5);
+    EXPECT_TRUE(links_.lost_reports.empty());
+}
+
+TEST_F(EngineReportSendingTest, AnEngineThatFollowsForgetsTheReportsItSentWhileItLed) {
+    connect_both();
+    ASSERT_TRUE(send("sent-while-leading"));
+    sending_->connection_lost(Sequencer::primary);
+    sending_->discard("this instance follows");
+    connect(Sequencer::primary, pubsub_itc_fw::ConnectionID{21});
+    EXPECT_TRUE(links_.sent_on(21).empty()) << "the engine that leads now sends what the WAL lacks";
+    ASSERT_TRUE(send("leading-again", 9, 8));
+    EXPECT_EQ(links_.sent_on(21), (std::vector<std::string>{"leading-again"}));
+}
+
+TEST_F(EngineReportSendingTest, ReportsOfALaterLeadershipAreSentWhateverTheEarlierOneSent) {
+    ASSERT_FALSE(send("report-1", 1, 8));
+    connect(Sequencer::primary, primary_, 500);
+    EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"report-1"})) << "number 500 was under epoch 7";
+}
+
+// With high availability off an engine started again numbers from 1 under the same epoch. What the sequencer says when the
+// engine first connects to it is of the process before; what it says after that is of this one.
+TEST_F(EngineReportSendingTest, WithHighAvailabilityOffTheNumbersOfTheProcessBeforeArePassedOver) {
     sending_ = std::make_unique<EngineReportSending>(false, links_, logger_);
     EXPECT_FALSE(send("report-1"));
-    sending_->connection_established(Sequencer::primary, primary_);
-    sending_->release_for_connection(7, false);
-    EXPECT_EQ(sending_->held(), 0U);
+    EXPECT_FALSE(send("report-2"));
+    connect(Sequencer::primary, primary_, 500);
+    EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"report-1", "report-2"}));
+    sending_->connection_lost(Sequencer::primary);
+    connect(Sequencer::primary, pubsub_itc_fw::ConnectionID{21}, 1);
+    EXPECT_EQ(links_.sent_on(21), (std::vector<std::string>{"report-2"}));
+}
+
+// Connections close at random moments, with some of what was sent on them not received, and reports are produced throughout.
+// Each sequencer must receive every report once, in order.
+TEST_F(EngineReportSendingTest, WhateverMomentsTheConnectionsCloseEachReportIsReceivedOnceAndInOrder) {
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        std::mt19937 random(seed);
+        links_.sent.clear();
+        sending_ = std::make_unique<EngineReportSending>(true, links_, logger_);
+        struct Receiver {
+            Sequencer sequencer;
+            int connection{0}; // 0 while there is none
+            bool answered{false};
+            std::vector<int64_t> received{};
+        };
+        std::array<Receiver, 2> receivers{Receiver{Sequencer::primary}, Receiver{Sequencer::secondary}};
+        int next_connection = 100;
+        // Hands each sequencer what was sent on its connection, but for a last part, which is on its way still or lost.
+        const auto deliver = [&](Receiver& receiver, size_t left_out) {
+            std::vector<int64_t> on_it = numbers_on(receiver.connection);
+            on_it.resize(on_it.size() - std::min(on_it.size(), left_out));
+            // What it already took from this connection stands at the front.
+            const int64_t last = receiver.received.empty() ? 0 : receiver.received.back();
+            for (const int64_t number : on_it) {
+                if (number > last) {
+                    receiver.received.push_back(number);
+                }
+            }
+        };
+        int64_t produced = 0;
+        for (int step = 0; step < 300; ++step) {
+            Receiver& receiver = receivers.at(random() % 2);
+            const uint32_t choice = random() % 10;
+            if (choice < 6) {
+                static_cast<void>(send("report", ++produced));
+            } else if (receiver.connection == 0) {
+                receiver.connection = ++next_connection;
+                receiver.answered = false;
+                sending_->connection_established(receiver.sequencer, pubsub_itc_fw::ConnectionID{receiver.connection});
+            } else if (!receiver.answered) {
+                receiver.answered = true;
+                const int64_t last = receiver.received.empty() ? 0 : receiver.received.back();
+                sending_->received_through(receiver.sequencer, NumberedReports::Position{last == 0 ? 0 : 7, last});
+            } else {
+                deliver(receiver, random() % 5);
+                receiver.connection = 0;
+                sending_->connection_lost(receiver.sequencer);
+            }
+        }
+        for (Receiver& receiver : receivers) {
+            if (receiver.connection == 0) {
+                receiver.connection = ++next_connection;
+                sending_->connection_established(receiver.sequencer, pubsub_itc_fw::ConnectionID{receiver.connection});
+            }
+            const int64_t last = receiver.received.empty() ? 0 : receiver.received.back();
+            sending_->received_through(receiver.sequencer, NumberedReports::Position{last == 0 ? 0 : 7, last});
+            deliver(receiver, 0);
+            ASSERT_EQ(static_cast<int64_t>(receiver.received.size()), produced) << "seed " << seed;
+            for (int64_t index = 0; index < produced; ++index) {
+                ASSERT_EQ(receiver.received[static_cast<size_t>(index)], index + 1) << "seed " << seed;
+            }
+        }
+    }
 }
 
 TEST_F(EngineReportSendingTest, PastTheLimitWhileHoldingUntilTheEngineServesReportsAreSent) {
@@ -242,19 +408,6 @@ TEST_F(EngineReportSendingTest, PastTheLimitWhileHoldingUntilTheEngineServesRepo
     EXPECT_EQ(sending_->held(), EngineReportSending::max_held_reports);
 }
 
-TEST_F(EngineReportSendingTest, PastTheLimitWithNoConnectionReportsAreLost) {
-    for (size_t index = 0; index < EngineReportSending::max_held_reports; ++index) {
-        ASSERT_FALSE(send("held"));
-    }
-    EXPECT_FALSE(send("over-the-limit"));
-    EXPECT_EQ(sending_->held(), EngineReportSending::max_held_reports);
-    sending_->connection_established(Sequencer::primary, primary_);
-    sending_->release_for_connection(7, false);
-    const std::vector<std::string> sent = links_.sent_on(11);
-    EXPECT_EQ(sent.size(), EngineReportSending::max_held_reports);
-    EXPECT_EQ(sent.back(), "held");
-}
-
 TEST_F(EngineReportSendingTest, ReportsKeptWhileFollowingAreSentWhenTheEngineTakesTheLead) {
     const std::array<uint8_t, 4> bytes{'k', 'e', 'p', 't'};
     HeldEngineReport kept;
@@ -264,10 +417,9 @@ TEST_F(EngineReportSendingTest, ReportsKeptWhileFollowingAreSentWhenTheEngineTak
     kept.session = session_;
     kept.poss_resend = true;
     sending_->hold(kept);
-    sending_->send_held_on_the_connections_up(7);
-    EXPECT_TRUE(links_.sent.empty()) << "no connection is up";
     connect_both();
-    sending_->send_held_on_the_connections_up(7);
+    EXPECT_TRUE(links_.sent.empty());
+    sending_->send_held(7);
     EXPECT_EQ(links_.sent_on(11), (std::vector<std::string>{"kept"}));
     EXPECT_EQ(links_.sent_on(12), (std::vector<std::string>{"kept"}));
     EXPECT_TRUE(links_.sent[0].poss_resend);

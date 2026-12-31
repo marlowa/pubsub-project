@@ -297,11 +297,15 @@ Neither answer needs anything new. The venue has never been able to rely on the 
 | The engine | The sequencer it was sending to | Who sends the reports that did not arrive |
 |---|---|---|
 | Leads | Follows | Nobody needs to. The leading sequencer has them by its own connection. The other only keeps copies, in case it takes the lead. If the leading sequencer died before its records arrived, it would be the same as the next row |
-| Leads | Leads | **Nobody, on this branch.** The engine writes one Error that names the commands, and the member is not told what became of the order ([BUG-0412](../bug_list.md#bug_0412)). What is being built is described below |
+| Leads | Leads | The engine. When the connection is made again it asks the sequencer which report arrived last, and sends every later one, in order and under its own number, before any new one. The sequencer takes nothing more from the earlier connection once it has answered, so no report arrives twice |
 | Follows | Either | Nobody needs to. A follower keeps its reports and sends none |
 
-That is so with sockets, where such a connection closes only for a fault. Shared memory closes one on purpose when its ring buffer is full, damaged or waited for too long, so it is not adopted until the second row has a better answer. **What is being built, for sockets as well:** the engine keeps its most
-recent reports, each with the number it carries already. When the connection is made again it first asks the sequencer which report arrived last, and sends every later one, in order, before any new one. The sequencer takes nothing more from the earlier connection once it has answered, so no report arrives twice.
+It is the same with sockets, where such a connection closes only for a fault. Shared memory closes one on purpose when its ring buffer is full, damaged or waited for too long, so it depends on the second row. Scenario 194 loses the reports of 50 orders on their way, over
+sockets, and every one reaches the member once ([matching_engine.md](../venue/matching_engine.md)).
+
+**A report has arrived when the sequencer's own thread has taken it** and is dealing with it, and not when it waits in a queue or in the ring buffer. If the sequencer dies before the report is in the WAL, the one started in its place answers from its WAL, and the engine sends the report again.
+
+**The engine keeps enough of them.** It keeps the most recent 100,000 reports, up to 64 MB, and stops taking commands when 4,096 wait. If one of those needed is no longer kept, it says so at Error, with the numbers.
 
 ### The socket closes and both programs are still running
 

@@ -122,6 +122,317 @@
       }
     },
     {
+      "type": "stat",
+      "title": "The voters \u2014 one arbiter active, and each connected to the others",
+      "description": "The arbiters and the witness decide which sequencer and which matching engine lead. With one of the three down trading goes on, but a second failure among them would leave no arbiter active.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pubsub-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "arbiter_active{application=\"pubsub\"}",
+          "legendFormat": "{{component}} active",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "arbiter_other_voters_connected{application=\"pubsub\"}",
+          "legendFormat": "{{component}}: other voters connected, of 2",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "witness_arbiters_connected{application=\"pubsub\"}",
+          "legendFormat": "{{component}}: arbiters connected, of 2",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "arbiter_may_be_behind{application=\"pubsub\"}",
+          "legendFormat": "{{component}}: active but answering nobody",
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Logons \u2014 answers from the authentication services",
+      "description": "A steady rise in wrong passwords may be somebody trying to guess one.",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pubsub-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "increase(authentication_logons_granted_total{application=\"pubsub\"}[$__rate_interval])",
+          "legendFormat": "{{component}} granted",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "increase(authentication_logons_wrong_password_total{application=\"pubsub\"}[$__rate_interval])",
+          "legendFormat": "{{component}} wrong password",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "increase(authentication_logons_unknown_comp_id_total{application=\"pubsub\"}[$__rate_interval])",
+          "legendFormat": "{{component}} unknown comp id",
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*\\(right axis\\)$"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "reqps"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    8,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "The WAL's disk \u2014 free space, and what the rest of the day may need",
+      "description": "The WAL is never trimmed during the day. If the free space falls below what the rest of the day may need, make room on the disk.",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "pubsub-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "sequencer_wal_disk_free_bytes{application=\"pubsub\"}",
+          "legendFormat": "{{component}} free",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "sequencer_wal_disk_needed_bytes{application=\"pubsub\"}",
+          "legendFormat": "{{component}} may still need",
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "pubsub-prom"
+          },
+          "expr": "sequencer_wal_bytes{application=\"pubsub\"}",
+          "legendFormat": "{{component}} WAL so far",
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "lineWidth": 1,
+            "fillOpacity": 5,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*\\(right axis\\)$"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "reqps"
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    8,
+                    4
+                  ],
+                  "fill": "dash"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
       "type": "heatmap",
       "title": "ITC hop \u2014 $component \u2014 queue wait + wakeup",
       "description": "Time from a message being enqueued to it being dispatched: the queue wait plus the wakeup (the eventfd write and the epoll_wait return). Message construction happens before the stamp, so none of it is in here.",
@@ -129,7 +440,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 8
+        "y": 24
       },
       "datasource": {
         "type": "prometheus",
@@ -183,7 +494,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 18
+        "y": 34
       },
       "datasource": {
         "type": "prometheus",
@@ -291,7 +602,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 29
+        "y": 45
       },
       "datasource": {
         "type": "prometheus",
@@ -345,7 +656,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 39
+        "y": 55
       },
       "datasource": {
         "type": "prometheus",
@@ -431,7 +742,7 @@
         "h": 11,
         "w": 12,
         "x": 12,
-        "y": 39
+        "y": 55
       },
       "datasource": {
         "type": "prometheus",
@@ -517,7 +828,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 50
+        "y": 66
       },
       "datasource": {
         "type": "prometheus",
@@ -603,7 +914,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 61
+        "y": 77
       },
       "datasource": {
         "type": "prometheus",
@@ -711,7 +1022,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 72
+        "y": 88
       },
       "datasource": {
         "type": "prometheus",
@@ -874,7 +1185,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 83
+        "y": 99
       },
       "datasource": {
         "type": "prometheus",
@@ -1037,7 +1348,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 94
+        "y": 110
       },
       "datasource": {
         "type": "prometheus",
@@ -1200,7 +1511,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 105
+        "y": 121
       },
       "datasource": {
         "type": "prometheus",
@@ -1319,7 +1630,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 116
+        "y": 132
       },
       "datasource": {
         "type": "prometheus",
@@ -1427,7 +1738,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 127
+        "y": 143
       },
       "datasource": {
         "type": "prometheus",
@@ -1524,7 +1835,7 @@
         "h": 11,
         "w": 12,
         "x": 12,
-        "y": 127
+        "y": 143
       },
       "datasource": {
         "type": "prometheus",
@@ -1621,7 +1932,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 138
+        "y": 154
       },
       "datasource": {
         "type": "prometheus",
@@ -1718,7 +2029,7 @@
         "h": 11,
         "w": 12,
         "x": 12,
-        "y": 138
+        "y": 154
       },
       "datasource": {
         "type": "prometheus",
@@ -1826,7 +2137,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 149
+        "y": 165
       },
       "datasource": {
         "type": "prometheus",
@@ -1945,7 +2256,7 @@
         "h": 11,
         "w": 12,
         "x": 12,
-        "y": 149
+        "y": 165
       },
       "datasource": {
         "type": "prometheus",
@@ -2031,7 +2342,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 160
+        "y": 176
       },
       "datasource": {
         "type": "prometheus",
@@ -2117,7 +2428,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 171
+        "y": 187
       },
       "datasource": {
         "type": "prometheus",
@@ -2225,7 +2536,7 @@
         "h": 11,
         "w": 24,
         "x": 0,
-        "y": 182
+        "y": 198
       },
       "datasource": {
         "type": "prometheus",
@@ -2333,7 +2644,7 @@
         "h": 11,
         "w": 12,
         "x": 0,
-        "y": 193
+        "y": 209
       },
       "datasource": {
         "type": "prometheus",
@@ -2430,7 +2741,7 @@
         "h": 11,
         "w": 12,
         "x": 12,
-        "y": 193
+        "y": 209
       },
       "datasource": {
         "type": "prometheus",
@@ -2527,7 +2838,7 @@
         "h": 4,
         "w": 24,
         "x": 0,
-        "y": 204
+        "y": 220
       },
       "options": {
         "mode": "markdown",

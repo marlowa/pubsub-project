@@ -20,6 +20,7 @@
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LeaseVoter.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
+#include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 #include <pubsub_itc_fw/Reactor.hpp>
@@ -51,6 +52,9 @@ pubsub_itc_fw::AllocatorConfiguration make_allocator_config(const WitnessConfigu
     return allocator_configuration;
 }
 
+// The scope label of the metrics this thread records.
+constexpr const char* metrics_scope = "witness_thread";
+
 // The witness's identity as a voter. The arbiters are 1 and 2.
 constexpr int64_t witness_voter_id = 3;
 
@@ -80,6 +84,15 @@ WitnessThread::WitnessThread(pubsub_itc_fw::ApplicationThread::ConstructorToken 
     , config_(config) {}
 
 void WitnessThread::on_started() {
+    pubsub_itc_fw::PrometheusEndpoint& metrics = get_reactor().metrics();
+    arbiters_connected_gauge_ =
+        metrics.register_gauge(metrics_scope, "witness_arbiters_connected",
+                               "How many arbiters are connected to the witness. Expected to be 2. With fewer, the venue has lost resilience");
+    votes_granted_counter_ =
+        metrics.register_counter(metrics_scope, "witness_votes_granted_total",
+                                 "Times the witness voted for an arbiter to be active, renewals included. Rises while an arbiter is active");
+    votes_refused_counter_ =
+        metrics.register_counter(metrics_scope, "witness_votes_refused_total", "Requests from arbiters for the witness's vote that it refused");
     voter_.emplace(config_.lease.period, std::chrono::steady_clock::now(), 0);
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                "WitnessThread: voting on which arbiter is active (lease period={} ms); no vote is granted during the first period",
@@ -90,10 +103,14 @@ void WitnessThread::on_app_ready_event() {}
 
 void WitnessThread::on_other_connection_established(pubsub_itc_fw::ConnectionID id) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "WitnessThread: arbiter connection {} established", id.get_value());
+    ++arbiters_connected_;
+    arbiters_connected_gauge_.set(arbiters_connected_);
 }
 
 void WitnessThread::on_other_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "WitnessThread: arbiter connection {} lost: {}", id.get_value(), reason);
+    --arbiters_connected_;
+    arbiters_connected_gauge_.set(arbiters_connected_);
 }
 
 void WitnessThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
@@ -144,6 +161,7 @@ void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
         grant.epoch = request.epoch;
         grant.request_id = request.request_id;
         send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+        votes_granted_counter_.increment();
         // Logged when the arbiter holding the vote changes, not at every renewal.
         if (request.candidate_instance_id != last_granted_to_) {
             PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "WitnessThread: vote granted to arbiter {} at epoch {}", request.candidate_instance_id,
@@ -160,6 +178,7 @@ void WitnessThread::handle_lease_request(const pubsub_itc_fw::ConnectionID& conn
     refusal.request_id = request.request_id;
     refusal.reason = refusal_reason_for(answer.verdict);
     send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+    votes_refused_counter_.increment();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "WitnessThread: refused arbiter {} at epoch {} ({})", request.candidate_instance_id,
                request.epoch, pubsub_itc_fw::to_string(refusal.reason));
 }

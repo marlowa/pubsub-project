@@ -145,9 +145,9 @@ void EngineReportPacing::connection_lost(const pubsub_itc_fw::ConnectionID& conn
     Reports unknown = found->before_request;
     unknown.add(found->since_request);
     if (unknown.count > 0) {
-        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Warning,
                    "EngineReportPacing: the connection for reports to the {} sequencer is lost with {} report(s) sent on it not known to have been written, "
-                   "answering commands {} to {} -- the {} sequencer may not hold them, and their members may not be told",
+                   "answering commands {} to {} -- the {} sequencer is asked which reports it received when it is connected again, and is sent the rest",
                    sequencer_name, unknown.count, unknown.lowest_seq_no, unknown.highest_seq_no, sequencer_name);
     }
     // Under ThreadSanitizer and AddressSanitizer, GCC gives a false warning on the next line, and because warnings are errors in this project,

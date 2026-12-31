@@ -32,6 +32,7 @@
 #include <pubsub_itc_fw/LeaseVoter.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/PeerStatementsFlag.hpp>
+#include <pubsub_itc_fw/PrometheusEndpoint.hpp>
 #include <pubsub_itc_fw/PubSubItcException.hpp>
 #include <pubsub_itc_fw/QueueConfiguration.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
@@ -53,6 +54,9 @@ constexpr int64_t witness_voter_id = 3;
 // The arbiter pool's identity as a voter in deciding which instance of a component pair leads. The
 // instances are 1 and 2. Both arbiters answer as 3: the pool votes through whichever is active.
 constexpr int64_t arbiter_pool_voter_id = 3;
+
+// The scope label of the metrics this thread records.
+constexpr const char* metrics_scope = "arbiter_thread";
 
 // An arbiter's role as a test event names it.
 pubsub_itc_fw::LeadershipRole leadership_role(ArbiterRole role) {
@@ -126,7 +130,39 @@ ArbiterThread::ArbiterThread(pubsub_itc_fw::ApplicationThread::ConstructorToken 
     , lease_promise_store_(config.lease_promise_file, pubsub_itc_fw::LeasePromiseStore::current_boot_id(), config.trading_day)
     , component_statement_store_(config.lease_promise_file.empty() ? std::string{} : config.lease_promise_file + ".component_statements", config.trading_day) {}
 
+void ArbiterThread::register_metrics() {
+    pubsub_itc_fw::PrometheusEndpoint& metrics = get_reactor().metrics();
+    active_gauge_ = metrics.register_gauge(metrics_scope, "arbiter_active",
+                                           "1 while this arbiter is the active one, whose vote decides which sequencer and which matching engine lead. "
+                                           "Expected to be 1 on one arbiter and 0 on the other");
+    other_voters_connected_gauge_ = metrics.register_gauge(
+        metrics_scope, "arbiter_other_voters_connected",
+        "How many of the other arbiter and the witness this arbiter is connected to. Expected to be 2. With 1 the venue has lost resilience; an arbiter "
+        "at 0 cannot be active");
+    may_be_behind_gauge_ = metrics.register_gauge(
+        metrics_scope, "arbiter_may_be_behind",
+        "1 while this arbiter is active and answers no lease request, because the other arbiter may have confirmed a statement this one lacks. "
+        "Expected to be 0");
+    leases_granted_counter_ =
+        metrics.register_counter(metrics_scope, "arbiter_leases_granted_total",
+                                 "Leases granted to sequencers and matching engines, renewals included. Rises only on the active arbiter");
+    leases_refused_counter_ =
+        metrics.register_counter(metrics_scope, "arbiter_leases_refused_total", "Requests for a lease from sequencers and matching engines that were refused");
+    leader_changes_counter_ = metrics.register_counter(
+        metrics_scope, "arbiter_leader_changes_total",
+        "Leases granted to an instance other than the one this arbiter last granted to in the same pair, its first grant in each pair included");
+    statement_writes_failed_counter_ =
+        metrics.register_counter(metrics_scope, "arbiter_statement_writes_failed_total",
+                                 "Failures to write to disk what the leaders have said about whether their peers may lead. Expected to be 0");
+}
+
+void ArbiterThread::report_other_voters_connected() {
+    const int voters_connected = (peer_active_connection().is_valid() ? 1 : 0) + (witness_connection_id_.is_valid() ? 1 : 0);
+    other_voters_connected_gauge_.set(voters_connected);
+}
+
 void ArbiterThread::on_started() {
+    register_metrics();
     // Only when a test started this arbiter (docs/availability/test_events.md). Made before the lease agent, which is given it.
     if (config_.test_events.enabled) {
         test_events_.emplace(test_event_links_, config_.test_events.component, static_cast<int64_t>(config_.instance_id), "ArbiterThread");
@@ -224,6 +260,7 @@ void ArbiterThread::on_other_connection_established(pubsub_itc_fw::ConnectionID 
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: component connection {} established ({})", id.get_value(), service);
     }
+    report_other_voters_connected();
 }
 
 void ArbiterThread::on_other_connection_lost(const pubsub_itc_fw::ConnectionID& id, const std::string& reason) {
@@ -244,6 +281,7 @@ void ArbiterThread::on_other_connection_lost(const pubsub_itc_fw::ConnectionID& 
     } else {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info, "ArbiterThread: component connection {} lost: {}", id.get_value(), reason);
     }
+    report_other_voters_connected();
 }
 
 void ArbiterThread::on_other_framework_pdu_message(const pubsub_itc_fw::EventMessage& message) {
@@ -369,6 +407,7 @@ void ArbiterThread::adopt_role(ArbiterRole new_role) {
         test_events_->role_changed("ArbiterThread", static_cast<int64_t>(config_.instance_id), leadership_role(role_), leadership_role(new_role), epoch_);
     }
     role_ = new_role;
+    active_gauge_.set(role_ == ArbiterRole::leader ? 1 : 0);
 
     if (new_role == ArbiterRole::leader) {
         const auto now = std::chrono::steady_clock::now();
@@ -388,6 +427,7 @@ void ArbiterThread::adopt_role(ArbiterRole new_role) {
         component_voters_.became_passive();
         may_be_behind_ = false;
     }
+    may_be_behind_gauge_.set(may_be_behind_ ? 1 : 0);
 }
 
 void ArbiterThread::act_on(pubsub_itc_fw::PairLeaseAgent::Change change) {
@@ -524,6 +564,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
             return;
         }
         may_be_behind_ = false;
+        may_be_behind_gauge_.set(0);
         PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
                        "ArbiterThread: the other arbiter has echoed a recent heartbeat, after sending its whole state -- granting leases again");
     }
@@ -542,6 +583,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
         grant.request_id = request.request_id;
         grant.echoed_statement_number = 0;
         send_pdu(connection_id, pubsub_itc_fw::LeaseGrant::message_pdu_id, 0, grant);
+        leases_granted_counter_.increment();
 
         int64_t& last = last_granted_to_[request.pair_id];
         if (last != request.candidate_instance_id) {
@@ -550,6 +592,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
             if (test_events_.has_value()) {
                 test_events_->lease_granted_to(request.pair_id, request.candidate_instance_id, request.epoch);
             }
+            leader_changes_counter_.increment();
             last = request.candidate_instance_id;
         }
         if (answer.highest_epoch > highest_before || statement_changed) {
@@ -568,6 +611,7 @@ void ArbiterThread::handle_component_lease_request(const pubsub_itc_fw::Connecti
     refusal.request_id = request.request_id;
     refusal.reason = refusal_reason_for(answer.verdict);
     send_pdu(connection_id, pubsub_itc_fw::LeaseRefusal::message_pdu_id, 0, refusal);
+    leases_refused_counter_.increment();
     PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Debug, "ArbiterThread: group={} refused instance {} at epoch {} ({})", pair_name(request.pair_id),
                request.candidate_instance_id, request.epoch, pubsub_itc_fw::to_string(refusal.reason));
     if (test_events_.has_value()) {
@@ -681,6 +725,7 @@ void ArbiterThread::check_statement_writing() {
                        "ArbiterThread: could not write the component statements to '{}' -- the newest statements are held in memory only, and are "
                        "not confirmed; the write is tried again",
                        component_statement_store_.path());
+            statement_writes_failed_counter_.increment();
             statements_unwritten_ = true;
         }
     }

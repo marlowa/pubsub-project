@@ -3,32 +3,117 @@
 
 #include "EngineReportSending.hpp"
 #include "HeldEngineReport.hpp"
+#include "NumberedReports.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 #include <matching_engine_test_events.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/FwLogLevel.hpp>
 #include <pubsub_itc_fw/LoggingMacros.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
+#include <pubsub_itc_fw/RequiredValue.hpp>
 #include <venue_messages.hpp>
 
 #include <fix_orders.hpp>
 
 namespace matching_engine {
 
-EngineReportSending::EngineReportSending(bool secondary_expected, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger)
-    : secondary_expected_(secondary_expected), links_(links), logger_(logger), held_bytes_(held_byte_capacity) {
+EngineReportSending::EngineReportSending(bool high_availability, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger)
+    : high_availability_(high_availability), links_(links), logger_(logger), held_bytes_(held_byte_capacity) {
     held_.reserve(held_report_capacity);
 }
 
 void EngineReportSending::connection_established(Sequencer sequencer, const pubsub_itc_fw::ConnectionID& connection) {
-    (sequencer == Sequencer::primary ? primary_ : secondary_) = connection;
+    Destination& destination = destination_of(sequencer);
+    destination.connection = connection;
+    destination.answered = false;
 }
 
 void EngineReportSending::connection_lost(Sequencer sequencer) {
-    (sequencer == Sequencer::primary ? primary_ : secondary_) = pubsub_itc_fw::ConnectionID{};
+    Destination& destination = destination_of(sequencer);
+    destination.connection = pubsub_itc_fw::ConnectionID{};
+    destination.answered = false;
+}
+
+void EngineReportSending::received_through(Sequencer sequencer, const NumberedReports::Position& position) {
+    Destination& destination = destination_of(sequencer);
+    if (!destination.connection.is_valid() || destination.answered) {
+        return;
+    }
+    const bool of_the_process_before = !high_availability_ && !destination.answered_before;
+    const NumberedReports::Position received = of_the_process_before ? NumberedReports::Position{} : position;
+    destination.answered = true;
+    destination.answered_before = true;
+    destination.next = numbered_.first_after(received);
+    waiting_for_connection_ = false;
+    const std::optional<NumberedReports::Position>& last_overwritten = numbered_.last_overwritten();
+    if (last_overwritten.has_value() && last_overwritten->is_after(received)) {
+        links_.reports_lost(sequencer, received, *last_overwritten);
+    }
+    const int64_t to_send = numbered_.end() - destination.next;
+    if (to_send > 0) {
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+                   "EngineReportSending: the {} sequencer has received the reports through number {} under epoch {} -- sending it the {} later one(s)",
+                   sequencer == Sequencer::primary ? "primary" : "secondary", received.number, received.epoch, to_send);
+        links_.reports_released(pubsub_itc_fw_app::ReleaseReason::ConnectionMade, to_send);
+        send_next(destination);
+    }
+}
+
+void EngineReportSending::connection_written(const pubsub_itc_fw::ConnectionID& connection) {
+    for (Destination* destination : {&primary_, &secondary_}) {
+        if (destination->connection.is_valid() && destination->connection == connection) {
+            send_next(*destination);
+        }
+    }
+}
+
+void EngineReportSending::send_to(Destination& destination, const HeldEngineReport& report, const std::optional<int64_t>& gateway_ingress_ns) {
+    pubsub_itc_fw_app::WalRecord envelope{};
+    envelope.seq_no = report.seq_no;
+    envelope.produced_by_seq_no = report.produced_by_seq_no;
+    envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
+    envelope.payload.data = report.bytes;
+    envelope.payload.size = report.size;
+    envelope.has_sender_comp_id = !report.session.empty();
+    envelope.sender_comp_id = report.session.comp_id_view();
+    envelope.has_origin_gateway_id = !report.session.empty();
+    envelope.origin_gateway_id = report.session.protocol;
+    envelope.poss_resend = report.poss_resend;
+    envelope.has_gateway_ingress_ns = gateway_ingress_ns.has_value();
+    envelope.gateway_ingress_ns = gateway_ingress_ns.value_or(0);
+    envelope.has_report_engine_epoch = true;
+    envelope.report_engine_epoch = report.report_engine_epoch;
+    envelope.has_report_number = true;
+    envelope.report_number = report.report_number;
+    links_.send_report(destination.connection, report.seq_no, envelope);
+    ++destination.next;
+    sent_to_either_before_ = std::max(sent_to_either_before_, destination.next);
+}
+
+void EngineReportSending::send_next(Destination& destination) {
+    if (!destination.answered) {
+        return;
+    }
+    if (destination.next < numbered_.begin()) {
+        // It reads so slowly that reports waiting for it were overwritten.
+        const NumberedReports::Position lost = pubsub_itc_fw::required_value(numbered_.last_overwritten(), "EngineReportSending: the last report overwritten");
+        links_.reports_lost(destination.sequencer, NumberedReports::Position{}, lost);
+        destination.next = numbered_.begin();
+    }
+    for (int64_t sent = 0; sent < reports_at_once && destination.next != numbered_.end(); ++sent) {
+        // The time the member's order was read is left out: the round trip would measure the wait for a connection.
+        send_to(destination, numbered_.at(destination.next), std::nullopt);
+    }
+}
+
+void EngineReportSending::send_next_to_both() {
+    send_next(primary_);
+    send_next(secondary_);
 }
 
 bool EngineReportSending::store(const HeldEngineReport& report) {
@@ -54,9 +139,20 @@ HeldEngineReport EngineReportSending::held_report_of(const Report& report) {
     return held;
 }
 
+int64_t EngineReportSending::number(HeldEngineReport& report, int32_t epoch) {
+    if (report_number_epoch_ != epoch) {
+        report_number_epoch_ = epoch;
+        report_number_ = 0;
+    }
+    report.report_engine_epoch = epoch;
+    report.report_number = ++report_number_;
+    return numbered_.add(report);
+}
+
 bool EngineReportSending::send(const Report& report, int32_t epoch, bool holding_until_entitled) {
+    HeldEngineReport kept = held_report_of(report);
     if (holding_until_entitled) {
-        if (held_.size() < max_held_reports && store(held_report_of(report))) {
+        if (held_.size() < max_held_reports && store(kept)) {
             return false;
         }
         if (!overflowed_until_entitled_) {
@@ -69,104 +165,59 @@ bool EngineReportSending::send(const Report& report, int32_t epoch, bool holding
         }
     }
 
-    if (!primary_.is_valid() && !secondary_.is_valid()) {
-        if (!waiting_for_connection_) {
-            waiting_for_connection_ = true;
-            PUBSUB_LOG_STR(logger_, pubsub_itc_fw::FwLogLevel::Warning,
-                           "EngineReportSending: no connection to a sequencer for reports -- acting on orders and holding their reports until one is "
-                           "established");
-            links_.reports_held(static_cast<int64_t>(held_.size()) + 1);
+    const int64_t place = number(kept, epoch);
+    bool sent = false;
+    for (Destination* destination : {&primary_, &secondary_}) {
+        // While earlier reports wait for this sequencer, this one waits behind them.
+        if (destination->answered && destination->next == place) {
+            send_to(*destination, kept, report.has_gateway_ingress_ns ? std::optional<int64_t>{report.gateway_ingress_ns} : std::nullopt);
+            sent = true;
         }
-        const bool held = held_.size() < max_held_reports && store(held_report_of(report));
-        if (!held && !overflowed_without_connection_) {
-            overflowed_without_connection_ = true;
-            PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
-                       "EngineReportSending: {} reports held with no connection to a sequencer, which is as many as are kept -- later reports are lost "
-                       "until a connection is established",
-                       held_.size());
-        }
-        return false;
     }
-
-    pubsub_itc_fw_app::WalRecord envelope{};
-    envelope.seq_no = report.seq_no;
-    envelope.produced_by_seq_no = report.produced_by_seq_no;
-    envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
-    envelope.payload.data = report.bytes;
-    envelope.payload.size = report.size;
-    envelope.has_sender_comp_id = !report.session->empty();
-    envelope.sender_comp_id = report.session->comp_id_view();
-    envelope.has_origin_gateway_id = !report.session->empty();
-    envelope.origin_gateway_id = report.session->protocol;
-    envelope.poss_resend = report.poss_resend;
-    envelope.has_gateway_ingress_ns = report.has_gateway_ingress_ns;
-    envelope.gateway_ingress_ns = report.gateway_ingress_ns;
-    number(envelope, epoch);
-    if (primary_.is_valid()) {
-        links_.send_report(primary_, report.seq_no, envelope);
+    if (!primary_.connection.is_valid() && !secondary_.connection.is_valid() && !waiting_for_connection_) {
+        waiting_for_connection_ = true;
+        PUBSUB_LOG_STR(logger_, pubsub_itc_fw::FwLogLevel::Warning,
+                       "EngineReportSending: no connection to a sequencer for reports -- acting on orders and keeping their reports until one is "
+                       "established");
+        links_.reports_held(static_cast<int64_t>(held()));
     }
-    if (secondary_.is_valid()) {
-        links_.send_report(secondary_, report.seq_no, envelope);
-    }
-    return true;
+    return sent;
 }
 
 void EngineReportSending::release_now_serving(int32_t epoch) {
-    if (held_.empty()) {
-        overflowed_until_entitled_ = false;
-        overflowed_without_connection_ = false;
-        waiting_for_connection_ = false;
-        return;
+    if (!held_.empty()) {
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
+                   "EngineReportSending: releasing {} report(s) held while this instance was becoming current -- it now serves, so the members who placed "
+                   "those orders are told",
+                   held_.size());
+        links_.reports_released(pubsub_itc_fw_app::ReleaseReason::NowServes, static_cast<int64_t>(held_.size()));
     }
-    // With no connection to a sequencer the reports would go nowhere, so they stay held until one is established, when
-    // release_for_connection sends them.
-    if (!primary_.is_valid() && !secondary_.is_valid()) {
-        return;
-    }
-    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
-               "EngineReportSending: releasing {} report(s) held while this instance was becoming current -- it now serves, so the members who placed "
-               "those orders are told",
-               held_.size());
-    links_.reports_released(pubsub_itc_fw_app::ReleaseReason::NowServes, static_cast<int64_t>(held_.size()));
-    send_held(primary_.is_valid(), secondary_.is_valid(), epoch);
+    send_held(epoch);
 }
 
-void EngineReportSending::release_for_connection(int32_t epoch, bool holding_until_entitled) {
-    // Reports held while the engine waits to be told whether it may serve stay held until it is told. Any others go
-    // now: those held for want of a connection, and those of an engine told it may serve while it had no connection.
-    if (held_.empty() || holding_until_entitled) {
-        return;
-    }
-    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info,
-               "EngineReportSending: a connection to a sequencer for reports is established -- sending {} report(s) held without one", held_.size());
-    links_.reports_released(pubsub_itc_fw_app::ReleaseReason::ConnectionMade, static_cast<int64_t>(held_.size()));
-    send_held(primary_.is_valid(), secondary_.is_valid(), epoch);
-}
-
-void EngineReportSending::discard(const char* reason) {
-    if (held_.empty()) {
-        overflowed_until_entitled_ = false;
-        overflowed_without_connection_ = false;
-        return;
-    }
-    // Said plainly rather than dropped quietly. These are reports a member would have received had this instance gone
-    // the other way, and an operator reconciling a member's day against this log should be able to see that they were
-    // not sent, and why.
-    PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "EngineReportSending: discarding {} held report(s) -- {}", held_.size(), reason);
-    links_.reports_discarded(static_cast<int64_t>(held_.size()));
+void EngineReportSending::forget_held() {
     held_.clear();
     held_bytes_used_ = 0;
     overflowed_until_entitled_ = false;
-    overflowed_without_connection_ = false;
     handed_over_report_lost_ = false;
+}
+
+void EngineReportSending::discard(const char* reason) {
+    if (!held_.empty()) {
+        PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Info, "EngineReportSending: discarding {} held report(s) -- {}", held_.size(), reason);
+        links_.reports_discarded(static_cast<int64_t>(held_.size()));
+    }
+    forget_held();
+    numbered_.clear();
+    sent_to_either_before_ = numbered_.end();
+    primary_.next = numbered_.end();
+    secondary_.next = numbered_.end();
 }
 
 void EngineReportSending::hold(const HeldEngineReport& report) {
     if (store(report) || handed_over_report_lost_) {
         return;
     }
-    // Not expected: the store has room for every report the engine can keep while following. Said once rather than
-    // dropped quietly, since a member may then not receive a report.
     handed_over_report_lost_ = true;
     PUBSUB_LOG(logger_, pubsub_itc_fw::FwLogLevel::Error,
                "EngineReportSending: a report kept while following did not fit among the {} report(s) held, in {} bytes -- it, and any later one "
@@ -174,86 +225,12 @@ void EngineReportSending::hold(const HeldEngineReport& report) {
                held_.size(), held_bytes_used_);
 }
 
-void EngineReportSending::send_held_on_the_connections_up(int32_t epoch) {
-    if (!held_.empty() && (primary_.is_valid() || secondary_.is_valid())) {
-        send_held(primary_.is_valid(), secondary_.is_valid(), epoch);
-    }
-}
-
-void EngineReportSending::send_held(bool to_primary, bool to_secondary, int32_t epoch) {
-    // Each report goes to each sequencer, as a report sent at once does, but a connection may come up after the others:
-    // so each held report records which connections it has been sent on, is sent on each as it becomes available, and
-    // is kept until it has been sent on every connection there is. It keeps the number it was given when first sent, so
-    // that both sequencers see the same number for it (docs/bug_list.md, BUG-0120).
+void EngineReportSending::send_held(int32_t epoch) {
     for (HeldEngineReport& held : held_) {
-        pubsub_itc_fw_app::WalRecord envelope{};
-        envelope.seq_no = held.seq_no;
-        envelope.produced_by_seq_no = held.produced_by_seq_no;
-        envelope.pdu_id = static_cast<int16_t>(pubsub_itc_fw_app::PduId::PduIdTag::ExecutionReport);
-        envelope.payload.data = held.bytes;
-        envelope.payload.size = held.size;
-        envelope.has_sender_comp_id = !held.session.empty();
-        envelope.sender_comp_id = held.session.comp_id_view();
-        envelope.has_origin_gateway_id = !held.session.empty();
-        envelope.origin_gateway_id = held.session.protocol;
-        envelope.poss_resend = held.poss_resend;
-        if (held.numbered) {
-            envelope.has_report_engine_epoch = true;
-            envelope.report_engine_epoch = held.report_engine_epoch;
-            envelope.has_report_number = true;
-            envelope.report_number = held.report_number;
-        } else {
-            number(envelope, epoch);
-            held.numbered = true;
-            held.report_engine_epoch = envelope.report_engine_epoch;
-            held.report_number = envelope.report_number;
-        }
-        if (to_primary && !held.sent_to_primary) {
-            links_.send_report(primary_, held.seq_no, envelope);
-            held.sent_to_primary = true;
-        }
-        if (to_secondary && !held.sent_to_secondary) {
-            links_.send_report(secondary_, held.seq_no, envelope);
-            held.sent_to_secondary = true;
-        }
+        static_cast<void>(number(held, epoch));
     }
-    // Those sent on every connection expected leave the store, and those still waiting move, with their bytes, to its front.
-    // Every held report has just been sent on the same connections, so in practice all leave or none do.
-    const bool secondary_expected = secondary_expected_;
-    size_t kept = 0;
-    size_t kept_bytes = 0;
-    for (const HeldEngineReport& held : held_) {
-        if (held.sent_to_primary && (held.sent_to_secondary || !secondary_expected)) {
-            continue;
-        }
-        HeldEngineReport moved = held;
-        std::memmove(held_bytes_.data() + kept_bytes, held.bytes, held.size);
-        moved.bytes = held_bytes_.data() + kept_bytes;
-        kept_bytes += held.size;
-        held_[kept++] = moved;
-    }
-    held_.resize(kept);
-    held_bytes_used_ = kept_bytes;
-    if (held_.empty()) {
-        overflowed_until_entitled_ = false;
-        overflowed_without_connection_ = false;
-        waiting_for_connection_ = false;
-    }
-}
-
-void EngineReportSending::number(pubsub_itc_fw_app::WalRecord& envelope, int32_t epoch) {
-    // Where this report stands in the reports this engine sends, so that the leading sequencer can say how far it has
-    // forwarded them and a follower can discard the copies it keeps (docs/bug_list.md, BUG-0116). Numbered as it is
-    // sent, so the numbers follow the order the sequencers receive the reports in. A new leadership numbers from 1 again
-    // under its higher epoch.
-    if (report_number_epoch_ != epoch) {
-        report_number_epoch_ = epoch;
-        report_number_ = 0;
-    }
-    envelope.has_report_engine_epoch = true;
-    envelope.report_engine_epoch = epoch;
-    envelope.has_report_number = true;
-    envelope.report_number = ++report_number_;
+    forget_held();
+    send_next_to_both();
 }
 
 } // namespaces

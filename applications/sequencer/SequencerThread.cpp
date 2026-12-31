@@ -298,6 +298,14 @@ void SequencerThread::on_initial_event() {
         "sequencer_thread", "sequencer_disk_check_worst_milliseconds",
         "The longest of the trial records of the epoch made at start-up, in milliseconds: how fast the WAL's disk syncs. Expected to be well under a "
         "quarter of the lease");
+    wal_bytes_gauge_ = get_reactor().metrics().register_gauge("sequencer_thread", "sequencer_wal_bytes",
+                                                              "The size of this instance's write-ahead log, which is never trimmed during the day");
+    wal_disk_free_bytes_gauge_ = get_reactor().metrics().register_gauge("sequencer_thread", "sequencer_wal_disk_free_bytes",
+                                                                        "The bytes free on the disk that holds the write-ahead log");
+    wal_disk_needed_bytes_gauge_ = get_reactor().metrics().register_gauge(
+        "sequencer_thread", "sequencer_wal_disk_needed_bytes",
+        "About how many more bytes the write-ahead log needs for the rest of the trading day, if as many orders arrive as the venue is configured to take. "
+        "Expected to be less than sequencer_wal_disk_free_bytes");
     leases_run_out_counter_ = get_reactor().metrics().register_counter("sequencer_thread", "sequencer_leases_run_out_total",
                                                                        "Times this instance stopped leading because its lease ran out. Expected to be 0");
     wal_syncs_without_follower_counter_ = get_reactor().metrics().register_counter(
@@ -803,6 +811,13 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
         return;
     }
 
+    // The first message on an engine's connection for reports, asking which report arrived last.
+    if (message.pdu_id() == pubsub_itc_fw_app::ReportsReceivedQuery::message_pdu_id) {
+        handle_reports_received_query(connection_id, message);
+        release_pdu_payload(message);
+        return;
+    }
+
     // The matching engine publishers' requests to follow the WAL.
     if (service == wal_subscriber_inbound_service_) {
         if (message.pdu_id() == pubsub_itc_fw::WalFollowRequest::message_pdu_id) {
@@ -1068,6 +1083,11 @@ void SequencerThread::on_framework_pdu_message(const pubsub_itc_fw::EventMessage
             release_pdu_payload(message);
             return;
         }
+        if (!reports_from_engines_.taken_from(connection_id)) {
+            // On a connection the engine has replaced: it sends the report again on the new one.
+            release_pdu_payload(message);
+            return;
+        }
         if (role_ != pubsub_itc_fw_app::Role::leader) {
             // Kept in case this instance takes the lead before the leader has forwarded it.
             keep_report_from_engine(message);
@@ -1142,6 +1162,9 @@ bool SequencerThread::forward_report_from_engine(const uint8_t* bytes, size_t si
     std::optional<EngineReportPosition> position;
     if (inbound.has_report_engine_epoch && inbound.has_report_number) {
         position = EngineReportPosition{inbound.report_engine_epoch, inbound.report_number};
+    }
+    if (source == ReportSource::matching_engine) {
+        reports_from_engines_.received(position);
     }
 
     // Whether the member may already hold this report. The matching engine says so of a report it
@@ -1395,6 +1418,7 @@ void SequencerThread::keep_report_from_engine(const pubsub_itc_fw::EventMessage&
         view.has_report_engine_epoch && view.has_report_number) {
         position = EngineReportPosition{view.report_engine_epoch, view.report_number};
     }
+    reports_from_engines_.received(position);
     kept_reports_.keep(message.seq_no(), message.payload(), static_cast<size_t>(message.payload_size()), position, std::chrono::steady_clock::now());
 }
 
@@ -1432,6 +1456,12 @@ void SequencerThread::check_wal_disk_room(const pubsub_itc_fw::Wal& wal) {
     figures.commands_recorded = static_cast<int64_t>(record->size());
     figures.command_capacity = static_cast<int64_t>(record->capacity());
     const WalDiskRoom::Judgement judgement = WalDiskRoom::judge(figures);
+    wal_bytes_gauge_.set(static_cast<double>(wal_bytes));
+    wal_disk_free_bytes_gauge_.set(static_cast<double>(free_bytes));
+    if (judgement.room != WalDiskRoom::Room::not_judged) {
+        // Until enough commands are recorded to judge by, the figure worked out at start-up stands.
+        wal_disk_needed_bytes_gauge_.set(static_cast<double>(judgement.bytes_needed));
+    }
     if (!wal_disk_room_.changed_to(judgement.room)) {
         return;
     }
@@ -1468,6 +1498,9 @@ void SequencerThread::check_wal_disk_room_at_start_up(const pubsub_itc_fw::Wal& 
     figures.command_capacity = static_cast<int64_t>(config_.record_entries());
     figures.bytes_for_each_command = config_.wal_bytes_for_each_command;
     const WalDiskRoom::Judgement judgement = WalDiskRoom::judge_at_start_up(figures);
+    wal_bytes_gauge_.set(static_cast<double>(wal_bytes));
+    wal_disk_free_bytes_gauge_.set(static_cast<double>(free_bytes));
+    wal_disk_needed_bytes_gauge_.set(static_cast<double>(judgement.bytes_needed));
     constexpr double bytes_in_a_megabyte = 1024.0 * 1024.0;
     if (judgement.room == WalDiskRoom::Room::short_of_room) {
         PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Warning,
@@ -4497,6 +4530,24 @@ void SequencerThread::handle_role_announcement(const pubsub_itc_fw::ConnectionID
             break;
     }
     engine_routing_changed();
+}
+
+void SequencerThread::handle_reports_received_query(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {
+    auto& arena_buffer = decode_arena_buffer();
+    pubsub_itc_fw::BumpAllocator arena(arena_buffer.data(), arena_buffer.size());
+    arena.reset();
+    size_t arena_bytes_needed = 0;
+    size_t bytes_consumed = 0;
+    pubsub_itc_fw_app::ReportsReceivedQueryView query{};
+    if (!pubsub_itc_fw_app::decode(query, message.payload(), static_cast<size_t>(message.payload_size()), bytes_consumed, arena, arena_bytes_needed)) {
+        PUBSUB_LOG_STR(get_logger(), pubsub_itc_fw::FwLogLevel::Error, "SequencerThread: failed to decode ReportsReceivedQuery -- dropping");
+        return;
+    }
+    const EngineReportPosition last = reports_from_engines_.engine_asks(query.engine_instance_id, connection_id, venue_state_.latest_engine_report());
+    PUBSUB_LOG(get_logger(), pubsub_itc_fw::FwLogLevel::Info,
+               "SequencerThread: matching engine instance {} asks on connection {} which of the reports arrived last: number {} under epoch {}",
+               query.engine_instance_id, connection_id.get_value(), last.number, last.epoch);
+    send_pdu(connection_id, pubsub_itc_fw_app::ReportsReceived::message_pdu_id, 0, pubsub_itc_fw_app::ReportsReceived{last.epoch, last.number});
 }
 
 void SequencerThread::handle_wal_follow_request(const pubsub_itc_fw::ConnectionID& connection_id, const pubsub_itc_fw::EventMessage& message) {

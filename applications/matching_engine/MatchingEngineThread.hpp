@@ -233,6 +233,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
       public:
         explicit ReportSendingLinks(MatchingEngineThread& owner) : owner_(owner) {}
         void send_report(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no, const pubsub_itc_fw_app::WalRecord& envelope) override;
+        void reports_lost(EngineReportSending::Sequencer sequencer, const NumberedReports::Position& received, const NumberedReports::Position& lost) override;
         void reports_held(int64_t count) override;
         void reports_released(pubsub_itc_fw_app::ReleaseReason reason, int64_t count) override;
         void reports_discarded(int64_t count) override;
@@ -294,6 +295,11 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     AnnouncedSequencerRole secondary_sequencer_role_{};
     // Paces on the connection for reports to the sequencer that leads now, if one is known to.
     void pace_on_leading_sequencer();
+    // Asks the sequencer at the other end of a new connection for reports which report it received last (ReportsReceivedQuery).
+    void ask_which_reports_were_received(const pubsub_itc_fw::ConnectionID& connection);
+    // Its answer.
+    void handle_reports_received(const pubsub_itc_fw::EventMessage& message);
+
     // A sequencer's RoleAnnouncement, sent on this engine's connection for reports to it.
     // The leading sequencer says an engine it has judged to have stopped working may not lead, or may again. This engine,
     // as a voter, refuses that engine every lease request while the statement stands, and drops it when a sequencer

@@ -332,6 +332,33 @@ message EnginePosition (id=119, version=1)
 end
 
 # ------------------------------------------------------------
+#  140 -- ReportsReceivedQuery
+#  The first message a matching engine sends on a new connection for
+#  reports to a sequencer: which of the engine's reports did the
+#  sequencer receive last? Reports on their way when the connection
+#  before this one closed may never have arrived, and only the
+#  sequencer knows which. The engine sends no report on the
+#  connection until it is answered. From this message on, the
+#  sequencer passes over anything still arriving on an earlier
+#  connection from the same engine, because the engine sends it again
+#  on this one.
+# ------------------------------------------------------------
+message ReportsReceivedQuery (id=140, version=1)
+    i64 engine_instance_id
+end
+
+# ------------------------------------------------------------
+#  141 -- ReportsReceived
+#  A sequencer's answer to ReportsReceivedQuery. The engine then
+#  sends every report after the one named, each with the number it
+#  was first given, and goes on from there.
+# ------------------------------------------------------------
+message ReportsReceived (id=141, version=1)
+    i32 report_engine_epoch  # the epoch under which the last report received was numbered; 0 when none has been
+    i64 report_number        # its number under that epoch; 0 when none has been
+end
+
+# ------------------------------------------------------------
 #  120 -- SessionBound
 #  Sent by a gateway to the sequencer once a client session is
 #  authenticated and established, and again on every reconnect.

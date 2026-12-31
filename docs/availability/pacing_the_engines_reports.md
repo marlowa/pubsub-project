@@ -112,17 +112,11 @@ do for their paced resend.
 
 ## 4. A connection for reports lost while reports are still to be written
 
-Separate from pacing, and agreed as decision 3. Today, when a connection for
-reports is closed, the engine carries on sending on it and the reactor drops every report. The reactor
-writes one Warning for each such connection at each housekeeping tick, with the number dropped, and no
-line says which reports were lost.
+Separate from pacing, and agreed as decision 3. When a connection for reports is lost, the engine stops sending on it, and logs one line at Warning naming the sequencer and
+the range of commands whose reports were sent on it and may not have been written.
 
-The proposal: when a connection for reports is lost, the engine stops sending on it, and logs one
-Error naming the sequencer and the range of commands whose reports were sent on it and may not have
-been written. Pacing means a catch-up should never cause this. It still covers a connection lost for
-any other reason, including the follower sequencer's connection under section 3.4. It meets the
-principle in BUG-0234: every report the venue produces for a member reaches it, or the venue knows and says which
-did not.
+Those reports are not lost. The engine keeps its most recent numbered reports, asks the sequencer which one arrived last when the connection is made again, and sends the later ones
+([matching_engine.md](../venue/matching_engine.md), BUG-0412). Only when one of them can no longer be sent is an Error logged, with the numbers of those missing.
 
 ## 5. Steps, and how each is known to be right
 
