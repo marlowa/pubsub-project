@@ -151,10 +151,35 @@ in the middle of each run. The client's are over the whole run.
 - **Direct sockets lower the highest rate by about 30%.** Each application thread has to write to the socket itself. The trial writes each message by itself. Writing several at once, as the reactor thread does,
   might win some of this back, and has not been tried.
 - **Shared memory does not lower the highest rate.** Its average is higher than that of the venue as it is, but the runs overlap, so this does not show that it is faster.
-- **With shared memory the engine's own work on an order still takes 5.0 microseconds and not 2.4**, and the sequencer takes 3.3 longer to send. Passing a message through the ring buffer takes
-  a small part of a microsecond, so it does not account for this. The reason is not known.
+- **With shared memory the engine's own work on an order takes 5.0 microseconds and not 2.4, because it often has to wake the sequencer.** The application threads of the two programs sleep as soon as they have nothing
+  to do: the 50 milliseconds of looking for work before sleeping applies to the reactor threads only. Of 4,000 reports, 2,136 found the sequencer's thread asleep, and of 4,000 commands, 3,125 found the engine's asleep. Averaged over every message,
+  the waking takes 2.4 microseconds in the engine and 3.4 in the sequencer. Everything else in sending a message takes 0.35. A ring buffer of 1,024 slots gives the same times as one of 65,536.
 - **A thread that reads the memory only when its queue is empty fails under full load.** The queue is never empty then, so the ring buffer filled and the engine could not send. The trial looks at the memory after every 16 messages from the queue.
 - **The trial handles no failure.** It has no answer to a lost connection, a slow reader or a catch-up.
+
+### The same with the application threads kept awake {#a_shorter_round_trip_awake}
+
+Measured on 2 January 2027 in the same way, except that the application threads of the leading sequencer and the leading engine look for work for 50 milliseconds before they sleep, in all three versions. Each figure is the average of three runs,
+in microseconds except for the last row.
+
+| | The venue as it is | Direct sockets | Shared memory |
+|---|---|---|---|
+| The sequencer has numbered the order, until it has sent it to the engine | 32.3 | 39.3 | 34.1 |
+| Crossing from the sequencer to the matching engine | 14.8 | 1.9 | 0.8 |
+| The matching engine has the order, until it has sent the report | 2.5 | 7.6 | 2.8 |
+| Crossing from the matching engine to the sequencer | 20.4 | 1.8 | 0.5 |
+| **Sum: the order numbered, until the sequencer has its report** | **69.9** | **50.6** | **38.3** |
+| The gateway read the order, until the report reaches the gateway | 110.9 | 95.3 | 82.2 |
+| Round trip seen by the client, median | 133.0 | 121.4 | 109.5 |
+| Round trip seen by the client, 99th percentile | 175.8 | 159.3 | 159.4 |
+| Highest rate, orders a second | 108,959 | 79,012 | 115,383 |
+
+- **Shared memory with the threads awake saves 37 microseconds over the two crossings**, compared with the venue as it is with its threads asleep: 38.3 in place of 75.4. The two crossings then take 1.3 between them.
+  Of the 38.3, 34.1 is the sequencer's work and its wait for the other sequencer to hold the record, which shared memory cannot shorten.
+- **Keeping the threads awake adds nothing to what direct sockets save**, as the gateway and the client see it.
+- **The 99th percentile is no better for it:** 159.4 with shared memory and the threads awake, and 153.2 with them asleep.
+- **The highest rate is lower with the threads awake, in all three versions**, by 12 to 19%. The runs with the threads awake were made after the others and not in turn with them, so this comparison is less certain than those within one table. The reason
+  is not known. Each thread kept awake also uses a processor core all the time.
 
 ### 3. Pass messages through shared memory between the sequencer and the matching engine
 
