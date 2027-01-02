@@ -69,6 +69,7 @@ add_executable(pubsub_itc_fw_tests
     MessagesWaitingLimitTest.cpp
     SharedMemoryTest.cpp
     SharedMemoryAgreementTest.cpp
+    SharedMemoryConnectionTest.cpp
     SharedMemoryFailureCountTest.cpp
     SharedRingBufferTest.cpp
     SharedRingBufferAnyValueTest.cpp

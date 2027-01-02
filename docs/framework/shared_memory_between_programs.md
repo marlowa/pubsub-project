@@ -159,8 +159,8 @@ The two programs agree over the socket, before the application thread of either 
 
 1. One program connects to the other's socket file. Each asks the operating system which user the other runs as, and closes the socket if it is not the one expected.
 2. **Each says which run of the program it is**, and reads the same from the other, so that [failures are counted](#shared_memory_give_up) for the right run. Neither waits for the other before it sends this, and the time limit below covers it.
-3. **Each sends an offer:** the version of the layout it was built with, the number of slots, and the memory for the messages it will send, sealed, with the descriptor by which it is woken. A program that could not make the memory says so in its offer.
-4. **Each looks at the other's offer and sends an answer.** Before it maps anything, it checks that the version is its own, that the memory has the size, the kind and the seals it should have, and that the other descriptor is a Unix domain socket of the kind used for waking. The
+3. **Each sends an offer:** the version of the layout it was built with, the number of slots, and the memory for the messages it will send, sealed, with [the two descriptors by which its threads are woken](#shared_memory_wake). A program that could not make the memory says so in its offer.
+4. **Each looks at the other's offer and sends an answer.** Before it maps anything, it checks that the version is its own, that the memory has the size, the kind and the seals it should have, and that the other two descriptors are Unix domain sockets of the kind used for waking. The
    answer is yes only if all of that is right, the memory could be mapped, and the program made memory of its own.
 5. **Each reads the other's answer.** If both are yes, messages go through the memory. If either is no, they go through the same socket, after the answers, as they do through any socket now. The program raises an alarm, and closes every descriptor it was sent and every one it had made to send.
 
@@ -462,8 +462,11 @@ When the connection closes, the thread is woken by its own program, after the ne
 
 ### Waking the other program must never take long {#shared_memory_wake}
 
-Each program makes a pair of joined sockets (`socketpair`) for each connection, keeps one end, and passes the other end across with its offer. The other program wakes it by sending one byte with `MSG_DONTWAIT`. If the socket is full, plenty of bytes are waiting to wake it already, and nothing is lost by not
-sending another. A sleeping thread waits on that socket and on the `eventfd` of its own queue together.
+Each program makes two pairs of joined sockets (`socketpair`) for each connection, keeps one end of each, and passes the other ends across with its offer. One pair is for a thread that sleeps until there is a message, and the other for a thread that sleeps until there is room. The other program wakes it by sending one byte with `MSG_DONTWAIT`. If the socket is full, plenty of bytes are waiting to wake it already, and nothing is lost by not
+sending another. A sleeping thread waits on its own socket of the two and on the `eventfd` of its own queue together.
+
+**Why two pairs and not one:** in the sequencer, its own thread takes the reports, and `WalReadingThread` sends the commands of a catch-up, so both can be asleep at once. With one socket between them, the thread that woke first would read the byte that was meant for the other, and the other would sleep until its second had passed.
+In a test with one socket put in on purpose, that is what happened.
 
 An `eventfd` shared between the programs would be the simpler choice, and is ruled out. Whether a write to it may wait is a setting that both programs share, so a hostile program could change it, fill the counter, and stop the other's thread for ever at its next wake-up call. A trial did exactly that. With
 `MSG_DONTWAIT` the choice belongs to each call and not to the socket, and the same trial could not make that call wait. To send a byte and read it takes 0.6 microseconds, where an `eventfd` takes 0.3. It is needed only when the other thread is asleep, and waking a thread takes several microseconds in any case.
@@ -539,7 +542,7 @@ and it cannot see any other memory of that program. That needs these rules:
 | Each value from the other program is read once, into the reader's own memory, and only that copy is checked and used | A value that is right when it is checked, and wrong when it is used | Built and tested |
 | Every length and position is checked against limits of this program's own before it is used, sums included | Reading or writing outside the memory, and a sum too large for its type | Built and tested |
 | Nothing waits for the other program inside a loop | A program that is kept busy for ever | Built and tested |
-| Waking the other program is a call that [cannot wait](#shared_memory_wake) | A thread stopped for ever by a wake-up call | Tried, to be built |
+| Waking the other program is a call that [cannot wait](#shared_memory_wake) | A thread stopped for ever by a wake-up call | Built and tested, in `SharedMemoryConnection` |
 | When the connection has closed, the place to stop reading is [fixed at the start](#shared_memory_failures), from this program's own numbers | A program kept busy by another that goes on writing | Built and tested |
 | No more descriptors are taken from the socket than the design names, and any others are closed | A program that runs out of descriptors | Built and tested, in `SharedMemoryAgreement` |
 | The memory is sealed with `F_SEAL_FUTURE_WRITE` by the program that made it, before it is passed on | The other program mapping for writing what it was given to read | Built and tested, in `SharedMemory` |
@@ -547,7 +550,7 @@ and it cannot see any other memory of that program. That needs these rules:
 | The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | To be built |
 | Nothing is written into the memory but the messages and the values the design names, and slots not yet used are zero | The other program seeing something it was not sent | To be built |
 
-**A hostile program can pass its own end of the connection as the descriptor for waking it.** The other then keeps that end open, and is not told when the hostile program dies. That is the same to it as a hostile program that stops, which the time limits and the leases already deal with.
+**A hostile program can pass its own end of the connection as a descriptor for waking it.** The other then keeps that end open, and is not told when the hostile program dies. That is the same to it as a hostile program that stops, which the time limits and the leases already deal with.
 
 The last rule is one for the honest program to keep, and does not limit the hostile one. The hostile program is allowed to read the whole of the other's piece of memory, so nothing but this rule keeps something it was not sent out of its sight.
 

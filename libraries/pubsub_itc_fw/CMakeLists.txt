@@ -93,6 +93,7 @@ set(PUBSUB_ITC_FW_SRC
         src/MirroredBuffer.cpp
         src/SharedMemory.cpp
         src/SharedMemoryAgreement.cpp
+        src/SharedMemoryConnection.cpp
         src/SharedMemoryFailureCount.cpp
         src/LockedMemory.cpp
         src/MappedSlotStore.cpp

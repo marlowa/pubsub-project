@@ -184,11 +184,11 @@ TEST_F(SharedMemoryAgreementTest, BothUseTheMemoryAndEachReadsAndWakesTheOther) 
     EXPECT_EQ(static_cast<const uint8_t*>(first.theirs->readable())[6], 43);
 
     char byte = 0;
-    ASSERT_EQ(send(first.wakes_them.get(), "a", 1, MSG_DONTWAIT | MSG_NOSIGNAL), 1);
-    EXPECT_EQ(recv(second.wakes_us.get(), &byte, 1, MSG_DONTWAIT), 1);
+    ASSERT_EQ(send(first.tell_of_message.get(), "a", 1, MSG_DONTWAIT | MSG_NOSIGNAL), 1);
+    EXPECT_EQ(recv(second.message_arrives.get(), &byte, 1, MSG_DONTWAIT), 1);
     EXPECT_EQ(byte, 'a');
-    ASSERT_EQ(send(second.wakes_them.get(), "b", 1, MSG_DONTWAIT | MSG_NOSIGNAL), 1);
-    EXPECT_EQ(recv(first.wakes_us.get(), &byte, 1, MSG_DONTWAIT), 1);
+    ASSERT_EQ(send(second.tell_of_room.get(), "b", 1, MSG_DONTWAIT | MSG_NOSIGNAL), 1);
+    EXPECT_EQ(recv(first.room_arrives.get(), &byte, 1, MSG_DONTWAIT), 1);
     EXPECT_EQ(byte, 'b');
 }
 
@@ -276,7 +276,7 @@ TEST_F(SharedMemoryAgreementTest, AProgramThatClosesTheSocketBeforeItAnswersHasT
             const FileDescriptor other_end(ends[1]);
             auto [memory, why] = SharedMemory::create(SharedMemoryAgreement::bytes_of_memory(slots_other_way));
             ASSERT_NE(memory, nullptr) << why;
-            send_raw(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {memory->descriptor(), other_end.get()});
+            send_raw(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {memory->descriptor(), other_end.get(), other_end.get()});
             ASSERT_EQ(first_->proceed(), Outcome::InProgress);
         }
         second_socket_.reset();
@@ -327,7 +327,7 @@ TEST_F(SharedMemoryAgreementTest, MessagesThatArriveAByteAtATimeAreReadAllTheSam
     auto [memory, why] = SharedMemory::create(SharedMemoryAgreement::bytes_of_memory(slots_other_way));
     ASSERT_NE(memory, nullptr) << why;
     in_bytes(RawMessage{run_word, 2, 0, 0, 0}, {});
-    in_bytes(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {memory->descriptor(), second_socket_.get()});
+    in_bytes(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {memory->descriptor(), second_socket_.get(), second_socket_.get()});
     in_bytes(RawMessage{answer_word, 0, 0, 0, 1}, {});
     EXPECT_EQ(first_->proceed(), Outcome::UseMemory) << first_->reason();
 }
@@ -336,7 +336,8 @@ TEST_F(SharedMemoryAgreementTest, AnotherVersionOfTheLayoutIsRefusedAndTheSocket
     first_has_offered();
     auto [memory, why] = SharedMemory::create(SharedMemoryAgreement::bytes_of_memory(slots_other_way));
     ASSERT_NE(memory, nullptr) << why;
-    send_raw(offer(SharedRingBufferSenderPart::current_layout_version + 1, slots_other_way), {memory->descriptor(), second_socket_.get()});
+    send_raw(offer(SharedRingBufferSenderPart::current_layout_version + 1, slots_other_way),
+             {memory->descriptor(), second_socket_.get(), second_socket_.get()});
     send_raw(RawMessage{answer_word, 0, 0, 0, 1});
     EXPECT_EQ(first_->proceed(), Outcome::UseSocket);
     EXPECT_NE(first_->reason().find("version 2 of the layout of the memory, and this one with 1"), std::string::npos) << first_->reason();
@@ -353,7 +354,7 @@ TEST_F(SharedMemoryAgreementTest, MemoryThatIsNotSealedOrNotTheRightSizeIsRefuse
         auto [wrong_size, why] = SharedMemory::create(3 * SharedMemoryAgreement::bytes_of_memory(slots_other_way));
         ASSERT_NE(wrong_size, nullptr) << why;
         send_raw(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way),
-                 {sealed ? wrong_size->descriptor() : unsealed.get(), second_socket_.get()});
+                 {sealed ? wrong_size->descriptor() : unsealed.get(), second_socket_.get(), second_socket_.get()});
         send_raw(RawMessage{answer_word, 0, 0, 0, 1});
         EXPECT_EQ(first_->proceed(), Outcome::UseSocket);
         EXPECT_NE(first_->reason().find("the memory offered cannot be used"), std::string::npos) << first_->reason();
@@ -365,7 +366,7 @@ TEST_F(SharedMemoryAgreementTest, ADescriptorForWakingThatIsNotAUnixSocketIsRefu
     auto [memory, why] = SharedMemory::create(SharedMemoryAgreement::bytes_of_memory(slots_other_way));
     ASSERT_NE(memory, nullptr) << why;
     const FileDescriptor other_kind(socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
-    send_raw(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {memory->descriptor(), other_kind.get()});
+    send_raw(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {memory->descriptor(), second_socket_.get(), other_kind.get()});
     send_raw(RawMessage{answer_word, 0, 0, 0, 1});
     EXPECT_EQ(first_->proceed(), Outcome::UseSocket);
     EXPECT_NE(first_->reason().find("not a socket of the right kind"), std::string::npos) << first_->reason();
@@ -384,14 +385,14 @@ TEST_F(SharedMemoryAgreementTest, DescriptorsSpreadOverTheBytesOfAnOfferAreCount
     const auto* bytes = reinterpret_cast<const uint8_t*>(message.data());
     const int own = second_socket_.get();
     send_raw(bytes, 1, {own, own});
-    send_raw(bytes + 1, 1, {own});
+    send_raw(bytes + 1, 1, {own, own});
     expect_failure("more descriptors than it may");
 }
 
 TEST_F(SharedMemoryAgreementTest, AnOfferWithoutItsDescriptorsFails) {
     first_has_offered();
     send_raw(offer(SharedRingBufferSenderPart::current_layout_version, slots_other_way), {second_socket_.get()});
-    expect_failure("passed 1 descriptors and not 2");
+    expect_failure("passed 1 descriptors and not 3");
 }
 
 TEST_F(SharedMemoryAgreementTest, ADescriptorWithAMessageThatHasNoneFails) {

@@ -26,8 +26,8 @@ namespace pubsub_itc_fw {
  *
  * Both programs run this, and neither is in charge. Each:
  * 1. checks which user the other runs as, and says which run of the program it is;
- * 2. reads the other's run, and sends an offer: the memory for the messages it will send, and the socket by which it is
- *    woken, or that it has none;
+ * 2. reads the other's run, and sends an offer: the memory for the messages it will send, and the two sockets by which
+ *    its threads are woken, or that it has none;
  * 3. looks at the other's offer, and answers yes if it can use it and made memory of its own;
  * 4. reads the other's answer. If both are yes the messages go through the memory, and otherwise through the socket.
  *
@@ -65,10 +65,16 @@ class SharedMemoryAgreement {
         std::unique_ptr<SharedMemory> ours;
         /// Written by the other program, and read by this one.
         std::unique_ptr<SharedMemory> theirs;
-        /// A byte arrives here when the other program wakes this one.
-        FileDescriptor wakes_us;
-        /// A byte sent here wakes the other program. Every send must use MSG_DONTWAIT.
-        FileDescriptor wakes_them;
+        /// The thread that reads theirs, and the thread that writes ours, may be different threads, and both may sleep at once. So each
+        /// has a socket of its own, or one could read the byte that was sent to wake the other.
+        /// A byte arrives here when there is a message in theirs.
+        FileDescriptor message_arrives;
+        /// A byte arrives here when there is room in ours.
+        FileDescriptor room_arrives;
+        /// A byte sent here tells the other program that there is a message in ours. Every send must use MSG_DONTWAIT, here and below.
+        FileDescriptor tell_of_message;
+        /// A byte sent here tells the other program that there is room in theirs.
+        FileDescriptor tell_of_room;
     };
 
     ~SharedMemoryAgreement() = default;
@@ -109,11 +115,11 @@ class SharedMemoryAgreement {
         uint64_t yes{0};
     };
 
-    static constexpr size_t descriptors_in_offer = 2;
+    static constexpr size_t descriptors_in_offer = 3;
 
     [[nodiscard]] bool other_user_is_right();
     void make_offer(Message& offer);
-    [[nodiscard]] bool send_message(const Message& message, int memory, int wake);
+    [[nodiscard]] bool send_message(const Message& message, const std::array<int, descriptors_in_offer>* descriptors);
     /// Whether a whole message of the kind expected has arrived. If not, outcome_ says whether to go on waiting.
     [[nodiscard]] bool message_arrived(uint64_t expected);
     [[nodiscard]] bool keep_descriptors_received(void* header);

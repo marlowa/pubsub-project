@@ -35,8 +35,6 @@ constexpr uint64_t this_is_my_run = 0x5053'4D52'554E'0001ULL;
 constexpr uint64_t this_is_my_offer = 0x5053'4D4F'4645'0002ULL;
 constexpr uint64_t this_is_my_answer = 0x5053'4D41'4E53'0003ULL;
 
-constexpr int no_descriptor = -1;
-
 // Whether a descriptor is a Unix domain socket that carries a stream of bytes, and is not one that listens.
 bool can_wake(int descriptor) {
     const auto option_is = [&](int option, int wanted) {
@@ -67,7 +65,7 @@ SharedMemoryAgreement::Outcome SharedMemoryAgreement::proceed() {
         Message run;
         run.what = this_is_my_run;
         run.run = terms_.run;
-        if (!other_user_is_right() || !send_message(run, no_descriptor, no_descriptor)) {
+        if (!other_user_is_right() || !send_message(run, nullptr)) {
             return outcome_;
         }
         step_ = Step::ReadRun;
@@ -79,10 +77,12 @@ SharedMemoryAgreement::Outcome SharedMemoryAgreement::proceed() {
         failures_.other_program_is(arriving_.run);
         Message offer;
         make_offer(offer);
-        const int memory = offer.yes == 1 ? agreed_.ours->descriptor() : no_descriptor;
-        const bool sent = send_message(offer, memory, agreed_.wakes_them.get());
-        // The end that was sent is the other program's now. wakes_them is next the end that arrives with its offer.
-        agreed_.wakes_them.reset();
+        const std::array<int, descriptors_in_offer> descriptors{offer.yes == 1 ? agreed_.ours->descriptor() : -1, agreed_.tell_of_message.get(),
+                                                                agreed_.tell_of_room.get()};
+        const bool sent = send_message(offer, offer.yes == 1 ? &descriptors : nullptr);
+        // The two ends that were sent are the other program's now. The ones that arrive with its offer take their places here.
+        agreed_.tell_of_message.reset();
+        agreed_.tell_of_room.reset();
         if (!sent) {
             return outcome_;
         }
@@ -99,7 +99,7 @@ SharedMemoryAgreement::Outcome SharedMemoryAgreement::proceed() {
         Message answer;
         answer.what = this_is_my_answer;
         answer.yes = agrees_ ? 1 : 0;
-        if (!send_message(answer, no_descriptor, no_descriptor)) {
+        if (!send_message(answer, nullptr)) {
             return outcome_;
         }
         step_ = Step::ReadAnswer;
@@ -156,33 +156,43 @@ void SharedMemoryAgreement::make_offer(Message& offer) {
         reason_ = fmt::format("the memory could not be made: {}", why);
         return;
     }
-    std::array<int, 2> ends{};
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, ends.data()) == -1) {
-        reason_ = fmt::format("the sockets for waking could not be made: {}", StringUtils::get_errno_string());
+    std::array<int, 2> for_messages{-1, -1};
+    std::array<int, 2> for_room{-1, -1};
+    const bool made = socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, for_messages.data()) == 0 &&
+                      socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, for_room.data()) == 0;
+    const std::string error = made ? "" : StringUtils::get_errno_string();
+    agreed_.message_arrives = FileDescriptor(for_messages[0]);
+    agreed_.tell_of_message = FileDescriptor(for_messages[1]);
+    agreed_.room_arrives = FileDescriptor(for_room[0]);
+    agreed_.tell_of_room = FileDescriptor(for_room[1]);
+    if (!made) {
+        reason_ = fmt::format("the sockets for waking could not be made: {}", error);
+        let_go();
         return;
     }
+    // Everything is in place before the other program can see it.
+    auto* start = static_cast<uint8_t*>(memory->writable());
+    (void)SharedRingBufferSenderPart::create(start, terms_.slots_to_send);
+    new (start + SharedRingBufferSenderPart::bytes_needed(terms_.slots_to_send)) SharedRingBufferReaderPart();
     agreed_.ours = std::move(memory);
-    agreed_.wakes_us = FileDescriptor(ends[0]);
-    agreed_.wakes_them = FileDescriptor(ends[1]);
     offer.yes = 1;
 }
 
-bool SharedMemoryAgreement::send_message(const Message& message, int memory, int wake) {
+bool SharedMemoryAgreement::send_message(const Message& message, const std::array<int, descriptors_in_offer>* descriptors) {
     Message copy = message;
     iovec bytes{&copy, sizeof(copy)};
     msghdr header{};
     header.msg_iov = &bytes;
     header.msg_iovlen = 1;
     alignas(cmsghdr) std::array<uint8_t, CMSG_SPACE(descriptors_in_offer * sizeof(int))> control{};
-    if (memory != no_descriptor) {
+    if (descriptors != nullptr) {
         header.msg_control = control.data();
         header.msg_controllen = control.size();
         cmsghdr* first = CMSG_FIRSTHDR(&header);
         first->cmsg_level = SOL_SOCKET;
         first->cmsg_type = SCM_RIGHTS;
         first->cmsg_len = CMSG_LEN(descriptors_in_offer * sizeof(int));
-        const std::array<int, descriptors_in_offer> descriptors{memory, wake};
-        std::memcpy(CMSG_DATA(first), descriptors.data(), sizeof(descriptors));
+        std::memcpy(CMSG_DATA(first), descriptors->data(), sizeof(*descriptors));
     }
     ssize_t sent = -1;
     do {
@@ -250,7 +260,7 @@ bool SharedMemoryAgreement::keep_descriptors_received(void* header) {
         }
         const size_t count = (part->cmsg_len - CMSG_LEN(0)) / sizeof(int);
         for (size_t index = 0; index < count; ++index) {
-            int descriptor = no_descriptor;
+            int descriptor = -1;
             std::memcpy(&descriptor, CMSG_DATA(part) + index * sizeof(int), sizeof(int));
             FileDescriptor taken(descriptor);
             if (received_count_ == received_.size()) {
@@ -285,8 +295,8 @@ bool SharedMemoryAgreement::accept_offer() {
         reason_ = fmt::format("the other program sends through {} slots, and this one is set to receive through {}", arriving_.slots, terms_.slots_to_receive);
         return false;
     }
-    if (!can_wake(received_[1].get())) {
-        reason_ = "the descriptor for waking the other program is not a socket of the right kind";
+    if (!can_wake(received_[1].get()) || !can_wake(received_[2].get())) {
+        reason_ = "a descriptor for waking the other program is not a socket of the right kind";
         return false;
     }
     auto [memory, why] = SharedMemory::accept(received_[0].release(), bytes_of_memory(terms_.slots_to_receive));
@@ -295,7 +305,8 @@ bool SharedMemoryAgreement::accept_offer() {
         return false;
     }
     agreed_.theirs = std::move(memory);
-    agreed_.wakes_them = std::move(received_[1]);
+    agreed_.tell_of_message = std::move(received_[1]);
+    agreed_.tell_of_room = std::move(received_[2]);
     received_count_ = 0;
     return true;
 }
