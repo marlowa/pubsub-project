@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Bugs recorded | 412 |
+| Bugs recorded | 413 |
 | Open | 28 (11 defects, 17 tasks) |
-| Closed | 384 |
-| Next id | BUG-0413 |
+| Closed | 385 |
+| Next id | BUG-0414 |
 
 ## Open bugs by severity
 
@@ -1628,6 +1628,27 @@ number of reports an engine may hold; or it records, for its next process, the c
 process sends again every report after it, marked as a possible repeat.
 
 ## Closed
+
+### BUG-0413: With large orders, a matching engine could lose reports when its connection to the sequencer closed {#bug_0413}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2027-01-02 |
+| Recorded | 2027-01-02 |
+| Fixed | 2027-01-02 -- the engine stops taking commands when 16 MB of its reports may be waiting, as well as at 4,096 reports. The room for the reports it keeps is a required setting, 160 MB. The engine refuses to start if either that or the limit at which a connection is closed is too small |
+| How | Working out whether a compile-time check could show that the 64 MB of reports the engine kept was always enough. It was not |
+| Impact | A member could fail to be told what became of an order, a trade included. The engine wrote an Error that gave the numbers of the missing reports |
+| Description | The engine keeps copies of its recent reports to send again if its connection to the sequencer closes. It limited how many could be waiting to be sent, but not their size, so large ones could take more room than it had for copies, and the oldest copies were overwritten |
+
+**The sizes.** An order may be up to 32 KiB, and the report of a new order repeats its underlyings and parties. So 4,096 waiting reports could take 128 MB. The engine had room for 64 MB of copies. The framework closes a connection with
+32 MB waiting, so large reports could also cause the close that made the copies necessary.
+
+**Ordinary reports did not lose anything, but fewer were kept than intended.** An order in a real venue is often 900 bytes or more. At 1,000 bytes a report, 64 MB holds about 67,000 reports, and not the 100,000 the engine is meant to keep.
+
+**What limits it now** is in [pacing_the_engines_reports.md](availability/pacing_the_engines_reports.md), section 3.5. Sending the missing reports after a new connection is made is limited in the same way.
+
+**Tests.** Unit tests cover the limit in bytes, the sending of large kept reports a few at a time, and the refusal to start with settings that are too small. The first two kinds fail when the limits are taken out on purpose. No high-availability scenario sends orders this large.
 
 ### BUG-0069: The arbiters, the witness and the authentication services report no metrics of their own {#bug_0069}
 

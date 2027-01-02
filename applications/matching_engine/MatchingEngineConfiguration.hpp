@@ -118,6 +118,15 @@ struct MatchingEngineConfiguration {
      */
     int64_t reactor_connection_waiting_sends_maximum{0};
 
+    /**
+     * @brief How many bytes may wait on one connection before the framework closes it as one whose peer is not reading, from
+     *        the required `[reactor] connection_waiting_bytes_maximum`.
+     *
+     * The engine stops taking commands well before this, at order_book_reports_waiting_bytes_maximum. It refuses to start
+     * if the reports sent while that takes effect could reach this number (EngineReportPacing::most_bytes_on_their_way).
+     */
+    int64_t reactor_connection_waiting_bytes_maximum{0};
+
     // Event queue pool  (ApplicationThread inbound EventMessage queue)
 
     /** @brief Number of objects in each fixed-size memory pool slab.
@@ -246,13 +255,26 @@ struct MatchingEngineConfiguration {
      *  A million costs roughly 320 MB of address space, which is not resident until touched. */
     int32_t order_book_region_capacity{1'000'000};
 
-    /** @brief How many bytes of the engine's most recent reports are kept beside the region, `[order_book] reports_kept_bytes`.
+    /** @brief How many bytes of the engine's most recent reports are kept, `[order_book] reports_kept_bytes`.
+     *
+     *  The engine keeps reports in four places, and each has room for this many bytes: the file described below; the reports
+     *  it can send again when a connection for reports has closed; those it holds until it knows whether it may send them;
+     *  and, while it follows, those it compares with the leading engine's. Each keeps up to 100,000 reports, so this is
+     *  100,000 times the size of a usual report, or more. It must also hold every report that can be on its way at
+     *  once, or the engine refuses to start (EngineReportPacing::most_bytes_on_their_way).
      *
      *  Every report the engine sends is copied into a ring of this size, in a file beside the region with ".reports" added
      *  to its name, before it is sent. An engine started again after its process died sends from it the reports the WAL
      *  never received (docs/availability/reports_kept_in_the_region.md). It must hold every report that can be on its way
      *  to the WAL at once. At least 1 MiB, and a whole number of 32 bytes. */
-    int64_t order_book_reports_kept_bytes{64L * 1024 * 1024};
+    int64_t order_book_reports_kept_bytes{160L * 1024 * 1024};
+
+    /** @brief The engine takes no more commands while the reports it has sent, and which may still be waiting to be written, take
+     *  this many bytes, `[order_book] reports_waiting_bytes_maximum`.
+     *
+     *  It does the same when 4,096 reports wait, whatever their size (EngineReportPacing::pause_at_reports). This limit is for
+     *  large reports. The commands wait in the sequencer's WAL meanwhile, and none is lost. */
+    int64_t order_book_reports_waiting_bytes_maximum{16L * 1024 * 1024};
 
     /** @brief The file holding the secret the engine's OrderID and ExecID keys are derived from, as 64 hexadecimal digits.
      *

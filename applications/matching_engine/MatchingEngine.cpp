@@ -63,6 +63,9 @@ MatchingEngine::MatchingEngine(MatchingEngineConfiguration config, std::unique_p
     if (config_.reactor_connection_waiting_sends_maximum > 0) {
         reactor_configuration_.connection_waiting_sends_maximum = static_cast<size_t>(config_.reactor_connection_waiting_sends_maximum);
     }
+    if (config_.reactor_connection_waiting_bytes_maximum > 0) {
+        reactor_configuration_.connection_waiting_bytes_maximum = static_cast<size_t>(config_.reactor_connection_waiting_bytes_maximum);
+    }
     reactor_configuration_.command_allocator_configuration_.pool_name = "MatchingEngineCommandPool";
     reactor_configuration_.command_allocator_configuration_.objects_per_pool = config_.command_queue_pool_objects_per_slab;
     reactor_configuration_.command_allocator_configuration_.initial_pools = config_.command_queue_pool_initial_slabs;

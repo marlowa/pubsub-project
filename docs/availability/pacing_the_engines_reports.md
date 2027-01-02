@@ -45,13 +45,13 @@ Each of the three pieces this design needs is already in the framework and alrea
 ### 3.1 The rule
 
 The engine counts the reports it has sent on its connection for reports to the leading sequencer and
-not yet seen written. When the count reaches a limit, 4,096 reports, the engine:
+not yet seen written, and the bytes they take. When there are 4,096 reports, or 16 MB of them, whichever comes first, the engine:
 
 1. pauses reading on its connections from the sequencers, on which commands arrive;
 2. asks to be notified when the connection for reports has nothing waiting to be written.
 
-When the notification arrives, every report sent has been handed to the kernel. The engine sets the
-count to zero and resumes reading. So the queue of waiting sends on the connection for reports never
+When the notification arrives, every report sent has been handed to the kernel. The engine sets both
+counts to zero and resumes reading. So the queue of waiting sends on the connection for reports never
 holds much more than 4,096 reports, against a limit of 65,536, and the catch-up runs at the speed the
 sequencer reads the reports.
 
@@ -109,6 +109,21 @@ engine limits its order connections from the sequencers to 1,024.
 `connection_waiting_sends_maximum`. The engine checks this when it reads its configuration and refuses
 to start if the waiting-sends limit is less than four times the pacing limit, as the gateways already
 do for their paced resend.
+
+**The limit in bytes is a required setting**, `[order_book] reports_waiting_bytes_maximum`, 16 MB. It is for large
+reports. An order may be up to 32 KiB, and the report of a new order repeats its underlyings and parties, so 4,096 reports
+could take 128 MB. At 1,000 bytes a report, 4,096 of them take 4 MB and the limit of 4,096 is reached first. The limit in
+bytes is reached first when they average more than about 4,000 bytes.
+
+**More can be sent after either limit is reached.** Up to 1,024 commands are already in the engine's queue, and a cancel of
+many orders may be part of the way through a piece. `EngineReportPacing::most_bytes_on_their_way` adds the largest reports all
+of those could produce: about 63 MB when the limit is 16 MB. The engine refuses to start if either of these is smaller than that:
+
+- **`[reactor] connection_waiting_bytes_maximum`**, 96 MB, at which the framework closes the connection.
+- **`[order_book] reports_kept_bytes`**, 160 MB, or a report could be needed again after the engine had overwritten it.
+
+**When a connection is made again**, the reports the sequencer lacks are sent up to the same two limits at a time, and the rest
+as the connection writes them.
 
 ## 4. A connection for reports lost while reports are still to be written
 

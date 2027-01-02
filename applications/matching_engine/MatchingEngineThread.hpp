@@ -245,7 +245,8 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // Sends each report to both sequencers, numbered, or holds it (section 6.2 of
     // docs/venue/dividing_the_sequencer_and_matching_engine.md). Each report goes to both: the leading sequencer routes it
     // to the member's gateway, and the other keeps it in case it takes the lead.
-    EngineReportSending report_sending_{config_.ha_enabled, report_sending_links_, get_logger()};
+    EngineReportSending report_sending_{config_.ha_enabled, report_sending_links_, get_logger(), config_.order_book_reports_kept_bytes,
+                                        config_.order_book_reports_waiting_bytes_maximum};
 
     // How EngineReportPacing pauses and resumes the commands from the sequencers, and asks to be told what is written.
     class ReportPacingLinks : public EngineReportPacingLinksInterface {
@@ -284,7 +285,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     void after_applying_a_command();
     // Keeps the reports sent ahead of what the leading sequencer's connection has written to a fixed number, by pausing
     // the commands arriving (docs/availability/pacing_the_engines_reports.md, BUG-0234).
-    EngineReportPacing report_pacing_{report_pacing_links_, get_logger()};
+    EngineReportPacing report_pacing_{report_pacing_links_, get_logger(), config_.order_book_reports_waiting_bytes_maximum};
     // What each sequencer last announced on this engine's connection for reports to it: its role and the epoch it holds
     // it under. The connection to the one that says it leads, under the higher epoch if both say so, is paced.
     struct AnnouncedSequencerRole {
@@ -341,7 +342,7 @@ class MatchingEngineThread : public pubsub_itc_fw::ApplicationThread {
     // whether this instance has refused to lead (section 6.3 of docs/venue/dividing_the_sequencer_and_matching_engine.md).
     // Only an engine with high availability on follows the WAL, so only that one has room to keep reports.
     FollowerReportComparison report_comparison_{report_comparison_links_, get_logger(), config_.ha_enabled ? FollowerReportComparison::max_kept_reports : 0,
-                                                config_.ha_enabled ? FollowerReportComparison::max_kept_report_bytes : 0};
+                                                config_.ha_enabled ? static_cast<size_t>(config_.order_book_reports_kept_bytes) : 0};
     // How many reports this instance produced while following that differ from the leader's of the same command.
     pubsub_itc_fw::CounterHandle follower_report_differences_counter_;
 

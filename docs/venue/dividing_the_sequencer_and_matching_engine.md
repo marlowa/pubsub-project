@@ -273,7 +273,7 @@ other report goes to `send_er_to_sequencer`, which holds it or sends it.
 | the instance becomes Leading (`adopt_leader_role`) | `release_held_reports`: each is numbered, if it was not, and sent on each connection for reports that is up and it has not been sent on; one sent on every connection there is is dropped |
 | the instance becomes Following (`enter_follower_state`) | `discard_held_reports`: all dropped, and the number said at Info |
 | a connection for reports is established | the engine asks the sequencer which report arrived last, and sends nothing on it yet |
-| the sequencer answers (`received_through`) | every later report kept is sent to it, 4,096 at a time as the connection writes them, and then each new one as it is produced |
+| the sequencer answers (`received_through`) | every later report kept is sent to it, at most 4,096 or 16 MB at a time as the connection writes them, and then each new one as it is produced |
 | the instance takes the lead and its catch-up starts (`send_kept_reports_after`) | the reports kept while following, of commands after the last the WAL holds every report of, are added to those held, and then numbered and sent |
 
 ### 6.3 Comparing the reports of commands applied while following (`FollowerReportComparison`)
@@ -669,7 +669,7 @@ engine first (decision 2, option A).
    reports kept while following, the comparison with the leader's, the count of differences, and whether the instance
    has refused to lead; every cause of refusing goes through it, including a void learned too late, which the thread
    reports. The kept reports are in storage allocated when the engine starts: the encoded reports one after another
-   in a block of 64 MiB, and a ring of 100,000 fixed-size entries saying which command each answers and where its bytes
+   in a block of `[order_book] reports_kept_bytes`, 160 MB, and a ring of 100,000 fixed-size entries saying which command each answers and where its bytes
    are. The thread asks how many bytes a report needs and has it encoded straight into that block, and implements
    `FollowerReportComparisonLinksInterface`, which stops the instance asking for a lease, marks its region unusable,
    counts a difference, and raises the test events `FollowerCannotLead` and `KeptReportsSent`. On taking the lead,

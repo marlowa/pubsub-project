@@ -1,12 +1,14 @@
 // Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstddef>
 #include <fstream>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include <pubsub_itc_fw/ConfigurationException.hpp>
 #include <pubsub_itc_fw/tests_common/ScratchDirectory.hpp>
 #include <pubsub_itc_fw/tests_common/SettingsNotUsedChecks.hpp>
 
@@ -82,6 +84,7 @@ connect_retry_warning_interval = "15m"
 spin_before_block = "50ms"
 quiet_spins_between_polls = 64
 connection_waiting_sends_maximum = 65536
+connection_waiting_bytes_maximum = 100663296
 
 [event_queue_pool]
 objects_per_slab = 10240
@@ -92,7 +95,8 @@ initial_capacity = 262144
 growth_report_threshold_bytes = 67108864
 region_path = "matching_engine_open_orders.region"
 region_capacity = 2000000
-reports_kept_bytes = 67108864
+reports_kept_bytes = 167772160
+reports_waiting_bytes_maximum = 16777216
 
 [identifiers]
 secret_file = "identifier_secret.key"
@@ -134,6 +138,31 @@ TEST_F(MatchingEngineConfigurationLoaderTest, ASettingWithNoEffectIsReportedAsNo
     pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"ha", "enabled", "false"},
                                                      {"peer", "ha_instance", "arbiter_primary", "arbiter_secondary", "ha_timing", "lease"});
     pubsub_itc_fw::tests_common::check_not_used_when(load_text, text, {"metrics", "enabled", "false"}, {"metrics.order_path_elapsed_buckets"});
+}
+
+// Each limit on the bytes of reports has to leave room for the one before it, or reports could be lost.
+TEST_F(MatchingEngineConfigurationLoaderTest, LimitsThatCouldLoseReportsAreRefused) {
+    const std::string text = everything_on;
+    const auto refusal_with = [&](const std::string& line, const std::string& replacement) {
+        std::string changed = text;
+        const size_t at = changed.find(line);
+        EXPECT_NE(at, std::string::npos) << line;
+        changed.replace(at, line.size(), replacement);
+        try {
+            static_cast<void>(settings_not_used(changed));
+        } catch (const pubsub_itc_fw::ConfigurationException& refused) {
+            return std::string{refused.what()};
+        }
+        return std::string{};
+    };
+    EXPECT_EQ(refusal_with("reports_kept_bytes = 167772160", "reports_kept_bytes = 167772160"), "");
+    EXPECT_NE(refusal_with("reports_kept_bytes = 167772160", "reports_kept_bytes = 33554432").find("order_book.reports_kept_bytes is"), std::string::npos);
+    EXPECT_NE(refusal_with("connection_waiting_bytes_maximum = 100663296", "connection_waiting_bytes_maximum = 33554432")
+                  .find("reactor.connection_waiting_bytes_maximum is"),
+              std::string::npos);
+    EXPECT_NE(refusal_with("reports_waiting_bytes_maximum = 16777216", "reports_waiting_bytes_maximum = 1000")
+                  .find("order_book.reports_waiting_bytes_maximum must be at least"),
+              std::string::npos);
 }
 
 TEST_F(MatchingEngineConfigurationLoaderTest, AMisspeltSettingIsRefused) {

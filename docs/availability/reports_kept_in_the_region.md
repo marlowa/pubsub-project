@@ -73,12 +73,18 @@ answers, up to 32 KiB, which a ring of fixed-size slots could hold only by givin
   `RecentReportsSent`, saying so, which it sends in every case with the number of reports sent.
 
 **The size of the ring is a required setting**, `[order_book] reports_kept_bytes`, as every setting is:
-at least 1 MiB, so that a quarter of the ring holds the largest report, and a whole number of 32 bytes.
-It must hold the reports of every command whose reports can be on their way at once. The engine already
-limits that: it stops reading commands when 4,096 of its reports have been sent and not yet handed to
-the kernel ([pacing_the_engines_reports.md](pacing_the_engines_reports.md)). The shipped files set 64 MB,
-which holds about 200,000 reports of the usual size, some fifty times that limit, and so also covers the
-kernel's buffers and the sequencer's queue. The ring is locked in memory with the open-order region, and
+a whole number of 32 bytes. It must hold the reports of every command whose reports can be on their way at
+once. The engine limits that: it stops reading commands when 4,096 of its reports, or 16 MB of them, have been
+sent and not yet handed to the kernel ([pacing_the_engines_reports.md](pacing_the_engines_reports.md)). It works
+out from that how many bytes can be on their way, and refuses to start if this setting is smaller.
+
+**The same setting sizes the other three places the engine keeps reports**: those it can send again when a connection
+closes, those it holds until it knows whether it may send them, and those it compares with the leading engine's while
+it follows. So an engine uses four times the setting. The files supplied set 160 MB, 640 MB in all. Each
+place keeps up to 100,000 reports, and 160 MB holds that many if they average no more than 1,600 bytes. A venue
+whose reports are larger should raise it.
+
+The ring is locked in memory with the open-order region, and
 is removed with it: by `devenv.py --fresh-book`, by `ha_test.py` before each scenario, and at the end of
 the day, when it is archived with the region.
 

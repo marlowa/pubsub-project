@@ -223,7 +223,7 @@ This is usually called backpressure: a receiver that cannot keep up has to have 
 |---|---|---|
 | In the engine, commands read from the socket and not yet applied | 1,024 commands | The engine stops reading the socket, and TCP in the end holds the sequencer back |
 | In the sequencer, commands its reactor thread cannot write yet | 65,536 messages or 32 MB, whichever comes first | The connection is closed |
-| In the engine, reports not yet written to the leading sequencer | 4,096 reports | The engine takes no more commands until they have gone ([pacing](../availability/pacing_the_engines_reports.md)) |
+| In the engine, reports not yet written to the leading sequencer | 4,096 reports, or 16 MB of them | The engine takes no more commands until they have gone ([pacing](../availability/pacing_the_engines_reports.md)) |
 
 **With shared memory the ring buffer takes the place of the first two.** There is one place where messages wait, and one limit, its size.
 
@@ -248,7 +248,7 @@ reports wait, also as now.
 |---|---|
 | The sequencer's own thread, sending new commands | It never waits, because one engine must not hold up the venue (principle V11). It closes the connection, and the engine catches up |
 | `WalReadingThread`, sending the commands of a catch-up | It waits for room. It has no other work, and this is what makes a catch-up go at the engine's own speed |
-| The matching engine, sending reports | It does not wait inside a write. It stops taking commands at 4,096 reports that the sequencer has not taken, long before the ring buffer is full. If it were full all the same, the engine closes the connection |
+| The matching engine, sending reports | It does not wait inside a write. It stops taking commands at 4,096 reports, or 16 MB, that the sequencer has not taken, long before the ring buffer is full. If it were full all the same, the engine closes the connection |
 
 A writer that waits sets a flag, looks once more, and sleeps. The reader wakes it when the ring buffer is no more than half full, and not at the first free slot, so
 that the two do not wake one another for every message.
@@ -268,7 +268,7 @@ A [model](tla/findings.md#ring_buffer_both_ways) with messages going both ways c
   ring buffer could not hold the largest message the connection may carry.
 - **Large enough for the longest pause to be ridden out.** 32 MB, the limit in force now, holds about 80,000 commands of 400 bytes. At 10,000 commands a second that is a pause of 8 seconds,
   and at 100,000 a second 0.8 of a second.
-- **In the direction of the reports**, large enough for the 4,096 reports at which the engine pauses, and for those still to come from the command it is part of the way through, which cancels
+- **In the direction of the reports**, large enough for the 4,096 reports, or 16 MB of them, at which the engine pauses, and for those still to come from the command it is part of the way through, which cancels
   at most 2,000 orders before it looks again. The same model finds the ring buffer full when it is one slot smaller than that. 32 MB is more than ten times as large.
 
 **Recommended: 32 MB for the commands and 32 MB for the reports**, which keeps the limit where it is now. Each of the two connections also has a ring buffer the other way, for the few messages that go against the stream, and 1 MB is plenty for that. So it comes to 66 MB on each machine, because only the sequencer and the engine that
@@ -321,7 +321,7 @@ sockets, and every one reaches the member once ([matching_engine.md](../venue/ma
 
 **A report has arrived when the sequencer's own thread has taken it into its own memory**, from where it writes it to the WAL, and not when it waits in a queue or in the ring buffer. It is safe from the death of that sequencer only once it is in the WAL. If the sequencer dies before the report is in the WAL, the one started in its place answers from its WAL, and the engine sends the report again.
 
-**The engine keeps enough of them.** It keeps the most recent 100,000 reports, up to 64 MB, and stops taking commands when 4,096 wait. The command it is part of the way through adds at most 4,000 more. The program does not compile if those come to more than 100,000. The 64 MB is not checked in the same way. It would be reached first only if those 8,096 reports averaged more than 8,000 bytes, and a report is a few hundred. If one of those needed is no longer kept, it says so at Error, with the numbers.
+**The engine keeps enough of them.** It keeps the most recent 100,000 reports, up to 160 MB, and stops taking commands when 4,096 wait, or 16 MB of them. The command it is part of the way through adds at most 4,000 more. The program does not compile if those come to more than 100,000, and the engine does not start if they, and the reports of the commands already in its queue, could take more than the 160 MB ([pacing](../availability/pacing_the_engines_reports.md)). If one of those needed is no longer kept, it says so at Error, with the numbers.
 
 ### The socket closes and both programs are still running
 

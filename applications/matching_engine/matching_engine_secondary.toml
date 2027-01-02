@@ -116,6 +116,11 @@ quiet_spins_between_polls = 64
 # How many sends may wait for one connection before the connection is closed because its peer is not reading.
 connection_waiting_sends_maximum = 65536
 
+# How many bytes may wait for one connection before the connection is closed because its peer is not reading. The
+# engine stops taking commands well before this, at [order_book] reports_waiting_bytes_maximum, and it refuses to
+# start if the reports it sends while that takes effect could reach this number.
+connection_waiting_bytes_maximum = 100663296
+
 [event_queue_pool]
 objects_per_slab = ${matching_engine_secondary_event_queue_pool_objects_per_slab}
 initial_slabs    = ${matching_engine_secondary_event_queue_pool_initial_slabs}
@@ -147,13 +152,25 @@ region_path = "${matching_engine_secondary_order_book_region_path}"
 # different book from the one members were told of.
 region_capacity = ${matching_engine_secondary_order_book_region_capacity}
 
-# How many bytes of this engine's most recent reports are kept, in a file beside the region with
-# ".reports" added to its name, so that an engine started again after its process died can send the
-# reports that were on their way to the write-ahead log and never reached it. It must hold every report
-# that can be on its way at once; 64 MB holds about 200,000 reports of the usual size, against the
-# engine's own limit of 4,096 sent and not yet written. At least 1 MB, and a whole number of 32 bytes.
+# How many bytes of this engine's most recent reports are kept. They are kept in four places, and each has room
+# for this many bytes, so the engine uses four times this much memory for them:
+#   - in a file beside the region, with ".reports" added to its name, so that an engine started again after its
+#     process died can send the reports that never reached the write-ahead log
+#   - so that they can be sent again when a connection to a sequencer has closed
+#   - while the engine waits to be told whether it may send them
+#   - while it follows, to compare them with the leading engine's
+# Each place keeps up to 100,000 reports, so set this to 100,000 times the size of a usual report, or more. 160 MB is
+# enough for reports of 1,600 bytes. The engine refuses to start if it is too small to hold every report that
+# can be on its way to the sequencer at once. It must be a whole number of 32 bytes.
 # See docs/availability/reports_kept_in_the_region.md.
-reports_kept_bytes = 67108864
+reports_kept_bytes = 167772160
+
+# The engine takes no more commands while the reports it has sent, and which may still be waiting to be written to
+# the sequencer, take this many bytes. It carries on by itself once they have been written. The commands wait in the
+# sequencer's write-ahead log meanwhile, and none is lost. It does the same when 4,096 reports wait, whatever
+# their size, so this limit matters only when reports are larger than about 4,000 bytes.
+# See docs/availability/pacing_the_engines_reports.md.
+reports_waiting_bytes_maximum = 16777216
 
 
 [identifiers]

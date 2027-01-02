@@ -80,8 +80,8 @@ class EngineReportSendingLinksInterface {
  * 3. Only after those is a report sent as it is produced. If one were sent first, the sequencer's WAL would hold a later
  *    report and not the ones before it, and would seem to hold them all.
  *
- * Many reports are not sent all at once, which would fill the connection: at most reports_at_once are, and the rest as the
- * connection writes them (connection_written).
+ * Many reports are not sent all at once, which would fill the connection: at most reports_at_once are, or fewer
+ * when they are large, and the rest as the connection writes them (connection_written).
  *
  * **A report is held, and not yet numbered, until the engine knows whether it serves.** An engine catching up for a purpose
  * other than leading may yet learn that its peer leads, and then it serves nobody. Its reports are held, up to
@@ -100,17 +100,17 @@ class EngineReportSending {
 
     /// The size of the store of held reports, allocated when this is made and never grown: room for every report the engine
     /// kept while it followed, which are all handed to hold() when it takes the lead (FollowerReportComparison's
-    /// max_kept_reports and max_kept_report_bytes), and for max_held_reports of its own (docs/bug_list.md, BUG-0273).
+    /// max_kept_reports), and for max_held_reports of its own (docs/bug_list.md, BUG-0273). The bytes they may take are given
+    /// when this is made.
     static constexpr size_t held_report_capacity = 100'000;
-    static constexpr size_t held_byte_capacity = 64 * 1024 * 1024;
 
-    /// How many numbered reports are kept, and the bytes they may take: the same, so that every report handed over when the
+    /// How many numbered reports are kept: the same, and in as many bytes, so that every report handed over when the
     /// engine takes the lead can be sent again too.
     static constexpr int64_t numbered_report_capacity = 100'000;
-    static constexpr int64_t numbered_byte_capacity = 64 * 1024 * 1024;
 
-    /// How many kept reports are sent on a connection before waiting for it to write them. The pacing of reports asks to be
-    /// told once this many have been sent (EngineReportPacing::pause_at_reports), so the rest always follow.
+    /// The most kept reports sent on a connection before waiting for it to write them. Fewer are sent when they reach the
+    /// number of bytes given when this is made. Both limits are the ones at which the pacing of reports asks to be told when
+    /// the connection has written them (EngineReportPacing), so the rest always follow.
     static constexpr int64_t reports_at_once = 4096;
 
     /**
@@ -119,8 +119,12 @@ class EngineReportSending {
      *                              engine first connects to it is of the process before, and is passed over.
      * @param[in] links              How reports are sent and the test told.
      * @param[in] logger             Where what happens is logged.
+     * @param[in] kept_bytes         The most bytes that the reports held may take, and likewise the numbered reports.
+     * @param[in] bytes_at_once      Once this many bytes of kept reports have been sent on a connection, the rest wait until
+     *                               it has written them. The same number as EngineReportPacing is given.
      */
-    EngineReportSending(bool high_availability, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger);
+    EngineReportSending(bool high_availability, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger, int64_t kept_bytes,
+                        int64_t bytes_at_once);
 
     /// The connection for reports to @p sequencer is established, as @p connection. Nothing is sent on it until
     /// received_through is called for it.
@@ -226,7 +230,7 @@ class EngineReportSending {
 
     // Gives @p report the next number under @p epoch and puts it with the numbered reports; returns its place.
     int64_t number(HeldEngineReport& report, int32_t epoch);
-    // Sends @p destination the numbered reports it is to have next, up to reports_at_once of them.
+    // Sends @p destination the numbered reports it is to have next, up to reports_at_once of them, or bytes_at_once_ bytes.
     void send_next(Destination& destination);
     void send_next_to_both();
     // Sends one numbered report to @p destination, with the time its member's gateway read the command, if it is to be measured.
@@ -241,12 +245,13 @@ class EngineReportSending {
     const bool high_availability_;
     EngineReportSendingLinksInterface& links_;
     pubsub_itc_fw::QuillLogger& logger_;
+    const int64_t bytes_at_once_;
 
     Destination primary_{Sequencer::primary};
     Destination secondary_{Sequencer::secondary};
 
     // The numbered reports, and the place before which each has been sent to at least one sequencer.
-    NumberedReports numbered_{numbered_report_capacity, numbered_byte_capacity};
+    NumberedReports numbered_;
     int64_t sent_to_either_before_{0};
 
     // The held reports, oldest first, each pointing at its bytes in held_bytes_. held_ is reserved to held_report_capacity

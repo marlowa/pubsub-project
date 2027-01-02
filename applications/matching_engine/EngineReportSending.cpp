@@ -22,8 +22,14 @@
 
 namespace matching_engine {
 
-EngineReportSending::EngineReportSending(bool high_availability, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger)
-    : high_availability_(high_availability), links_(links), logger_(logger), held_bytes_(held_byte_capacity) {
+EngineReportSending::EngineReportSending(bool high_availability, EngineReportSendingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger,
+                                         int64_t kept_bytes, int64_t bytes_at_once)
+    : high_availability_(high_availability)
+    , links_(links)
+    , logger_(logger)
+    , bytes_at_once_(bytes_at_once)
+    , numbered_(numbered_report_capacity, kept_bytes)
+    , held_bytes_(static_cast<size_t>(kept_bytes)) {
     held_.reserve(held_report_capacity);
 }
 
@@ -105,9 +111,12 @@ void EngineReportSending::send_next(Destination& destination) {
         links_.reports_lost(destination.sequencer, NumberedReports::Position{}, lost);
         destination.next = numbered_.begin();
     }
-    for (int64_t sent = 0; sent < reports_at_once && destination.next != numbered_.end(); ++sent) {
+    int64_t bytes_sent = 0;
+    for (int64_t sent = 0; sent < reports_at_once && bytes_sent < bytes_at_once_ && destination.next != numbered_.end(); ++sent) {
+        const HeldEngineReport& report = numbered_.at(destination.next);
+        bytes_sent += static_cast<int64_t>(report.size);
         // The time the member's order was read is left out: the round trip would measure the wait for a connection.
-        send_to(destination, numbered_.at(destination.next), std::nullopt);
+        send_to(destination, report, std::nullopt);
     }
 }
 
@@ -117,7 +126,7 @@ void EngineReportSending::send_next_to_both() {
 }
 
 bool EngineReportSending::store(const HeldEngineReport& report) {
-    if (held_.size() == held_report_capacity || held_byte_capacity - held_bytes_used_ < report.size) {
+    if (held_.size() == held_report_capacity || held_bytes_.size() - held_bytes_used_ < report.size) {
         return false;
     }
     HeldEngineReport stored = report;

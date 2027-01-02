@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 
+#include <FixOrderLimits.hpp>
 #include <pubsub_itc_fw/ConnectionID.hpp>
 #include <pubsub_itc_fw/QuillLogger.hpp>
 
@@ -37,7 +38,8 @@ class EngineReportPacingLinksInterface {
  * The framework closes a connection on which 65,536 sends are waiting to be written, as one whose peer has stopped
  * reading. An engine applying commands faster than the sequencer reads its reports, as one catching up does, would reach
  * that limit, and every report sent after the close would be lost. So for each connection for reports this counts the
- * reports sent and not yet known to be written. When the count reaches pause_at_reports it asks the connection to say
+ * reports sent and not yet known to be written, and the bytes they take. When the count reaches pause_at_reports, or the
+ * bytes reach the limit given when this is made, it asks the connection to say
  * when it has nothing waiting. On the connection being paced, the one to the leading sequencer, it also pauses reading
  * the commands, so the engine applies no more until the connection has caught up; the sequencer, which sends only as fast
  * as the connection takes, then stops sending too. When the connection says it has nothing waiting, every report sent
@@ -58,22 +60,48 @@ class EngineReportPacing {
     /// cannot carry the connection to that limit.
     static constexpr int64_t pause_at_reports = 4096;
 
+    /// The largest the report of a new order can be, in bytes: it repeats what the order says, and an order is no larger than this.
+    static constexpr int64_t largest_report_bytes = static_cast<int64_t>(fix_order_limits::max_order_message_bytes);
+
+    /// The largest the report of a cancelled order can be, in bytes. It repeats none of the order's underlyings or parties, so it
+    /// holds only identifiers, prices, quantities and a short text, each with a limit of its own, and these come to less than this.
+    static constexpr int64_t largest_cancel_report_bytes = 2048;
+
+    /// More than the envelope of a report takes, in bytes: what is sent, or kept, beside the report itself.
+    static constexpr int64_t largest_envelope_bytes = 512;
+
     /// The most commands from one sequencer that may wait in the engine thread's queue: the reactor stops reading the
     /// connection at this many, so that a pause of the commands takes effect within this many (agreed with Andrew, 9
     /// November 2026; docs/framework/bounding_messages_waiting.md, decision 2).
     static constexpr int64_t commands_waiting_at_most = 1024;
 
     /**
-     * @param[in] links  How the commands are paused and resumed, and notification asked for.
-     * @param[in] logger Where a loss is logged.
+     * @brief The most bytes of reports that can be sent and not known to be written, when the engine stops taking commands at
+     *        @p pause_at_bytes. Every one of them has to be kept, so that it can be sent again if the connection closes.
+     *
+     * When the engine stops reading commands, some are in its queue already, and it still acts on those. Each can be a new order
+     * with a report of the largest size. So can the one that reached the limit. It may also be part of the way through a
+     * cancel of many orders, which sends up to @p reports_in_a_piece more. Each report is in an envelope.
      */
-    EngineReportPacing(EngineReportPacingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger);
+    [[nodiscard]] static constexpr int64_t most_bytes_on_their_way(int64_t pause_at_bytes, int64_t reports_in_a_piece) {
+        const int64_t most_reports = pause_at_reports + commands_waiting_at_most + 1 + reports_in_a_piece;
+        return pause_at_bytes + (commands_waiting_at_most + 1) * largest_report_bytes + reports_in_a_piece * largest_cancel_report_bytes +
+               most_reports * largest_envelope_bytes;
+    }
+
+    /**
+     * @param[in] links          How the commands are paused and resumed, and notification asked for.
+     * @param[in] logger         Where a loss is logged.
+     * @param[in] pause_at_bytes The engine also stops applying commands when the reports sent on a connection and not known to
+     *                           be written take this many bytes, whichever of the two limits is reached first.
+     */
+    EngineReportPacing(EngineReportPacingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger, int64_t pause_at_bytes);
 
     /// The connection for reports to the leading sequencer, which is the one paced on, or an invalid one for none.
     void pace_on(const pubsub_itc_fw::ConnectionID& connection);
 
-    /// A report answering command @p seq_no has just been sent on @p connection.
-    void report_sent(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no);
+    /// A report of @p bytes bytes, answering command @p seq_no, has just been sent on @p connection.
+    void report_sent(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no, int64_t bytes);
 
     /// @p connection has said it has nothing waiting to be written, as asked.
     void connection_written(const pubsub_itc_fw::ConnectionID& connection);
@@ -107,17 +135,23 @@ class EngineReportPacing {
         return paused_;
     }
 
+    /// The connection given to pace_on, or an invalid one for none.
+    [[nodiscard]] const pubsub_itc_fw::ConnectionID& paced_connection() const {
+        return paced_;
+    }
+
     /// How many reports sent on @p connection are not known to be written.
     [[nodiscard]] int64_t not_known_written(const pubsub_itc_fw::ConnectionID& connection) const;
 
   private:
-    // Reports sent on one connection: a count, and the lowest and highest command they answer.
+    // Reports sent on one connection: how many, the bytes they take, and the lowest and highest command they answer.
     struct Reports {
         int64_t count{0};
+        int64_t bytes{0};
         int64_t lowest_seq_no{0};
         int64_t highest_seq_no{0};
 
-        void add(int64_t seq_no);
+        void add(int64_t seq_no, int64_t report_bytes);
         void add(const Reports& other);
     };
 
@@ -141,6 +175,7 @@ class EngineReportPacing {
 
     EngineReportPacingLinksInterface& links_;
     pubsub_itc_fw::QuillLogger& logger_;
+    int64_t pause_at_bytes_;
 
     // A connection to each sequencer at most.
     std::array<Connection, 2> connections_{};

@@ -205,7 +205,7 @@ TEST(EngineReportSendingHeapUseTest, TheCounterCountsAnAllocationMadeOnPurpose) 
 TEST(EngineReportSendingHeapUseTest, HoldingSendingAndDiscardingReportsNeverUsesTheHeap) {
     SilentLinks links;
     pubsub_itc_fw::QuillLogger logger{pubsub_itc_fw::FwLogLevel::Error, nullptr};
-    EngineReportSending sending(true, links, logger);
+    EngineReportSending sending(true, links, logger, 64 * 1024 * 1024, 16 * 1024 * 1024);
     const fix_common::SessionIdentity session = fix_common::SessionIdentity::make("MEMBER", gateway_ids::fix_order_gateway);
     const std::string bytes(200, 'r');
     // The first report held is said once, which is logging, not holding; it is held before counting begins.

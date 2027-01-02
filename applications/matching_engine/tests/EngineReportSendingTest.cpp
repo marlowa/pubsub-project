@@ -87,7 +87,7 @@ struct RecordingLinks : public EngineReportSendingLinksInterface {
 class EngineReportSendingTest : public ::testing::Test {
   protected:
     void SetUp() override {
-        sending_ = std::make_unique<EngineReportSending>(true, links_, logger_);
+        sending_ = std::make_unique<EngineReportSending>(true, links_, logger_, kept_bytes, bytes_at_once);
     }
 
     // Sends a report whose bytes are @p text, answering command @p seq_no and produced by applying @p produced_by, which is
@@ -125,6 +125,8 @@ class EngineReportSendingTest : public ::testing::Test {
     std::vector<std::string> log_;
     pubsub_itc_fw::QuillLogger logger_{pubsub_itc_fw::FwLogLevel::Info, [this](const std::string& line) { log_.push_back(line); }};
     RecordingLinks links_;
+    static constexpr int64_t kept_bytes = 64 * 1024 * 1024;
+    static constexpr int64_t bytes_at_once = 16 * 1024 * 1024;
     std::unique_ptr<EngineReportSending> sending_;
     const fix_common::SessionIdentity session_ = fix_common::SessionIdentity::make("MEMBER", gateway_ids::fix_order_gateway);
     const pubsub_itc_fw::ConnectionID primary_{11};
@@ -280,6 +282,22 @@ TEST_F(EngineReportSendingTest, ManyReportsAreSentAFewThousandAtATimeAndANewOneW
     EXPECT_EQ(links_.sent_on(11).back(), "at-once");
 }
 
+TEST_F(EngineReportSendingTest, FewerKeptReportsAreSentAtATimeWhenTheyAreLarge) {
+    connect(Sequencer::secondary, secondary_);
+    const std::string large(1024 * 1024, 'x');
+    constexpr int64_t at_once = bytes_at_once / (1024 * 1024);
+    constexpr int64_t count = 2 * at_once + 3;
+    for (int64_t command = 1; command <= count; ++command) {
+        ASSERT_TRUE(send(large, command));
+    }
+    connect(Sequencer::primary, primary_);
+    EXPECT_EQ(static_cast<int64_t>(numbers_on(11).size()), at_once);
+    sending_->connection_written(primary_);
+    EXPECT_EQ(static_cast<int64_t>(numbers_on(11).size()), 2 * at_once);
+    sending_->connection_written(primary_);
+    EXPECT_EQ(static_cast<int64_t>(numbers_on(11).size()), count);
+}
+
 TEST_F(EngineReportSendingTest, WhatCanNoLongerBeSentIsSaid) {
     connect_both();
     ASSERT_TRUE(send("report"));
@@ -325,7 +343,7 @@ TEST_F(EngineReportSendingTest, ReportsOfALaterLeadershipAreSentWhateverTheEarli
 // With high availability off an engine started again numbers from 1 under the same epoch. What the sequencer says when the
 // engine first connects to it is of the process before; what it says after that is of this one.
 TEST_F(EngineReportSendingTest, WithHighAvailabilityOffTheNumbersOfTheProcessBeforeArePassedOver) {
-    sending_ = std::make_unique<EngineReportSending>(false, links_, logger_);
+    sending_ = std::make_unique<EngineReportSending>(false, links_, logger_, kept_bytes, bytes_at_once);
     EXPECT_FALSE(send("report-1"));
     EXPECT_FALSE(send("report-2"));
     connect(Sequencer::primary, primary_, 500);
@@ -341,7 +359,7 @@ TEST_F(EngineReportSendingTest, WhateverMomentsTheConnectionsCloseEachReportIsRe
     for (uint32_t seed = 1; seed <= 200; ++seed) {
         std::mt19937 random(seed);
         links_.sent.clear();
-        sending_ = std::make_unique<EngineReportSending>(true, links_, logger_);
+        sending_ = std::make_unique<EngineReportSending>(true, links_, logger_, kept_bytes, bytes_at_once);
         struct Receiver {
             Sequencer sequencer;
             int connection{0}; // 0 while there is none

@@ -14,7 +14,7 @@
 
 namespace matching_engine {
 
-void EngineReportPacing::Reports::add(int64_t seq_no) {
+void EngineReportPacing::Reports::add(int64_t seq_no, int64_t report_bytes) {
     if (count == 0) {
         lowest_seq_no = seq_no;
         highest_seq_no = seq_no;
@@ -23,6 +23,7 @@ void EngineReportPacing::Reports::add(int64_t seq_no) {
         highest_seq_no = std::max(highest_seq_no, seq_no);
     }
     ++count;
+    bytes += report_bytes;
 }
 
 void EngineReportPacing::Reports::add(const Reports& other) {
@@ -36,9 +37,11 @@ void EngineReportPacing::Reports::add(const Reports& other) {
     lowest_seq_no = std::min(lowest_seq_no, other.lowest_seq_no);
     highest_seq_no = std::max(highest_seq_no, other.highest_seq_no);
     count += other.count;
+    bytes += other.bytes;
 }
 
-EngineReportPacing::EngineReportPacing(EngineReportPacingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger) : links_(links), logger_(logger) {}
+EngineReportPacing::EngineReportPacing(EngineReportPacingLinksInterface& links, pubsub_itc_fw::QuillLogger& logger, int64_t pause_at_bytes)
+    : links_(links), logger_(logger), pause_at_bytes_(pause_at_bytes) {}
 
 EngineReportPacing::Connection* EngineReportPacing::find(const pubsub_itc_fw::ConnectionID& connection) {
     for (Connection& entry : connections_) {
@@ -100,18 +103,19 @@ void EngineReportPacing::pace_on(const pubsub_itc_fw::ConnectionID& connection) 
     ask_if_needed(*found);
 }
 
-void EngineReportPacing::report_sent(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no) {
+void EngineReportPacing::report_sent(const pubsub_itc_fw::ConnectionID& connection, int64_t seq_no, int64_t bytes) {
     if (!connection.is_valid()) {
         return;
     }
     Connection& entry = find_or_add(connection);
-    entry.since_request.add(seq_no);
+    entry.since_request.add(seq_no, bytes);
     summary_.most_not_known_written = std::max(summary_.most_not_known_written, entry.before_request.count + entry.since_request.count);
     ask_if_needed(entry);
 }
 
 void EngineReportPacing::ask_if_needed(Connection& connection) {
-    if (connection.notification_asked || connection.since_request.count < pause_at_reports) {
+    const bool enough_wait = connection.since_request.count >= pause_at_reports || connection.since_request.bytes >= pause_at_bytes_;
+    if (connection.notification_asked || !enough_wait) {
         return;
     }
     connection.before_request.add(connection.since_request);

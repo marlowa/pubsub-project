@@ -127,8 +127,8 @@ already holds (`fully_reported_through`, section 2 of [far_back_catch_up.md](far
 
 The kept reports are therefore those of the commands applied since the last report record arrived, which in ordinary
 running is the few commands the leader is still answering. They are held in memory, up to a limit of
-100,000 reports and 64 MiB of encoded reports (`FollowerReportComparison::max_kept_reports` and
-`FollowerReportComparison::max_kept_report_bytes`). Both are allocated, and every page written, when an engine with high
+100,000 reports (`FollowerReportComparison::max_kept_reports`) and 160 MB of encoded reports
+(the setting `[order_book] reports_kept_bytes`). Both are allocated, and every page written, when an engine with high
 availability on starts, so keeping a report never calls the heap allocator: the encoded reports lie one after another
 in one block of bytes, and a ring of fixed-size entries beside it says which command each answers and where its bytes
 are. A report's size is not fixed, because the engine echoes groups from the order whose number has no limit, so either

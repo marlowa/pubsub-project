@@ -17,6 +17,7 @@
 #include <pubsub_itc_fw/TestEventsConfiguration.hpp>
 #include <pubsub_itc_fw/TomlConfiguration.hpp>
 
+#include "MatchingEngineStateMachine.hpp"
 #include "ReportIdentifiers.hpp"
 
 namespace matching_engine {
@@ -211,6 +212,7 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
                                                         ", four times the reports the engine lets wait before it pauses the commands arriving");
         }
         config.reactor_connection_waiting_sends_maximum = waiting_sends_from_file;
+        toml.get_required_except("reactor.connection_waiting_bytes_maximum", config.reactor_connection_waiting_bytes_maximum);
 
         toml.get_required_except("event_queue_pool.objects_per_slab", config.event_queue_pool_objects_per_slab);
         toml.get_required_except("event_queue_pool.initial_slabs", config.event_queue_pool_initial_slabs);
@@ -247,6 +249,30 @@ MatchingEngineConfiguration MatchingEngineConfigurationLoader::load(const std::s
             throw pubsub_itc_fw::ConfigurationException("MatchingEngineConfigurationLoader: order_book.reports_kept_bytes must be at least " +
                                                         std::to_string(reports_kept_bytes_minimum) + " and a whole number of 32 bytes, got " +
                                                         std::to_string(config.order_book_reports_kept_bytes));
+        }
+        toml.get_required_except("order_book.reports_waiting_bytes_maximum", config.order_book_reports_waiting_bytes_maximum);
+        if (config.order_book_reports_waiting_bytes_maximum < EngineReportPacing::largest_report_bytes) {
+            throw pubsub_itc_fw::ConfigurationException("MatchingEngineConfigurationLoader: order_book.reports_waiting_bytes_maximum must be at least " +
+                                                        std::to_string(EngineReportPacing::largest_report_bytes) + ", the size of the largest report, got " +
+                                                        std::to_string(config.order_book_reports_waiting_bytes_maximum));
+        }
+        // Every report that may be on its way has to be kept, so that it can be sent again if the connection closes.
+        const int64_t on_their_way = EngineReportPacing::most_bytes_on_their_way(
+            config.order_book_reports_waiting_bytes_maximum,
+            static_cast<int64_t>(MatchingEngineStateMachine::orders_per_piece * MatchingEngineStateMachine::sends_per_order_cancelled));
+        if (config.order_book_reports_kept_bytes < on_their_way) {
+            throw pubsub_itc_fw::ConfigurationException(
+                "MatchingEngineConfigurationLoader: order_book.reports_kept_bytes is " + std::to_string(config.order_book_reports_kept_bytes) +
+                ", and must be at least " + std::to_string(on_their_way) + " to keep every report that can be on its way to the sequencer when " +
+                "order_book.reports_waiting_bytes_maximum is " + std::to_string(config.order_book_reports_waiting_bytes_maximum));
+        }
+        // Reaching the limit on a connection closes it, so the engine has to stop taking commands before then.
+        if (config.reactor_connection_waiting_bytes_maximum < on_their_way) {
+            throw pubsub_itc_fw::ConfigurationException(
+                "MatchingEngineConfigurationLoader: reactor.connection_waiting_bytes_maximum is " +
+                std::to_string(config.reactor_connection_waiting_bytes_maximum) + ", and must be at least " + std::to_string(on_their_way) +
+                ", or the connection for reports could be closed before the engine stops taking commands, which it does at " +
+                "order_book.reports_waiting_bytes_maximum, " + std::to_string(config.order_book_reports_waiting_bytes_maximum));
         }
         if (config.order_book_region_path.empty()) {
             throw pubsub_itc_fw::ConfigurationException("MatchingEngineConfigurationLoader: order_book.region_path must name a file");

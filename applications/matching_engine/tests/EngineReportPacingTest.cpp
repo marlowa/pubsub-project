@@ -34,10 +34,10 @@ struct RecordingPacingLinks : public EngineReportPacingLinksInterface {
 
 class EngineReportPacingTest : public ::testing::Test {
   protected:
-    // Sends @p count reports on @p connection, answering commands from @p first_seq_no on.
-    void send(const pubsub_itc_fw::ConnectionID& connection, int64_t count, int64_t first_seq_no = 1) {
+    // Sends @p count reports of @p bytes bytes each on @p connection, answering commands from @p first_seq_no on.
+    void send(const pubsub_itc_fw::ConnectionID& connection, int64_t count, int64_t first_seq_no = 1, int64_t bytes = 100) {
         for (int64_t index = 0; index < count; ++index) {
-            pacing_.report_sent(connection, first_seq_no + index);
+            pacing_.report_sent(connection, first_seq_no + index, bytes);
         }
     }
 
@@ -57,7 +57,8 @@ class EngineReportPacingTest : public ::testing::Test {
     std::vector<std::string> log_;
     pubsub_itc_fw::QuillLogger logger_{pubsub_itc_fw::FwLogLevel::Info, [this](const std::string& line) { log_.push_back(line); }};
     RecordingPacingLinks links_;
-    EngineReportPacing pacing_{links_, logger_};
+    static constexpr int64_t byte_limit = 1'000'000;
+    EngineReportPacing pacing_{links_, logger_, byte_limit};
     const pubsub_itc_fw::ConnectionID leader_{11};
     const pubsub_itc_fw::ConnectionID follower_{12};
 };
@@ -77,6 +78,27 @@ TEST_F(EngineReportPacingTest, AtTheLimitOnTheLeadersConnectionTheCommandsArePau
     send(leader_, limit);
     EXPECT_EQ(links_.actions, (std::vector<std::string>{"notify 11", "pause"}));
     EXPECT_TRUE(pacing_.paused());
+}
+
+TEST_F(EngineReportPacingTest, FewLargeReportsPauseTheCommandsWhenTheirBytesReachTheLimit) {
+    pacing_.pace_on(leader_);
+    send(leader_, 9, 1, byte_limit / 10);
+    EXPECT_FALSE(pacing_.paused());
+    send(leader_, 1, 10, byte_limit / 10);
+    EXPECT_EQ(links_.actions, (std::vector<std::string>{"notify 11", "pause"}));
+    EXPECT_TRUE(pacing_.paused());
+    pacing_.connection_written(leader_);
+    EXPECT_FALSE(pacing_.paused());
+    // The bytes are counted from nothing again.
+    send(leader_, 9, 11, byte_limit / 10);
+    EXPECT_FALSE(pacing_.paused());
+}
+
+TEST_F(EngineReportPacingTest, LargeReportsToTheFollowerNeverPauseAnything) {
+    pacing_.pace_on(leader_);
+    send(follower_, 30, 1, byte_limit / 10);
+    EXPECT_EQ(links_.actions, (std::vector<std::string>{"notify 12"}));
+    EXPECT_FALSE(pacing_.paused());
 }
 
 TEST_F(EngineReportPacingTest, TheNotificationResumesTheCommandsAndClearsWhatWasSentBeforeTheRequest) {

@@ -15,8 +15,9 @@ An engine that only reserved its map would find out that the machine was short o
 when the kernel's out-of-memory killer ended it in the middle of an order.
 
 An engine with high availability on also keeps, while it follows the WAL, its own reports of the commands it applies,
-until it can compare them with the leading engine's. They are kept in a store allocated at start: 64 MiB of encoded
-reports and a ring of 100,000 entries saying where each lies, 73 MB in all.
+until it can compare them with the leading engine's. They are kept in a store allocated at start: 160 MB of encoded
+reports, the setting `[order_book] reports_kept_bytes`, and a ring of 100,000 entries saying where each lies, 170 MB in all. Every engine
+also keeps its most recent reports in a file mapped into its memory beside the region, another 160 MB.
 
 So before it reports itself ready, the engine locks all of these into memory (`mlock`). The kernel supplies every page at once
 and keeps each one in memory from then on, never swapping it out or dropping it. If the memory is not there, or the
@@ -29,26 +30,26 @@ the day, before any trading. The design is in
 At start, before it locks anything, at Info:
 
 ```
-MatchingEngineThread: locking its memory -- 72 MB for the order book's map, 503 MB for its region and 73 MB for the reports kept while following, 649 MB in all, against a limit on locked memory of 3980 MB
+MatchingEngineThread: locking its memory -- 72 MB for the order book's map, 503 MB for its region and 330 MB for the reports kept while following and the recent reports kept beside the region, 906 MB in all, against a limit on locked memory of 3980 MB
 ```
 
 and once it has locked them:
 
 ```
-MatchingEngineThread: its memory is locked, 649 MB, in 41 ms
+MatchingEngineThread: its memory is locked, 906 MB, in 136 ms
 ```
 
 The figures above are from the development environment, which allows 2 million open orders and reserves the map for
 262,144. In production, with both sized for 100 million, the map is 38.9 GB, the region 26.4 GB and the kept reports
-73 MB, 65.4 GB in all. An engine with high availability off locks no store of kept reports, and logs 0 MB for it.
-Locking took 39 to 43 milliseconds for 649 MB on the development machine; at the same rate production's 65 GB takes
-about 4 seconds, which has not been measured on a production machine.
+330 MB, 65.6 GB in all. An engine with high availability off follows nobody, so it locks only the file of recent reports, 160 MB.
+Locking took 132 to 136 milliseconds for 906 MB on the development machine; at the same rate production's 65.6 GB takes
+about 10 seconds, which has not been measured on a production machine.
 
 If the limit is lower than the figure, the engine logs at Critical and exits with status 1, as it does for its other
 refusals to start, without spending any time locking:
 
 ```
-MatchingEngineThread: refusing to start -- it needs 649 MB of locked memory, and this process's limit on locked memory (RLIMIT_MEMLOCK) is 1 MB. ...
+MatchingEngineThread: refusing to start -- it needs 906 MB of locked memory, and this process's limit on locked memory (RLIMIT_MEMLOCK) is 1 MB. ...
 ```
 
 If the limit is high enough but locking still fails, because the machine does not have the memory free, the engine

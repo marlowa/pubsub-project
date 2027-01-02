@@ -1140,13 +1140,15 @@ void MatchingEngineThread::ReportSendingLinks::send_report(const pubsub_itc_fw::
                                                            const pubsub_itc_fw_app::WalRecord& envelope) {
     owner_.send_pdu(connection, pubsub_itc_fw_app::WalRecord::message_pdu_id, seq_no, envelope,
                     pubsub_itc_fw::SendLatencyClass{pubsub_itc_fw::SendLatencyClass::Waited});
-    owner_.report_pacing_.report_sent(connection, seq_no);
+    owner_.report_pacing_.report_sent(connection, seq_no, static_cast<int64_t>(envelope.payload.size));
 }
 
 void MatchingEngineThread::ReportPacingLinks::pause_reading_commands() {
     PUBSUB_LOG(owner_.get_logger(), pubsub_itc_fw::FwLogLevel::Debug,
-               "MatchingEngineThread: {} reports wait to be written to the leading sequencer -- reading the commands from the sequencers paused",
-               EngineReportPacing::pause_at_reports);
+               "MatchingEngineThread: {} reports may still be waiting to be written to the leading sequencer, and the limits are {} reports and {} bytes -- "
+               "reading the commands from the sequencers paused",
+               owner_.report_pacing_.not_known_written(owner_.report_pacing_.paced_connection()), EngineReportPacing::pause_at_reports,
+               owner_.config_.order_book_reports_waiting_bytes_maximum);
     owner_.cancel_pieces_.pacing_pauses();
 }
 

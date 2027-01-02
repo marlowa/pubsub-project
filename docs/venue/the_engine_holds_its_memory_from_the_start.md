@@ -97,7 +97,7 @@ in all on a machine of 200 GB.
 - **The engine** (`MatchingEngineThread::hold_memory_from_the_start`), after opening the region and before recovering
   any order, logs how much it will lock and its limit, and refuses to start if the limit is too low; then locks the map,
   the region and, with high availability on, the store of reports it keeps while following the WAL
-  (`FollowerReportComparison::hold_in_memory`, 73 MB: 64 MiB of encoded reports and a ring of 100,000 entries saying
+  (`FollowerReportComparison::hold_in_memory`, 170 MB: 160 MB of encoded reports and a ring of 100,000 entries saying
   where each lies). A refusal is logged at Critical, and the engine exits with status 1, as for its other refusals to start.
 - **Tests**, in the map's and the store's unit tests: locking locks every page of every array, and releasing unlocks
   them, for a table large enough to be mapped on its own and for one small enough to come from the heap; and locking

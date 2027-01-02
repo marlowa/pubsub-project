@@ -141,7 +141,7 @@ its reports with the leader's, as for any command. The engine does not otherwise
 sequencer refuses what a phase does not allow, and the engine treats pre-open like open, because it
 does no matching ([trading_day_plan.md](trading_day_plan.md)).
 
-**No report is lost when a connection for reports closes.** The engine keeps its most recent 100,000 reports, up to 64 MB of them, each with its number (`NumberedReports`). When it connects to a sequencer it first asks
+**No report is lost when a connection for reports closes.** The engine keeps its most recent 100,000 reports, up to `[order_book] reports_kept_bytes` of them (160 MB in the files supplied), each with its number (`NumberedReports`). When it connects to a sequencer it first asks
 which report arrived last (`ReportsReceivedQuery`), and sends each later one, in order, before any new one. The sequencer takes nothing more from the earlier connection once it has answered (`ReportsFromEngines`), so no report
 is taken twice. A report the engine can no longer send, because later ones have taken its place, is said at Error if the sequencer leads.
 
@@ -223,6 +223,9 @@ environment, primary first:
 | `[order_book] region_path`, `region_capacity` | The book's file, and the most orders it can hold |
 | `[identifiers] secret_file` | The file holding the secret from which the keys for `OrderID` and `ExecID` are derived; both engines of a pair must hold the same secret |
 | `[order_book] initial_capacity`, `growth_report_threshold_bytes` | The size reserved for the map from order identity to record, and when its growth is reported |
+| `[order_book] reports_kept_bytes` | How many bytes of its most recent reports the engine keeps, in each of the four places it keeps them: 160 MB ([reports_kept_in_the_region.md](../availability/reports_kept_in_the_region.md)) |
+| `[order_book] reports_waiting_bytes_maximum` | The engine takes no more commands while this many bytes of reports may still be waiting to be written to the sequencer: 16 MB ([pacing_the_engines_reports.md](../availability/pacing_the_engines_reports.md)) |
+| `[reactor] connection_waiting_sends_maximum`, `connection_waiting_bytes_maximum` | A connection with this much waiting to be written is closed, because its peer is not reading: 65,536 sends, or 96 MB |
 | `[event_queue_pool]`, `[command_queue_pool]` | The pools the reactor's queues take their entries from |
 | `[reactor]`, `[logging]`, `[metrics]` | CPU pinning and waiting, log levels, and the Prometheus endpoint |
 
