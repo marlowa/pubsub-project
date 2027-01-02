@@ -53,7 +53,16 @@ std::tuple<Place, std::string> open_place(const std::string& path) {
     if ((found.st_mode & static_cast<mode_t>(S_IRWXO)) != 0) {
         return {Place{}, fmt::format("any user of the machine can reach the directory {}, and only its owner and its group may", directory)};
     }
-    // The operating system gives every open descriptor a path of its own, and that of the directory is a short one.
+    // Linux limits the path of a Unix domain socket to 107 characters. The path has to be copied into sockaddr_un::sun_path, an array of 108 with the
+    // zero at the end (man 7 unix), and neither bind nor connect accepts a longer one. Ordinary files may have paths of up to 4,095, so a directory that
+    // is right for every other file of an installation can be too long for a socket.
+    //
+    // So the directory's own path is never put there. The directory has been opened above, and Linux offers every open descriptor of a program under
+    // /proc/self/fd, so /proc/self/fd/7/engine.socket is the file engine.socket in the directory open as descriptor 7. That is short, however long the
+    // directory's path is. The file itself is made in the real directory, where it is seen under its ordinary path.
+    //
+    // Two things follow. /proc must be mounted, as it is on any ordinary Linux machine. And this path means something only to this program, and only while
+    // the directory is open, so it must not be given to another program or kept: each program makes its own from the ordinary path.
     const std::string from_directory = fmt::format("/proc/self/fd/{}/{}", place.directory.get(), place.name);
     if (from_directory.size() >= sizeof(sockaddr_un::sun_path)) {
         return {Place{}, fmt::format("the name {} is too long for the file of a socket", place.name)};

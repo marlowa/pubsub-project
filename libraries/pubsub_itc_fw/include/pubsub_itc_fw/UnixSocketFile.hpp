@@ -24,8 +24,10 @@ namespace pubsub_itc_fw {
  * to listen there replaces it, if nobody is listening. Two programs must not do that for one path at the same moment, which the caller
  * sees to, with ExclusiveUse.
  *
- * Linux allows a socket's path 107 characters. The directory is opened first and the file is named from there, so only the name of the
- * file is limited, and the directory that is checked is the one that is used.
+ * **The length of the path.** Linux limits the path of a Unix domain socket to 107 characters, where an ordinary file may have 4,095. A
+ * caller of this class need not think of it: the directory may have a path of any length, and only the name of the file is limited, to about
+ * 80 characters. open_place, in the source file, says how. It opens the directory first and names the file from there, which also means that
+ * the directory that was checked is the one that is used.
  */
 class UnixSocketFile {
   public:
