@@ -21,20 +21,43 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief Agrees with another program on the same machine, over a Unix domain socket that joins the two, whether their messages go
- *        through shared memory or through that socket (docs/framework/shared_memory_between_programs.md, "Agreeing to use the memory").
+ * @brief Decides, together with another program on the same machine, whether the messages between the two will go through shared
+ *        memory or through the socket that joins them.
  *
- * Both programs run this, and neither is in charge. Each:
- * 1. checks which user the other runs as, and says which run of the program it is;
- * 2. reads the other's run, and sends an offer: the memory for the messages it will send, and the two sockets by which
- *    its threads are woken, or that it has none;
- * 3. looks at the other's offer, and answers yes if it can use it and made memory of its own;
- * 4. reads the other's answer. If both are yes the messages go through the memory, and otherwise through the socket.
+ * **What it is for.** Shared memory is faster than a socket, but it cannot always be used. The memory may not be available, the two
+ * programs may have been built from different versions of the code, or shared memory may have failed between them too often. Both
+ * programs must come to the same decision, because if one wrote to the memory while the other read the socket, every message would be
+ * lost. This class is the conversation by which they decide. It takes place once, when the two programs connect, over a Unix domain
+ * socket (UnixSocketFile makes that connection).
  *
- * It never waits. proceed() does all that can be done with what has arrived, and is called again when more has. It reads nothing
- * beyond the other's answer, so messages that follow the answer on the socket are left there.
+ * **What is said.** Both programs run this class and do the same things at the same time. Neither of them is in charge.
  *
- * The time limit for the whole of it is the owner's to keep: the owner closes the socket if it has run out.
+ * 1. Each asks Linux which user the other program runs as, and refuses to go on if it is the wrong one. Each then sends a number that
+ *    says which run of the program it is. The number is different each time a program is started.
+ * 2. Each reads the other's number. SharedMemoryFailureCount needs it, to know whether the failures it has counted were with this same
+ *    run of the other program. Each then makes the memory for the messages that it will send, and offers it to the other. A program
+ *    that could not make the memory, or has given up using it, says in its offer that it has none.
+ * 3. Each examines what the other offered. It checks that the other program arranges the memory in the same way, that the memory has
+ *    the right size and can no longer be changed in size, and that everything else that came with it is of the right kind. It then
+ *    answers yes or no. It answers no if it had no memory of its own to offer, because both directions must work.
+ * 4. Each reads the other's answer. If both answers are yes, both programs use the memory. Otherwise both use the socket.
+ *
+ * Both programs go by the same two answers, so they always reach the same decision.
+ *
+ * **How it is used.** Create one for each new connection, and call proceed() straight away. Call it again each time the socket is
+ * readable, until it returns something other than InProgress. proceed() never waits. It does whatever can be done with what has
+ * arrived so far. If it returns UseMemory, take_agreed() hands over the memory, from which a SharedMemoryConnection is made. If it
+ * returns UseSocket, reason() says why the memory could not be used, so that an alarm can be raised, and the same socket is then used for the
+ * messages. If it returns Failed, the socket must be closed.
+ *
+ * **Messages that arrive early.** One program may learn the decision before the other, and start sending messages through the socket at once.
+ * This class reads the other program's answer and not one byte more, so such messages are still in the socket when the caller comes to read it.
+ *
+ * **The time limit.** The other program might stop part of the way through without closing the socket. This class does not
+ * notice that, because it has no clock. The caller must allow a limited time for the whole conversation, and close the socket if it is not
+ * finished by then.
+ *
+ * The design, and the reasons for it, are in docs/framework/shared_memory_between_programs.md, under "Agreeing to use the memory".
  */
 class SharedMemoryAgreement {
   public:

@@ -14,16 +14,28 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief A piece of memory of fixed size that one program writes and another, on the same machine, only reads
- *        (docs/framework/shared_memory_between_programs.md).
+ * @brief A piece of memory that two programs on the same machine can both see. One of them writes to it, and the other can only read it.
  *
- * The program that writes it makes it with create, and passes descriptor() to the other over a Unix domain socket. The
- * other gives what it received to accept. The memory has no name, and is gone when neither program has it.
+ * **What it is for.** Two programs normally cannot see each other's memory. To exchange messages without going through
+ * the operating system for each one, they need a piece of memory that both can see. This class makes such a piece of memory, or
+ * accepts one that another program has made. It knows nothing about what is stored there: that is the work of the ring buffer classes.
  *
- * It is sealed, so that the operating system refuses anything that would change its size, or let a program map it
- * for writing after it was made. accept takes nothing that is not sealed in the same way.
+ * **How it is used.** The program that will write calls create(). Linux identifies the memory to it by a file descriptor, which
+ * descriptor() returns. The program passes that descriptor to the other program over a Unix domain socket, which is able to carry descriptors.
+ * The other program gives the descriptor it received to accept(), and can then read what the first one writes.
  *
- * A failure is returned and not thrown, because the program then goes on with a socket instead.
+ * **When the memory is released.** The memory has no name and no file. Linux releases it when neither program has it
+ * any longer, even if both were killed, so nothing is ever left behind to be cleaned up.
+ *
+ * **Why it is sealed.** If one program could make the memory smaller while the other was reading it, Linux would kill the reader at the moment it
+ * touched the part that had gone. To prevent that, create() seals the memory. A seal is a promise kept by Linux itself: from then on
+ * it refuses any attempt by any program to change the size of the memory, or to gain the right to write to it. A seal cannot be removed.
+ * accept() refuses memory that does not have all of these seals, so a program never has to trust the one that made it.
+ *
+ * **When something goes wrong.** create() and accept() return the reason, and do not throw. Not having the memory is no disaster, because
+ * the two programs can use a socket instead.
+ *
+ * The design, and the reasons for it, are in docs/framework/shared_memory_between_programs.md, under "The memory".
  */
 class SharedMemory {
   public:

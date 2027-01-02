@@ -26,14 +26,36 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief Takes messages out of a ring buffer in shared memory, on one thread
- *        (docs/framework/shared_memory_between_programs.md).
+ * @brief Receives messages through a ring buffer in shared memory from another program. It is used by the program that receives.
  *
- * It trusts nothing it finds in the sender's part of the memory. A message is copied out before it is looked at, and is
- * handed on only if its check value is right and its slots were not reserved again meanwhile. Once damage has
- * been found, no more messages are taken.
+ * SharedRingBufferSenderPart explains what a ring buffer is and what its memory holds. Read that first.
  *
- * @tparam Observer Called at each SharedRingBufferStep. For tests: the default does nothing.
+ * **How it is used.** Call take(). If it returns Message, message() holds the next one, and stays as it is until take() is called again. If
+ * it returns Nothing, there is no complete message yet. take() never waits. Only one thread may use this object.
+ *
+ * A thread with nothing else to do calls may_sleep(). If that returns true, the thread can sleep until the sending program wakes it, and then calls
+ * stopped_sleeping() and takes messages again. It must also wake by itself from time to time and look for a message, because
+ * if the memory has been damaged the sender may not know that it is asleep.
+ *
+ * **It trusts nothing that it finds in the memory.** The other program may have a fault, and may have written something wrong. So a message is first
+ * copied into this program's own memory, where the other cannot change it any more. Its length is checked before the copy, so that
+ * the copy cannot go outside the memory. After the copy its check value is worked out again and compared. A message is given to the caller only
+ * if all of that is right.
+ *
+ * **When the memory is damaged.** take() returns Damaged, and damage() says what was wrong. From then on take() returns nothing but Damaged,
+ * because after one wrong value there is no telling where the next message begins. The connection must be closed.
+ *
+ * **When the sender stops part of the way through a message.** That message never becomes complete, and nothing after it can be received.
+ * time_waiting_for_reserved_message() says how long the receiver has been waiting for it, so that the caller can close
+ * the connection when it has been too long.
+ *
+ * **When the connection has closed.** Call connection_closed(). What the sender had completed can still be taken, but never more than the ring
+ * buffer can hold, so a program that goes on writing cannot keep this one reading for ever.
+ *
+ * The design, and the reasons for it, are in docs/framework/shared_memory_between_programs.md.
+ *
+ * @tparam Observer Is told before each step, so that a test can stop the reader at any point or change the memory there. In ordinary use
+ *         the default is used, which does nothing.
  */
 template <typename Observer = NoSharedRingBufferObserver> class SharedRingBufferReader {
   public:

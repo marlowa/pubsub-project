@@ -24,22 +24,38 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief Sends messages through a ring buffer in shared memory, on one thread at a time
- *        (docs/framework/shared_memory_between_programs.md).
+ * @brief Sends messages through a ring buffer in shared memory to another program. It is used by the program that sends.
  *
- * A ring buffer has one writer. It may be handed from one thread to another, and then the first must have finished with it, and
- * the second must have been told so by something that makes the first one's writes seen, such as a message on its queue. Using it
- * from two threads at once would mix their messages, and nothing here notices.
+ * SharedRingBufferSenderPart explains what a ring buffer is and what its memory holds. Read that first.
  *
- * **The order of the steps matters**, and docs/framework/tla/findings.md says what goes wrong in any other:
+ * **How it is used.** Call send() for each message. It copies the message into the memory and returns Sent, or returns Full if there is no room for
+ * the message. It never waits. If the receiving program is asleep, send() wakes it, by calling the function that was given to the
+ * constructor for that.
  *
- * 1. The slots are reserved, and the new reserved position is published before anything is written into them, so that a
- *    reader copying an old message out of them can tell.
- * 2. The message is written, then its header, then its mark. Each write is a release, so whoever sees one sees those before it.
- * 3. The mark is written, and then the reader's flag is read, both sequentially consistent. The reader does the opposite, so
- *    at least one of them sees what the other did, and a reader never sleeps with a message waiting.
+ * A thread that must wait for room calls may_wait_for_room(). If that returns true, the thread can sleep until the receiving program wakes it,
+ * and then calls stopped_waiting_for_room() and tries again.
  *
- * @tparam Observer Called at each SharedRingBufferStep. For tests: the default does nothing.
+ * **Only one thread at a time may use it.** Two threads sending at once would put their messages in the same slots. Nothing in this class
+ * notices that: the receiver would find the damage and the connection would be closed. One thread may hand the writer over to another, but it
+ * must have finished with it first, and must tell the other thread in a way that makes sure the other sees everything it wrote. Putting
+ * a message on the other thread's queue does that.
+ *
+ * **How a message is sent.** The order of these steps must not be changed:
+ *
+ * 1. The slots are reserved: the position up to which slots are in use is moved on and written to the memory, before anything is written into
+ *    the slots. Suppose that the memory is damaged, and the receiver is still copying an old message out of those slots. After
+ *    its copy it looks at this position, sees that the slots have been reserved again, and throws the copy away.
+ * 2. The message is written into the slots, then its length and check value, and last of all its mark. The receiver looks at the mark first, so it
+ *    never sees a message that is only partly written.
+ * 3. The writer looks whether the receiver has said that it is asleep, and wakes it if so. A receiver does the opposite: it first says that it
+ *    is going to sleep, and then looks once more for a mark. Whichever of the two comes second sees what the other did, so a receiver never sleeps
+ *    while a message is waiting. This works only if the processor does not change the order of the write and the read,
+ *    which is what memory_order_seq_cst is for.
+ *
+ * docs/framework/tla/findings.md shows what goes wrong if the steps are done in any other order.
+ *
+ * @tparam Observer Is told before each step, so that a test can stop the writer at any point or change the memory there. In ordinary use
+ *         the default is used, which does nothing.
  */
 template <typename Observer = NoSharedRingBufferObserver> class SharedRingBufferWriter {
   public:

@@ -7,8 +7,12 @@
 
 namespace pubsub_itc_fw {
 
-/// What went wrong with shared memory between two programs, of the kinds that are counted before it is given up
-/// (docs/framework/shared_memory_between_programs.md, "Shared memory keeps failing between two programs").
+/**
+ * @brief The ways in which shared memory between two programs can fail that are counted by SharedMemoryFailureCount.
+ *
+ * Each of these means that something is wrong with the memory, or with a program that uses it. Things that happen in ordinary use, such as
+ * a program being stopped or a ring buffer being full, are not failures of the memory and are not listed here.
+ */
 enum class SharedMemoryFailure : uint8_t {
     /// The check value of a message did not go with what was in it.
     WrongCheckValue,

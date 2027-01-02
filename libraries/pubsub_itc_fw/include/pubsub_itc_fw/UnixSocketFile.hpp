@@ -16,18 +16,35 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief The file by which another program on the same machine finds this one, and the Unix domain socket that listens there
- *        (docs/framework/shared_memory_between_programs.md, "Agreeing to use the memory").
+ * @brief Lets two programs on the same machine find each other and connect, by means of a file whose path both of them know.
  *
- * The file must be in a directory that only its owner and its group can reach, so that no other user of the machine can connect, or put
- * a file of their own in its place. The file is removed when this is destroyed. A program that is killed leaves it behind, and the next
- * to listen there replaces it, if nobody is listening. Two programs must not do that for one path at the same moment, which the caller
- * sees to, with ExclusiveUse.
+ * **What it is for.** Two programs that want to share memory must first have a connection of a special kind, called a Unix domain
+ * socket. It works like a TCP connection, but only between programs on one machine, and it can do something TCP cannot: one program
+ * can use it to hand the other an open file or a piece of memory. SharedMemoryAgreement uses the connection for exactly that.
  *
- * **The length of the path.** Linux limits the path of a Unix domain socket to 107 characters, where an ordinary file may have 4,095. A
- * caller of this class need not think of it: the directory may have a path of any length, and only the name of the file is limited, to about
- * 80 characters. open_place, in the source file, says how. It opens the directory first and names the file from there, which also means that
- * the directory that was checked is the one that is used.
+ * A TCP program is found by its address and port number. A Unix domain socket is found by the path of a file instead. The file holds
+ * no data. It is only the name by which the listening program can be found.
+ *
+ * **How it is used.** One program calls listen() with the path, which creates the file, and then calls accept() whenever descriptor()
+ * is readable. The other program calls connect() with the same path. Each then has one end of the connection.
+ *
+ * **Who may connect.** Whoever can reach the file could connect to the program, and whoever can write in its directory could put a
+ * file of their own there and be taken for the program. So the file must be in a directory that only the directory's owner and group
+ * can reach. Both listen() and connect() refuse any other directory, and say so in the reason they return.
+ *
+ * **When the file is removed.** The file is removed when this object is destroyed. A program that is killed has no chance to do that,
+ * so its file stays behind, and Linux does not let another program listen at a path where a file exists. listen() therefore looks for
+ * such a file, and tries to connect to it. If Linux refuses the connection, no program is listening, and the file is removed and a new
+ * one is made. If a program is listening, its file is left alone, and listen() returns a reason instead.
+ *
+ * **Only one program at a time may call listen() for a path.** If two did so at the same moment, both could find the same file left
+ * behind, and the second could remove the file the first had just made. The first would then wait for connections that could never
+ * arrive. This class cannot prevent that. The caller must, by holding an ExclusiveUse before it calls listen().
+ *
+ * **How long the path may be.** Linux limits the path of a Unix domain socket to 107 characters, although an ordinary file may have a
+ * path of 4,095. An installation in a deep directory could easily exceed that. This class works round the limit, so the directory may
+ * have a path of any length that Linux allows for a file. Only the name of the file itself is limited, to about 80 characters. The
+ * comments in open_place(), in UnixSocketFile.cpp, explain how it is done.
  */
 class UnixSocketFile {
   public:

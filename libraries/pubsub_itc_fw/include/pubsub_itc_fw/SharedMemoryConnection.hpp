@@ -20,15 +20,45 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief One program's end of a connection whose messages go through shared memory, once SharedMemoryAgreement has agreed it
- *        (docs/framework/shared_memory_between_programs.md).
+ * @brief Sends messages to another program on the same machine through shared memory, and receives messages from it.
  *
- * One thread at a time sends, and one thread takes. They may be the same thread or two. Each function says which of them may call
- * it. Nothing here waits. A thread that wants to sleep asks may_sleep() or may_wait_for_room() first, then waits for the descriptor
- * that goes with it to be readable, for a second at most, and then says that it has stopped.
+ * **What it is for.** When SharedMemoryAgreement has decided that two programs will use shared memory, each of them makes one of these
+ * from what was agreed. It is then that program's end of the connection, and every message in either direction goes through it. The
+ * socket over which the two agreed stays open, but carries no messages. It is there because it closes when either
+ * program dies, which memory cannot tell anybody.
  *
- * A std::shared_ptr holds it, with a share for each thread that uses it, so that the memory is not taken away while a thread is
- * in the middle of a copy.
+ * **What the memory holds.** There are two ring buffers, one for each direction. Each program can write only to the one it sends through,
+ * and can only read the other. SharedRingBufferWriter and SharedRingBufferReader explain how a ring buffer works.
+ *
+ * **Which thread may call what.** Only one thread at a time may send, and only one may receive. They may be the same thread, or two
+ * different ones. In the sequencer, for example, one thread can be sending old commands while another receives reports. The
+ * comment on each function says whether it is for the sending thread, the receiving thread, or any thread.
+ *
+ * **Waiting.** No function here waits. receive() returns Nothing if there is no message, and send() returns Full if there is no room. A
+ * thread with nothing else to do can go to sleep and have the other program wake it. To sleep until there is a message, the
+ * receiving thread does this:
+ *
+ * 1. It calls may_sleep(), which tells the other program that this thread is about to sleep, and then looks once more for a message. If one has just
+ *    arrived, may_sleep() returns false, and the thread must not sleep.
+ * 2. It waits, with poll or epoll, until message_descriptor() is readable. It must wait no longer than a second before it
+ *    looks for a message itself. If the memory has been damaged, the other program may not know that it should wake this thread.
+ * 3. It calls stopped_sleeping(), and then receives as usual.
+ *
+ * A sending thread that needs room does the same with may_wait_for_room(), room_descriptor() and stopped_waiting_for_room(). The two have
+ * descriptors of their own because both threads can be asleep at once. If they shared one, the thread that woke first could use up the signal that was meant
+ * for the other.
+ *
+ * **When something is wrong.** receive() returns Failed if the memory has been damaged, or if the other program began to write a message and did not
+ * finish it within the time allowed. send() returns ReaderPositionDamaged if the memory is damaged. In each case the connection must be closed, and
+ * the failure counted with SharedMemoryFailureCount.
+ *
+ * **When the socket closes.** The other program has gone, or has closed the connection. Call socket_closed(). The messages that the other
+ * program had finished writing can still be received, until receive() returns Nothing.
+ *
+ * **Keeping it alive.** Hold this object with a std::shared_ptr, and give each thread that uses it a copy of that pointer. The memory is then released
+ * only when the last of the threads has finished with it. If it were released while a thread was still copying a message, the program would crash.
+ *
+ * The design, and the reasons for it, are in docs/framework/shared_memory_between_programs.md.
  */
 class SharedMemoryConnection {
   public:

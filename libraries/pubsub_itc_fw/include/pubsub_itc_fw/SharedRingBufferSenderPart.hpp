@@ -16,18 +16,42 @@ namespace pubsub_itc_fw {
 /** @ingroup messaging_subsystem */
 
 /**
- * @brief The part of a ring buffer in shared memory that the sending program writes, and the receiving program only reads
- *        (docs/framework/shared_memory_between_programs.md).
+ * @brief The part of a ring buffer that the sending program writes. It holds the messages, and what the receiving program needs to know
+ *        to find them.
  *
- * This object lies at the start of the memory. After it come the marks, one for each slot, and after them the slots. The
- * marks have places of their own so that the bytes of an old message can never be taken for one.
+ * **What a ring buffer is.** It is a fixed piece of memory used over and over to pass messages from one program to another. It is divided into
+ * slots of 64 bytes. The sender puts each message into the next free slots, as many as the message needs. When it reaches the last slot it goes
+ * on from the first, which the receiver has emptied by then. If the receiver has not, the ring buffer is full, and the sender has to wait.
  *
- * Every value is a lock-free atomic, because two programs use the memory at once. A message is copied in and out as 8-byte
- * words, also atomic: if the memory is damaged a slot may be overwritten while it is being read, and that must be something
- * the reader can detect and not undefined behaviour.
+ * **Why it is in two parts.** Each program can write only to memory that it made itself, so that neither can damage what belongs to the
+ * other. The sender therefore writes this part, and the receiver writes a much smaller part, SharedRingBufferReaderPart, in which
+ * it says how far it has read. Each program only reads the part that the other one writes.
  *
- * The number of slots is given to each function that needs it, and not read from the memory again, so that damage to it
- * after the connection is made changes nothing.
+ * **Positions.** A position is the number of slots that were used before this one since the ring buffer was made. It only ever goes up, and
+ * never goes back to zero when the ring buffer goes round. The slot it refers to is the remainder after dividing it by the number of slots.
+ *
+ * **What is in the memory, in order:**
+ *
+ * 1. This object. It holds the version of this arrangement, the number of slots, the position up to which the sender has reserved slots, and whether
+ *    the sender is waiting for room.
+ * 2. The marks, one for each slot. The sender sets the mark of a message's first slot as the very last step of sending it, so the mark tells
+ *    the receiver that the message is complete. The mark holds the position of the message, plus one. So a mark left from
+ *    the last time round has a lower number, and the receiver does not take it for a new one.
+ * 3. The slots, which hold the messages. Each message begins with its length and a check value, which the receiver uses to find out
+ *    whether the message has been damaged.
+ *
+ * The marks are kept apart from the messages for a reason. If a mark were among the slots, the bytes of some old message might
+ * happen to look like a mark, and the receiver would take them for a complete message.
+ *
+ * **Why every value is atomic, even the bytes of the messages.** Two programs use this memory at the same time. In ordinary use, a slot is never
+ * written while it is being read. But if the memory has been damaged it could be, and in C++ that is undefined behaviour for ordinary
+ * variables: the program could do anything. With atomic variables the receiver simply reads a mixture of old and new, which
+ * the check value then shows to be wrong. Messages are copied in pieces of 8 bytes, because the processor can read or write that much at once.
+ *
+ * **Why the number of slots is passed to the functions.** It is also stored in the memory, but it is never read from there. If it were damaged there and then
+ * used, the program would read or write outside the memory. So each program uses its own copy.
+ *
+ * The design, and the reasons for it, are in docs/framework/shared_memory_between_programs.md.
  */
 class SharedRingBufferSenderPart {
   public:

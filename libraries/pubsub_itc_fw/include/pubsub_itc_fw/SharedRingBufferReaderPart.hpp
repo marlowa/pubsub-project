@@ -11,7 +11,15 @@ namespace pubsub_itc_fw {
 
 /** @ingroup messaging_subsystem */
 
-/// The part of a ring buffer in shared memory that the receiving program writes, and the sending program only reads.
+/**
+ * @brief The part of a ring buffer that the receiving program writes. It tells the sender how far the receiver has read, and whether it is
+ *        asleep.
+ *
+ * SharedRingBufferSenderPart explains what a ring buffer is, and why it is in two parts.
+ *
+ * Each of the two values is aligned to 64 bytes, so that they are in different cache lines. A cache line is the piece of memory that the processor
+ * moves between its cores as a whole. If both values were in one, a write to either would slow down every read of the other.
+ */
 struct SharedRingBufferReaderPart {
     /// Up to which position messages have been read. The slots before it are free.
     alignas(64) std::atomic<int64_t> read_position{0};

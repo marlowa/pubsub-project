@@ -11,7 +11,16 @@ namespace pubsub_itc_fw {
 
 /** @ingroup messaging_subsystem */
 
-/// Owns a file descriptor, and closes it when destroyed. It can be moved and not copied.
+/**
+ * @brief Owns a file descriptor, and closes it when this object is destroyed.
+ *
+ * Linux gives a program a number, called a file descriptor, for each file, socket or piece of shared memory that it has open. The program
+ * must close each one when it has finished with it. A program that forgets to, perhaps on a path through the code that is
+ * taken only after an error, slowly uses up all the descriptors it is allowed, and can then open nothing more. Keeping each descriptor in one of
+ * these makes that mistake impossible, because it is closed on every path.
+ *
+ * It can be moved but not copied, because two owners would each close the same descriptor.
+ */
 class FileDescriptor {
   public:
     ~FileDescriptor() {
