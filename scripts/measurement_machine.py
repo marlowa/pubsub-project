@@ -2,42 +2,55 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """
-measurement_machine.py -- put this machine into a state where latency figures mean something,
-take it back out again, and say which state it is in.
+measurement_machine.py -- prepares this machine for measuring how long the venue takes to handle an order, puts the
+machine back afterwards, and says which of the two conditions it is in.
 
-Two processor settings decide whether a latency measurement on this machine is worth anything.
-Neither is the default and neither survives a reboot.
+Linux saves electricity by slowing a processor down, or putting it to sleep, whenever there is little work for it. That
+is sensible for everyday use, but it makes the venue look several times slower than it is. Two settings control it. The
+usual values of both are wrong for measuring, and a restart of the machine brings the usual values back.
 
-  The governor.        Left at the distribution's default the processors run far below what the
-                       hardware allows, so every piece of work the venue does -- parsing,
-                       matching, encoding -- takes several times longer than it needs to.
+THE FREQUENCY GOVERNOR. A processor can run at many speeds, called frequencies, and a slower one uses less electricity.
+The part of the Linux kernel that chooses the speed is called cpufreq, and "governor" is its name for the rule by which
+the speed is chosen. The name comes from the governor of a steam engine, the device made famous by James Watt, which
+controls how fast the engine runs. Each processor has a governor, and two of them matter here:
 
-  The deep idle states. A core that has dropped into one costs a long time to leave: on this
-                       machine 127 microseconds for one of them and over a millisecond for the
-                       other. Every hop in the venue hands work to a thread that may be asleep,
-                       so a measurement taken with these enabled is largely a measurement of
-                       waking up.
+  powersave     favours saving electricity. It is the usual setting on this machine. The processors then run well below
+                their full speed for much of the time, so all the work the venue does on an order, such as reading the
+                message, matching it and writing the reply, takes longer than it need.
+  performance   favours speed. This is the one to measure with.
 
-Measured on this project on 2026-09-19, the two together were worth a factor of five to seven on
-the round trip. Every figure taken before they were understood was wrong by that much, and the
-error was silent: nothing failed, nothing logged, the numbers were simply untrue.
+The kernel's own description is at https://docs.kernel.org/admin-guide/pm/cpufreq.html.
 
-WHY THIS IS NOT LEFT SWITCHED ON. The settings exist to make measurements comparable, not because
-the venue needs them. Disabling the deep idle states costs power and fan noise continuously, and
-on a machine used for anything else that is a poor trade for most of its life. So this is meant to
-be switched on for a measuring session and off afterwards, which is what --off is for.
+THE IDLE STATES. When a processor has nothing to do, Linux lets it sleep. There are several depths of sleep, which the
+kernel calls idle states. The names shown by this script, such as C1_ACPI and C3_ACPI, are the names of those states, and
+a higher number is a deeper sleep. A deeper sleep saves more electricity, and the processor takes longer to wake from it.
+On this machine it takes 1 microsecond to wake from the lightest sleep, 127 microseconds from the next, and 1,048 from
+the deepest.
 
-WHAT --off RESTORES. Whatever was recorded when --on ran, which is kept in a file under /run and
-therefore lasts exactly as long as the settings themselves -- both are gone after a reboot. Where
-that file is missing, --off restores the documented defaults and says that is what it did.
+An order passes through several programs, and through more than one thread in each. At each step the thread that has to
+act next may be on a processor that has gone to sleep. With the deep idle states in use, much of the time measured is
+then the time processors take to wake, and not the time the venue takes to do its work.
 
-Changing anything needs root. Reading does not, so --status works as any user and is what the
-measurement tooling calls.
+HOW MUCH THE TWO SETTINGS MATTER. Together they make the round trip of an order, from sending it to receiving the reply,
+five to seven times longer. That was measured with this venue on 19 September 2026. Nothing reports an error when the
+settings are wrong. The measurement runs as usual, and its figures are simply not true. That is why the scripts that
+measure the venue ask this one about the state of the machine first.
+
+WHY THE MACHINE IS NOT LEFT LIKE THIS. Keeping the processors fast and awake uses more electricity, and makes the machine
+hotter and its fans louder, all the time. So use --on before a session of measuring, and --off after it.
+
+WHAT --off PUTS BACK. Before --on changes anything, it writes the settings it finds to a file in the directory /run, and
+--off puts those settings back. Linux empties /run whenever the machine starts, and a restart also undoes the changes
+made by --on, so the file never describes changes that are no longer there. If the file is missing, --off sets the
+powersave governor and allows every idle state, and says that it is doing so.
+
+WHO CAN RUN IT. Changing the settings needs root, so --on and --off are run with sudo. Any user can run the script
+without an option, which only reads the settings and reports them.
 
 Usage:
-  ./measurement_machine.py                 say which state the machine is in
-  sudo ./measurement_machine.py --on       make measurements meaningful
-  sudo ./measurement_machine.py --off      put the machine back
+  python3 scripts/measurement_machine.py                 say which condition the machine is in
+  sudo python3 scripts/measurement_machine.py --on       prepare the machine for measuring
+  sudo python3 scripts/measurement_machine.py --off      put the machine back
 """
 
 from __future__ import annotations
@@ -49,26 +62,28 @@ import sys
 from pathlib import Path
 from cpu_layout import online_processors
 
+# Linux shows the settings of each processor as small files under this directory, one value to a file. Reading a file reads
+# the setting, and writing to it changes the setting. They are not files on a disk: the kernel makes up their contents.
+# This arrangement is called sysfs.
 _CPU_BASE = Path("/sys/devices/system/cpu")
 
-# An idle state costing longer than this to leave is switched off while measuring. The figure is
-# not arbitrary: it is above the one microsecond the shallow states cost, which are worth keeping
-# because leaving them is nearly free, and below the 127 microseconds of the cheapest state that
-# is worth disabling. Anything in between would be a coin toss on this machine.
+# --on switches off every idle state that a processor takes longer than this many microseconds to wake from. On this
+# machine the light sleep takes 1 microsecond to wake from, which is too little to spoil a measurement, so it is left
+# on. The next takes 127 microseconds, which does spoil one. 100 lies between the two.
 _IDLE_LATENCY_LIMIT_US = 100
 
-# The governor a measuring machine wants, and the one the distribution leaves behind it.
+# The two governors, which are explained at the top of this file: the one to measure with, and the one that --off sets when
+# there is no record of what was there before.
 _MEASURING_GOVERNOR = "performance"
 _DEFAULT_GOVERNOR = "powersave"
 
-# Where the state before --on is recorded. /run is cleared at boot, which is exactly the lifetime
-# of the settings themselves: if the machine has rebooted, both the settings and this file are
-# gone together and neither can mislead the other.
+# Where --on writes the settings it found, for --off to put back. Linux empties /run whenever the machine starts, and the
+# changes made by --on are lost at the same moment, so this file exists only while there is something to put back.
 _SAVED_STATE = Path("/run/pubsub-measurement-machine.json")
 
 
 def read_value(path: Path) -> str:
-    """One value from a sysfs file, or an empty string when it cannot be read."""
+    """Returns the value in one of the kernel's settings files, or an empty string when the file cannot be read."""
     try:
         return path.read_text(encoding="utf-8").strip()
     except OSError:
@@ -76,8 +91,8 @@ def read_value(path: Path) -> str:
 
 
 def write_value(path: Path, value: str) -> bool:
-    """Write one value to a sysfs file. False when it could not be written, which usually means
-    this is not running as root."""
+    """Writes a value to one of the kernel's settings files, which changes the setting. Returns False when it could not be
+    written. The usual reason is that the script is not running as root."""
     try:
         path.write_text(value, encoding="utf-8")
         return True
@@ -85,8 +100,18 @@ def write_value(path: Path, value: str) -> bool:
         return False
 
 
+def time_to_wake(microseconds: int) -> str:
+    """Returns how long a processor takes to wake from an idle state, in words."""
+    if microseconds < 0:
+        return "an unknown time to wake from"
+    if microseconds == 0:
+        return "no time to wake from"
+    return f"{microseconds:,} microsecond{'' if microseconds == 1 else 's'} to wake from"
+
+
 def governors() -> dict[int, str]:
-    """The governor each processor is using."""
+    """Returns the name of the governor each processor uses, by processor number. A processor that does not report one is left
+    out."""
     found: dict[int, str] = {}
     for processor in online_processors():
         value = read_value(_CPU_BASE / f"cpu{processor}" / "cpufreq" / "scaling_governor")
@@ -96,7 +121,13 @@ def governors() -> dict[int, str]:
 
 
 def idle_states(processor: int) -> list[dict]:
-    """Every idle state a processor offers, with how long it costs to leave and whether it is off."""
+    """Returns the idle states of a processor, lightest sleep first. For each it gives:
+
+    - state: the name of its directory, such as state2, which is needed to switch it on or off
+    - name: the name the kernel gives it, such as C2_ACPI
+    - latency_us: how many microseconds the processor takes to wake from it, or -1 when that cannot be read
+    - disabled: True when it is switched off, so that the processor never enters it
+    """
     states: list[dict] = []
     directory = _CPU_BASE / f"cpu{processor}" / "cpuidle"
     try:
@@ -115,57 +146,61 @@ def idle_states(processor: int) -> list[dict]:
 
 
 def describe_state() -> tuple[bool, list[str]]:
-    """Whether this machine is in a state where a latency figure means something, and why not.
+    """Says whether the machine is ready for measuring how long the venue takes, and if it is not, why.
 
-    Returns the verdict and a list of plain statements about what is wrong. An empty list means
-    nothing is. This is what the measurement tooling calls, so it deliberately reads and never
-    writes, and needs no privilege.
+    Returns True when it is ready, and a list of sentences that each describe one thing that is wrong. The list is empty
+    when the machine is ready. Other scripts call this before they measure anything. It only reads the settings and never
+    changes them, so any user can call it.
     """
     problems: list[str] = []
 
     using = governors()
     wrong = sorted(processor for processor, name in using.items() if name != _MEASURING_GOVERNOR)
     if not using:
-        problems.append("no processor reports a frequency governor, so nothing can be said about clock speed")
+        problems.append("no processor reports which frequency governor it uses, so this script cannot tell how fast the processors run")
     elif wrong:
         names = sorted({using[processor] for processor in wrong})
-        problems.append(f"{len(wrong)} processor(s) are using the {'/'.join(names)} governor rather than {_MEASURING_GOVERNOR}, "
-                        f"so they run below what the hardware allows")
+        problems.append(f"{len(wrong)} of the {len(using)} processors use the {' or '.join(names)} governor and not {_MEASURING_GOVERNOR}, "
+                        f"so they do not run at their full speed")
 
     deep_and_enabled: dict[str, list[int]] = {}
     for processor in online_processors():
         for state in idle_states(processor):
             if state["latency_us"] > _IDLE_LATENCY_LIMIT_US and not state["disabled"]:
-                deep_and_enabled.setdefault(f"{state['name']} ({state['latency_us']}us to leave)", []).append(processor)
+                deep_and_enabled.setdefault(f"{state['name']}, which takes {time_to_wake(state['latency_us'])},", []).append(processor)
     for description, processors in sorted(deep_and_enabled.items()):
-        problems.append(f"idle state {description} is enabled on {len(processors)} processor(s), so a core that has been "
-                        f"asleep costs that long to wake")
+        problems.append(f"the idle state {description} is in use on {len(processors)} processors, so work that arrives "
+                        f"while a processor is in it waits that long")
 
     return not problems, problems
 
 
 def warn_unless_ready(consequences: list[str]) -> None:
-    """Prints a warning when this machine is not in a state where a latency figure means something: what is wrong, the
-    lines @p consequences, which say what that means for the calling script's output, and how to put it right. Prints
-    nothing when the machine is ready, or when its settings cannot be read: reporting the machine is a courtesy, and a
-    setting that cannot be read, or read as a number, never stops the calling script."""
+    """Prints a warning when the machine is not ready for measuring, and nothing when it is.
+
+    The warning says what is wrong, then what that means for the output of the script that called this, and then how to put
+    it right. The calling script supplies the middle part, as the lines in @p consequences.
+
+    If the settings cannot be read, or hold something that is not a number where one is expected, nothing is printed and
+    the calling script carries on. The warning is there to help, and failing to produce it is no reason to stop.
+    """
     try:
         ready, problems = describe_state()
     except (OSError, ValueError):
         return
     if ready:
         return
-    print("WARNING: this machine's processor settings make latency figures meaningless:")
+    print("WARNING: with this machine's present processor settings, latency figures mean nothing:")
     for problem in problems:
         print(f"           {problem}")
     for line in consequences:
         print(f"         {line}")
-    print("         Put it right with: sudo python3 scripts/measurement_machine.py --on")
+    print("         To put it right, run: sudo python3 scripts/measurement_machine.py --on")
     print()
 
 
 def save_current_state() -> None:
-    """Record what to put back, so --off restores what was really there rather than a guess."""
+    """Writes the present settings to a file, so that --off can put back exactly what was there."""
     recorded = {
         "governors": {str(processor): name for processor, name in governors().items()},
         "disabled_idle_states": {
@@ -176,11 +211,15 @@ def save_current_state() -> None:
     try:
         _SAVED_STATE.write_text(json.dumps(recorded, indent=2), encoding="utf-8")
     except OSError as error:
-        print(f"  note: could not record the current state in {_SAVED_STATE} ({error}); --off will restore the defaults instead")
+        print(f"  note: the present settings could not be recorded in {_SAVED_STATE} ({error}); --off will set the usual values instead")
 
 
 def apply_measuring_state() -> int:
-    """Switch the machine into the state a measurement needs. Returns a process exit status."""
+    """Does the work of --on. It records the present settings, sets the performance governor on every processor, and switches
+    off the idle states that take too long to wake from.
+
+    Returns the exit status for the script: 0 when the machine is ready for measuring, and 1 when it is not.
+    """
     if os.geteuid() != 0:
         print("This changes processor settings, so it has to run as root.")
         return 1
@@ -192,7 +231,7 @@ def apply_measuring_state() -> int:
         path = _CPU_BASE / f"cpu{processor}" / "cpufreq" / "scaling_governor"
         if read_value(path) != _MEASURING_GOVERNOR and write_value(path, _MEASURING_GOVERNOR):
             changed_governor += 1
-    print(f"  governor    : set {_MEASURING_GOVERNOR} on {changed_governor} processor(s)")
+    print(f"  governor    : changed to {_MEASURING_GOVERNOR} on {changed_governor} processors")
 
     disabled = 0
     for processor in online_processors():
@@ -200,13 +239,18 @@ def apply_measuring_state() -> int:
             if state["latency_us"] > _IDLE_LATENCY_LIMIT_US and not state["disabled"]:
                 if write_value(_CPU_BASE / f"cpu{processor}" / "cpuidle" / state["state"] / "disable", "1"):
                     disabled += 1
-    print(f"  idle states : switched off {disabled} state(s) costing more than {_IDLE_LATENCY_LIMIT_US}us to leave")
+    print(f"  idle states : switched off every one that takes more than {_IDLE_LATENCY_LIMIT_US} microseconds to wake from ({disabled} changes, counting "
+          f"each processor separately)")
 
     return report_state()
 
 
 def restore_previous_state() -> int:
-    """Put the machine back where it was. Returns a process exit status."""
+    """Does the work of --off. It puts back the settings that --on recorded. If there is no record, it sets the powersave governor
+    and allows every idle state.
+
+    Returns the exit status for the script: 0 when it has run, and 1 when it is not running as root.
+    """
     if os.geteuid() != 0:
         print("This changes processor settings, so it has to run as root.")
         return 1
@@ -218,10 +262,10 @@ def restore_previous_state() -> int:
         except (OSError, ValueError):
             recorded = {}
     if recorded:
-        print(f"  restoring what was recorded in {_SAVED_STATE}")
+        print(f"  putting back the settings recorded in {_SAVED_STATE}")
     else:
-        print(f"  nothing recorded in {_SAVED_STATE}, so restoring the documented defaults:")
-        print(f"  the {_DEFAULT_GOVERNOR} governor, and every idle state enabled")
+        print(f"  there is no record of the earlier settings in {_SAVED_STATE}, so the usual ones are set:")
+        print(f"  the {_DEFAULT_GOVERNOR} governor, and every idle state in use")
 
     saved_governors = recorded.get("governors", {})
     saved_disabled = recorded.get("disabled_idle_states", {})
@@ -248,70 +292,65 @@ def restore_previous_state() -> int:
 
 
 def report_state(after_revert: bool = False) -> int:
-    """Print what state the machine is in.
+    """Prints the governor in use, each idle state and whether it is on, and whether the machine is ready for measuring.
 
-    Returns 0 when measurements would mean something, which is what the measurement tooling
-    checks. The one exception is after --off, where being unfit to measure is the point: see
-    after_revert below.
+    Returns the exit status for the script: 0 when the machine is ready, and 1 when it is not. At the end of --off it is
+    always 0, because the user has just asked for the machine not to be ready.
 
-    @param after_revert True when this is the report at the end of --off. Without it the same
-                        words appear either way, and someone who has just asked for the machine
-                        to be put back is told that a measurement would not mean much and that
-                        they should fix it -- which reads as a failure when it is the thing they
-                        asked for.
+    @param after_revert True when this is called at the end of --off. The closing words are then different. The ordinary
+                        ones say that a measurement would not mean much and how to put that right, and after --off that
+                        would read as though something had gone wrong.
     """
     ready, problems = describe_state()
 
     using = governors()
     distinct = sorted(set(using.values()))
-    print(f"  governor    : {', '.join(distinct) if distinct else 'unknown'} across {len(using)} processor(s)")
+    print(f"  governor    : {', '.join(distinct) if distinct else 'unknown'}, on {len(using)} processors")
 
     for state in idle_states(online_processors()[0] if online_processors() else 0):
-        mark = "off" if state["disabled"] else "ON "
-        print(f"  idle state  : {mark} {state['name']:<10} {state['latency_us']}us to leave")
+        mark = "switched off" if state["disabled"] else "in use"
+        print(f"  idle state  : {state['name']:<8} {mark:<12}  takes {time_to_wake(state['latency_us'])}")
 
     print()
     if ready:
         if after_revert:
-            # Everything was put back and the machine still reads as fit to measure on, which
-            # means it was already in that state before --on ever ran. Worth saying, because
-            # somebody left it that way on purpose and --off has not changed it.
-            print("This machine is still in a state where a latency measurement means something,")
-            print("which means it was already set up that way before any of this ran.")
+            # The old settings are back, and the machine is still ready for measuring. So somebody had set it up that
+            # way before --on was run, and the user is told, because they probably expect it to be saving electricity.
+            print("The earlier settings are back, and this machine is still ready for measuring latency.")
+            print("It was already set up that way before --on was run.")
             return 0
-        print("This machine is in a state where a latency measurement means something.")
+        print("This machine is ready for measuring latency.")
         return 0
 
     if after_revert:
-        print("This machine is back to its ordinary settings. It is not fit to measure latency on,")
-        print("and that is the point: the measuring settings cost power and fan noise continuously.")
+        print("This machine is back to its earlier settings, which save electricity and keep the fans quieter.")
+        print("It is not ready for measuring latency, which is as it should be after --off.")
         print()
-        print("Before the next measuring session:  sudo python3 scripts/measurement_machine.py --on")
+        print("Before measuring again, run:  sudo python3 scripts/measurement_machine.py --on")
         return 0
 
-    print("A latency measurement taken now would not mean much:")
+    print("This machine is not ready for measuring latency. Figures taken now would be wrong, because:")
     for problem in problems:
         print(f"  - {problem}")
     print()
-    print("Fix it with:  sudo python3 scripts/measurement_machine.py --on")
+    print("To put it right, run:  sudo python3 scripts/measurement_machine.py --on")
     return 1
 
 
 def parse_arguments() -> argparse.Namespace:
-    """Command-line arguments."""
+    """Reads the command line. The text at the top of this file is what --help prints."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--on", action="store_true", help="switch the machine into the state a measurement needs (root)")
-    group.add_argument("--off", action="store_true", help="put the machine back where it was (root)")
+    group.add_argument("--on", action="store_true", help="prepare the machine for measuring (needs root)")
+    group.add_argument("--off", action="store_true", help="put the machine back as it was (needs root)")
     return parser.parse_args()
 
 
 def main() -> int:
-    """Report, apply, or revert.
+    """Does what the command line asks for: --on, --off, or, with neither, a report.
 
-    Exit status is 0 when the machine is fit to measure on, which is what the measurement tooling
-    reads. After --off it is 0 when the machine was successfully put back, because there the
-    operation succeeded and reporting a failure would stop any script that checks.
+    Returns the exit status for the script. For a report and for --on it is 0 when the machine is ready for measuring and
+    1 when it is not, so another script can test it. For --off it is 0 when the work was done.
     """
     arguments = parse_arguments()
     if arguments.on:
