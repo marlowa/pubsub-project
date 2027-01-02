@@ -24,6 +24,12 @@ config=build/Doxyfile.check
 doxygen "$config" > build/doxygen_check.log 2>&1 && status=0 || status=$?
 if [ "$status" -ne 0 ]; then
     grep -E "error|warning" build/doxygen_check.log | head -20
+    # Doxygen looks for the file a link names from the directory it runs in before it looks from the page's own directory. So a
+    # README.md in the directory above the project is taken for the one that ../README.md means on a page under docs/.
+    if [ -e ../README.md ]; then
+        echo "There is a README.md in $(cd .. && pwd), above the project. Doxygen takes links to ../README.md to mean that file."
+        echo "If the errors above name it, move it out of that directory and run this check again."
+    fi
 fi
 echo "doxygen check: exit $status (full output in build/doxygen_check.log)"
 exit "$status"
