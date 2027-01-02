@@ -117,31 +117,43 @@ A cheaper step in the same direction is to keep both threads and have the applic
 it sleeps, as the reactor thread does. That was measured with an earlier build, and saved 9 microseconds for three more busy
 threads; part of the gain was lost because a program's two threads share one physical core.
 
-### What application threads that use the socket themselves save {#a_shorter_round_trip_direct_sockets}
+### What direct sockets and shared memory save {#a_shorter_round_trip_direct_sockets}
 
-Measured on 1 January 2027 on the development machine, with a trial that is not part of the venue. The application threads of the leading sequencer and the leading matching engine
-write and read a TCP socket of their own, which carries only the commands and their reports. Everything else goes through the reactor threads. Six runs, three with the trial and three without, in turn,
-each of 24,000 orders from four binary sessions at 1,048 orders a second. The figures are in microseconds. Those from the metrics are means over 8 seconds in the middle of each run,
-and the last two rows are what the client measured over the whole of each run. Each is the average of three runs.
+Measured on 2 January 2027 on the development machine, with a trial that is not part of the venue. It changes only the two crossings between the leading sequencer and the leading matching engine, and only for commands and their
+reports. Three versions are compared:
 
-| | Through the reactor threads | Application threads use the socket |
-|---|---|---|
-| The sequencer has numbered the order, until it has sent it to the engine | 32.6 | 37.5 |
-| Crossing from the sequencer to the matching engine | 19.9 | 5.2 |
-| The matching engine has the order, until it has sent the report | 2.5 | 7.6 |
-| Crossing from the matching engine to the sequencer | 19.8 | 3.3 |
-| **Sum: the order numbered, until the sequencer has its report** | **74.8** | **53.6** |
-| The gateway read the order, until the report reaches the gateway | 116.4 | 95.4 |
-| Round trip seen by the client, median | 137.5 | 122.7 |
-| Round trip seen by the client, 99th percentile | 180.0 | 166.8 |
+- **The venue as it is:** the reactor threads write and read the socket.
+- **Direct sockets:** the application threads write and read a TCP socket of their own.
+- **Shared memory:** the application threads use the [ring buffer](shared_memory_between_programs.md), with 65,536 slots.
 
-- **It saves 21 microseconds over the two crossings**, not the 31 that the crossings alone suggest. The other 10 are not saved but moved: each application thread now spends about 5 microseconds
-  writing to the socket, which its reactor thread did before.
-- **That makes the engine's own work on an order three times as long**, 7.6 microseconds in place of 2.5, so an engine that wrote its own reports could handle fewer orders a second. At 1,048
-  a second this does not show. The trial did not measure the highest rate.
-- **The median the client sees improves by 15 and not by 21.** The reason is not known.
-- **Shared memory could save up to about 18 more on the same two crossings**: the 8.5 that remain in them, and the 10 spent on the two writes. This is an estimate from
-  [the time a message takes between two programs](shared_memory_between_programs.md#shared_memory_stage_two), 0.24 microseconds, and has not been measured in the venue.
+**At 1,048 orders a second**, 24,000 orders from four binary sessions, three runs of each version in turn. The figures are in microseconds, each the average of three runs. Those from the metrics are means over 8 seconds
+in the middle of each run. The client's are over the whole run.
+
+| | The venue as it is | Direct sockets | Shared memory |
+|---|---|---|---|
+| The sequencer has numbered the order, until it has sent it to the engine | 33.1 | 36.9 | 36.4 |
+| Crossing from the sequencer to the matching engine | 19.7 | 5.4 | 5.2 |
+| The matching engine has the order, until it has sent the report | 2.4 | 7.5 | 5.0 |
+| Crossing from the matching engine to the sequencer | 20.1 | 3.4 | 2.1 |
+| **Sum: the order numbered, until the sequencer has its report** | **75.4** | **53.1** | **48.7** |
+| The gateway read the order, until the report reaches the gateway | 117.4 | 94.6 | 90.0 |
+| Round trip seen by the client, median | 139.2 | 119.5 | 114.1 |
+| Round trip seen by the client, 99th percentile | 179.5 | 156.9 | 153.2 |
+
+**With no limit on the rate**, 80,000 orders, three runs of each version in turn. Each run takes less than a second, so these are less certain than the figures above:
+
+| | The venue as it is | Direct sockets | Shared memory |
+|---|---|---|---|
+| Orders a second, each run | 129,308, 110,141, 140,807 | 95,409, 81,505, 91,787 | 140,477, 148,336, 137,318 |
+| Average | 126,752 | 89,567 | 142,044 |
+
+- **Most of the saving comes from having no change of thread.** Direct sockets save 22 microseconds over the two crossings, and shared memory saves 27.
+- **Direct sockets lower the highest rate by about 30%.** Each application thread has to write to the socket itself. The trial writes each message by itself. Writing several at once, as the reactor thread does,
+  might win some of this back, and has not been tried.
+- **Shared memory does not lower the highest rate.** Its average is higher than that of the venue as it is, but the runs overlap, so this does not show that it is faster.
+- **With shared memory the engine's own work on an order still takes 5.0 microseconds and not 2.4**, and the sequencer takes 3.3 longer to send. Passing a message through the ring buffer takes
+  a small part of a microsecond, so it does not account for this. The reason is not known.
+- **A thread that reads the memory only when its queue is empty fails under full load.** The queue is never empty then, so the ring buffer filled and the engine could not send. The trial looks at the memory after every 16 messages from the queue.
 - **The trial handles no failure.** It has no answer to a lost connection, a slow reader or a catch-up.
 
 ### 3. Pass messages through shared memory between the sequencer and the matching engine
@@ -184,7 +196,7 @@ venue recovers from. The two are the parts of the venue that have been examined 
 1. **Measure one crossing in its parts.** Done: [the figures](#a_shorter_round_trip_parts).
 2. **Try fewer changes of thread on one connection**, from the sequencer to the matching engine, in a trial that need not survive a failure. Done: [the figures](#a_shorter_round_trip_direct_sockets).
    It answers the question for all six crossings, and for shared memory as well, because shared memory needs it to be worth building.
-3. **Then try shared memory** on that same connection. [The machine layout is checked](../availability/wal_and_ha.md#ha_machine_layout), so the two
+3. **Then try shared memory** on that same connection. Done: [the figures](#a_shorter_round_trip_direct_sockets). [The machine layout is checked](../availability/wal_and_ha.md#ha_machine_layout), so the two
    programs can be relied on to share a machine when both leaders are where they start. The difference between trials 2 and 3 is what the memory itself is worth.
 4. **Leave the network card until there are two machines to try it on**, and until a crossing is cheap enough for it to matter.
 

@@ -673,7 +673,7 @@ alone. It leaves out everything a program does before and after, and is not the 
 | A TCP socket, each thread asleep until the message comes | 4.17 | 4.81 |
 
 **So the memory itself saves about 3 microseconds of a crossing, and a crossing in the venue takes 20.** [Most of the 20](a_shorter_round_trip.md#a_shorter_round_trip_parts) is spent passing the message between application threads and reactor threads, and in the reactor threads' other work. Shared memory saves that only because the application threads
-use it themselves. An application thread that read and wrote a socket itself would save much of it too. The trial in the venue therefore has to compare three things: the venue as it is, application threads that use the socket themselves, and application threads that use shared memory.
+use it themselves. An application thread that reads and writes a socket itself saves much of it too. [A trial in the venue](a_shorter_round_trip.md#a_shorter_round_trip_direct_sockets) compares the three: shared memory saves 27 microseconds over the two crossings, and direct sockets 22, but direct sockets lower the highest rate by about 30% and shared memory does not.
 
 ### The venue, by scenarios
 
