@@ -541,11 +541,13 @@ and it cannot see any other memory of that program. That needs these rules:
 | Nothing waits for the other program inside a loop | A program that is kept busy for ever | Built and tested |
 | Waking the other program is a call that [cannot wait](#shared_memory_wake) | A thread stopped for ever by a wake-up call | Tried, to be built |
 | When the connection has closed, the place to stop reading is [fixed at the start](#shared_memory_failures), from this program's own numbers | A program kept busy by another that goes on writing | Built and tested |
-| No more descriptors are taken from the socket than the design names, and any others are closed | A program that runs out of descriptors | To be built |
+| No more descriptors are taken from the socket than the design names, and any others are closed | A program that runs out of descriptors | Built and tested, in `SharedMemoryAgreement` |
 | The memory is sealed with `F_SEAL_FUTURE_WRITE` by the program that made it, before it is passed on | The other program mapping for writing what it was given to read | Built and tested, in `SharedMemory` |
 | A program accepts memory only if its size, its kind and its seals are the ones expected, and looks at them before it maps it | Memory that is made shorter later, which would kill the program that reads it | Built and tested, in `SharedMemory` |
 | The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | To be built |
 | Nothing is written into the memory but the messages and the values the design names, and slots not yet used are zero | The other program seeing something it was not sent | To be built |
+
+**A hostile program can pass its own end of the connection as the descriptor for waking it.** The other then keeps that end open, and is not told when the hostile program dies. That is the same to it as a hostile program that stops, which the time limits and the leases already deal with.
 
 The last rule is one for the honest program to keep, and does not limit the hostile one. The hostile program is allowed to read the whole of the other's piece of memory, so nothing but this rule keeps something it was not sent out of its sight.
 

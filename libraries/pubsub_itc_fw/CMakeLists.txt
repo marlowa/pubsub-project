@@ -92,6 +92,8 @@ set(PUBSUB_ITC_FW_SRC
         src/TomlConfiguration.cpp
         src/MirroredBuffer.cpp
         src/SharedMemory.cpp
+        src/SharedMemoryAgreement.cpp
+        src/SharedMemoryFailureCount.cpp
         src/LockedMemory.cpp
         src/MappedSlotStore.cpp
         src/MappedRecordRing.cpp
