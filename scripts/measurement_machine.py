@@ -2,55 +2,76 @@
 # Copyright (c) 2024-2026 Andrew Peter Marlow. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 """
-measurement_machine.py -- prepares this machine for measuring how long the venue takes to handle an order, puts the
-machine back afterwards, and says which of the two conditions it is in.
+measurement_machine.py -- prepares a Linux machine for measuring how quickly a program does its work, puts the machine back
+afterwards, and says which of the two conditions it is in.
 
-Linux saves electricity by slowing a processor down, or putting it to sleep, whenever there is little work for it. That
-is sensible for everyday use, but it makes the venue look several times slower than it is. Two settings control it. The
-usual values of both are wrong for measuring, and a restart of the machine brings the usual values back.
+THIS SCRIPT IS ONLY FOR TAKING MEASUREMENTS. Use it on a machine set aside for measuring, just before the measurements are
+taken, and undo it straight afterwards. It is not a way to make a production system faster, and it should never be part
+of how a production system is installed or started:
+
+  - It changes the whole machine, and so every program running on it, and not only the one being measured.
+  - Its changes are lost, without any message, when the machine restarts. A production machine that relied on them would
+    become slower after a restart, and nothing would say why.
+  - How a production machine balances speed against electricity is for the people who look after it to decide. They set
+    it permanently, in the machine's BIOS and in the configuration of its operating system.
+
+WHAT THE SCRIPT IS FOR. Linux saves electricity by slowing a processor down, or putting it to sleep, whenever there is
+little work for it. That is sensible for everyday use, but it spoils measurements. The time taken by the program is
+mixed up with the time taken by processors to wake and to gain speed, and that second part varies from one run to the
+next. With it removed, the figures show where the program itself spends its time, and two versions of the program can be
+compared fairly.
+
+WHAT THE FIGURES DO NOT TELL YOU. They are the times on a machine whose processors are kept fast and awake. If the
+production machines let their processors slow down or sleep, the same work takes longer there, and the difference can be
+large. So when looking for the cause of a delay seen in production, first find out how the production machines are
+set. Running this script there without an option does that. It only reads the settings, and changes nothing. If it reports that
+they are not ready for measuring, processors that are slow or asleep may be part of the delay.
+
+Two settings matter, and they are explained below. On many machines the usual values of both are wrong for measuring.
 
 THE FREQUENCY GOVERNOR. A processor can run at many speeds, called frequencies, and a slower one uses less electricity.
 The part of the Linux kernel that chooses the speed is called cpufreq, and "governor" is its name for the rule by which
 the speed is chosen. The name comes from the governor of a steam engine, the device made famous by James Watt, which
 controls how fast the engine runs. Each processor has a governor, and two of them matter here:
 
-  powersave     favours saving electricity. It is the usual setting on this machine. The processors then run well below
-                their full speed for much of the time, so all the work the venue does on an order, such as reading the
-                message, matching it and writing the reply, takes longer than it need.
+  powersave     favours saving electricity. It is the usual setting on many machines. The processors may then run well
+                below their full speed for much of the time, so all the work a program does takes longer than it need.
   performance   favours speed. This is the one to measure with.
 
 The kernel's own description is at https://docs.kernel.org/admin-guide/pm/cpufreq.html.
 
 THE IDLE STATES. When a processor has nothing to do, Linux lets it sleep. There are several depths of sleep, which the
-kernel calls idle states. The names shown by this script, such as C1_ACPI and C3_ACPI, are the names of those states, and
-a higher number is a deeper sleep. A deeper sleep saves more electricity, and the processor takes longer to wake from it.
-On this machine it takes 1 microsecond to wake from the lightest sleep, 127 microseconds from the next, and 1,048 from
-the deepest.
+kernel calls idle states. This script shows the names the kernel gives them, such as C1_ACPI and C3_ACPI. A higher number
+is a deeper sleep. A deeper sleep saves more electricity, and the processor takes longer to wake from it. The times
+differ from one kind of processor to another, and this script shows the ones for the machine it is run on. As an example,
+on the machine where it was written a processor takes 1 microsecond to wake from the lightest sleep, 127 microseconds
+from the next, and 1,048 from the deepest.
 
-An order passes through several programs, and through more than one thread in each. At each step the thread that has to
-act next may be on a processor that has gone to sleep. With the deep idle states in use, much of the time measured is
-then the time processors take to wake, and not the time the venue takes to do its work.
+This matters most for a system made of several programs, or of several threads, that pass work from one to the next. At
+each step the thread that has to act next may be on a processor that has gone to sleep. With the deep idle states in
+use, much of the time measured can be the time processors take to wake, and not the time the system takes to do its work.
 
-HOW MUCH THE TWO SETTINGS MATTER. Together they make the round trip of an order, from sending it to receiving the reply,
-five to seven times longer. That was measured with this venue on 19 September 2026. Nothing reports an error when the
-settings are wrong. The measurement runs as usual, and its figures are simply not true. That is why the scripts that
-measure the venue ask this one about the state of the machine first.
+HOW MUCH THE TWO SETTINGS MATTER. That depends on the system and the machine. In one system of this kind, a message that
+passed through several programs and back took five to seven times longer with the usual settings than with the ones made
+by this script. Nothing reports an error when the settings are wrong. The measurement runs as usual, and its figures
+mislead. So run this script without an option before every session of measuring, and look at what it says.
 
 WHY THE MACHINE IS NOT LEFT LIKE THIS. Keeping the processors fast and awake uses more electricity, and makes the machine
 hotter and its fans louder, all the time. So use --on before a session of measuring, and --off after it.
 
 WHAT --off PUTS BACK. Before --on changes anything, it writes the settings it finds to a file in the directory /run, and
---off puts those settings back. Linux empties /run whenever the machine starts, and a restart also undoes the changes
-made by --on, so the file never describes changes that are no longer there. If the file is missing, --off sets the
-powersave governor and allows every idle state, and says that it is doing so.
+--off puts those settings back. Running --on a second time leaves that file as it is. Linux empties /run whenever the
+machine starts, and a restart also undoes the changes made by --on, so the file never describes changes that are no
+longer there. If the file is missing, --off sets the powersave governor and allows every idle state, and says that it is
+doing so.
 
 WHO CAN RUN IT. Changing the settings needs root, so --on and --off are run with sudo. Any user can run the script
 without an option, which only reads the settings and reports them.
 
 Usage:
-  python3 scripts/measurement_machine.py                 say which condition the machine is in
-  sudo python3 scripts/measurement_machine.py --on       prepare the machine for measuring
-  sudo python3 scripts/measurement_machine.py --off      put the machine back
+  python3 measurement_machine.py                 say which condition the machine is in
+  sudo python3 measurement_machine.py --on       prepare the machine for measuring
+  sudo python3 measurement_machine.py --off      put the machine back
 """
 
 from __future__ import annotations
@@ -60,16 +81,15 @@ import json
 import os
 import sys
 from pathlib import Path
-from cpu_layout import online_processors
 
 # Linux shows the settings of each processor as small files under this directory, one value to a file. Reading a file reads
 # the setting, and writing to it changes the setting. They are not files on a disk: the kernel makes up their contents.
 # This arrangement is called sysfs.
 _CPU_BASE = Path("/sys/devices/system/cpu")
 
-# --on switches off every idle state that a processor takes longer than this many microseconds to wake from. On this
-# machine the light sleep takes 1 microsecond to wake from, which is too little to spoil a measurement, so it is left
-# on. The next takes 127 microseconds, which does spoil one. 100 lies between the two.
+# --on switches off every idle state that a processor takes longer than this many microseconds to wake from. A light
+# sleep usually takes a few microseconds or less to wake from, which is too little to spoil most measurements, so it is left
+# on. If the work being measured itself takes only a few microseconds, lower this number.
 _IDLE_LATENCY_LIMIT_US = 100
 
 # The two governors, which are explained at the top of this file: the one to measure with, and the one that --off sets when
@@ -79,7 +99,24 @@ _DEFAULT_GOVERNOR = "powersave"
 
 # Where --on writes the settings it found, for --off to put back. Linux empties /run whenever the machine starts, and the
 # changes made by --on are lost at the same moment, so this file exists only while there is something to put back.
-_SAVED_STATE = Path("/run/pubsub-measurement-machine.json")
+_SAVED_STATE = Path("/run/measurement-machine.json")
+
+
+# How to run this script from the directory the user is in, for the messages that tell the user to run it.
+_THIS_SCRIPT = os.path.relpath(__file__)
+
+
+def online_processors() -> list[int]:
+    """Returns the numbers of the processors that Linux is using. The kernel gives them as a list of numbers and ranges, such as
+    0-7,16. If that cannot be read, they are numbered from 0 up to the count that Python gives."""
+    listed = read_value(_CPU_BASE / "online")
+    if not listed:
+        return list(range(os.cpu_count() or 1))
+    processors: list[int] = []
+    for part in listed.split(","):
+        first, _, last = part.partition("-")
+        processors.extend(range(int(first), int(last or first) + 1))
+    return processors
 
 
 def read_value(path: Path) -> str:
@@ -146,7 +183,7 @@ def idle_states(processor: int) -> list[dict]:
 
 
 def describe_state() -> tuple[bool, list[str]]:
-    """Says whether the machine is ready for measuring how long the venue takes, and if it is not, why.
+    """Says whether the machine is ready for measuring, and if it is not, why.
 
     Returns True when it is ready, and a list of sentences that each describe one thing that is wrong. The list is empty
     when the machine is ready. Other scripts call this before they measure anything. It only reads the settings and never
@@ -195,12 +232,19 @@ def warn_unless_ready(consequences: list[str]) -> None:
         print(f"           {problem}")
     for line in consequences:
         print(f"         {line}")
-    print("         To put it right, run: sudo python3 scripts/measurement_machine.py --on")
+    print(f"         To put it right, run: sudo python3 {_THIS_SCRIPT} --on")
     print()
 
 
 def save_current_state() -> None:
-    """Writes the present settings to a file, so that --off can put back exactly what was there."""
+    """Writes the present settings to a file, so that --off can put back exactly what was there.
+
+    If the file is there already, --on has been run and --off has not. The present settings are then the ones made by --on,
+    so the file is left alone: it holds the settings to go back to.
+    """
+    if _SAVED_STATE.is_file():
+        print(f"  --on has been run before, and the settings found then are still recorded in {_SAVED_STATE}")
+        return
     recorded = {
         "governors": {str(processor): name for processor, name in governors().items()},
         "disabled_idle_states": {
@@ -320,20 +364,25 @@ def report_state(after_revert: bool = False) -> int:
             print("It was already set up that way before --on was run.")
             return 0
         print("This machine is ready for measuring latency.")
+        if _SAVED_STATE.is_file():
+            print("When you have finished measuring, put it back with:")
+            print(f"  sudo python3 {_THIS_SCRIPT} --off")
         return 0
 
     if after_revert:
         print("This machine is back to its earlier settings, which save electricity and keep the fans quieter.")
         print("It is not ready for measuring latency, which is as it should be after --off.")
         print()
-        print("Before measuring again, run:  sudo python3 scripts/measurement_machine.py --on")
+        print(f"Before measuring again, run:  sudo python3 {_THIS_SCRIPT} --on")
         return 0
 
     print("This machine is not ready for measuring latency. Figures taken now would be wrong, because:")
     for problem in problems:
         print(f"  - {problem}")
     print()
-    print("To put it right, run:  sudo python3 scripts/measurement_machine.py --on")
+    print("If you are about to take measurements on this machine, run this first, and run it with --off when you have finished:")
+    print(f"  sudo python3 {_THIS_SCRIPT} --on")
+    print("Do not use it to make a production machine faster. Run it with --help to see why.")
     return 1
 
 
