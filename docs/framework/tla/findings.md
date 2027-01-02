@@ -89,6 +89,12 @@ mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -dead
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWays.cfg RingBufferBothWays.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysSequencerWaits.cfg RingBufferBothWays.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferBothWaysTooSmall.cfg RingBufferBothWays.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSetUp.cfg RingBufferSetUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSetUpOffersTooSoon.cfg RingBufferSetUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSetUpOwnAnswerOnly.cfg RingBufferSetUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSetUpStopsAtClose.cfg RingBufferSetUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSetUpKeepsMemory.cfg RingBufferSetUp.tla
+mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferSetUpNoTimeLimit.cfg RingBufferSetUp.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUp.cfg RingBufferGiveUp.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUpOnlyFinderCounts.cfg RingBufferGiveUp.tla
 mkdir -p states && java -Djava.io.tmpdir=states -cp tla2tools.jar tlc2.TLC -deadlock -workers auto -config RingBufferGiveUpCountsTwice.cfg RingBufferGiveUp.tla
@@ -639,7 +645,8 @@ An engine that waits for room, where the design has it close the connection, doe
 
 ## 12. Agreeing to use shared memory: RingBufferSetUp.tla {#ring_buffer_set_up}
 
-**The code.** None yet. Two programs joined by a socket each send an offer, which carries the memory they have made or says that they could make none, and then an answer, which says whether they can use what the other
+**The code.** None yet. Two programs joined by a socket each say which run of the program they are. Each waits to read that from the other before it makes its offer, because three failures counted between two runs make a program offer no memory, and they no longer count once
+either has been started again. Each then sends an offer, which carries the memory they have made or says that they could make none, and then an answer, which says whether they can use what the other
 offered. If both answers are yes, messages go through the memory, and otherwise through the socket. Either program may be unable to make the memory, may refuse what it is offered, and may die, or stop for ever with its socket open, at any step.
 
 **The properties.**
@@ -647,16 +654,18 @@ offered. If both answers are yes, messages go through the memory, and otherwise 
 | Property | Meaning |
 |---|---|
 | `BothSettleOnTheSame` | One program never uses the memory while the other uses the socket |
+| `NoRefusalAfterARestart` | A program never refuses memory to one that has been started again, because of failures before it was |
 | `NothingSentIsLeftBehind` | A program that finds the connection over has taken everything that the other sent on it |
 | `NoMemoryLeftOver` | A program that uses the socket after all, or whose connection is over, holds no memory |
 | `NeverLeftWaiting` | In the end a program has settled and taken every message, or its connection is over. A program that has settled may wait for one that has stopped, which is a matter for the leases |
 
-**As designed** (`RingBufferSetUp.cfg`, three messages each way): every property holds, over 8,360 distinct states. With twelve messages each way, every property holds over 541,025.
+**As designed** (`RingBufferSetUp.cfg`, three messages each way): every property holds, over 57,317 distinct states. With twelve messages each way, every property holds over 3,633,782.
 
 **Made to fail.**
 
 | Change | Property TLC found violated |
 |---|---|
+| A program makes its offer without waiting to hear which run the other is (`RingBufferSetUpOffersTooSoon.cfg`) | `NoRefusalAfterARestart` |
 | A program goes by its own answer alone (`RingBufferSetUpOwnAnswerOnly.cfg`) | `BothSettleOnTheSame` |
 | A program stops as soon as it finds the socket closed (`RingBufferSetUpStopsAtClose.cfg`) | `NothingSentIsLeftBehind` |
 | A program that uses the socket after all keeps the memory it was offered (`RingBufferSetUpKeepsMemory.cfg`) | `NoMemoryLeftOver` |

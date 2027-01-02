@@ -169,7 +169,7 @@ The two programs agree over the socket, before the application thread of either 
 **There is no second connection to fall back to, and no change part of the way through.** A connection settles on one or the other when it is made, and keeps to it until it closes.
 
 **If a program dies on the way**, its socket closes, and the operating system lets go of everything it had, including a descriptor sent and not yet received. The other gives the attempt up and connects again as it does now. **If a program stops and does not die**, the other
-closes the socket when it has not finished agreeing within a time limit. There is one limit for the whole of it, from the socket being connected to the last answer being read, so a slow program cannot stretch it by being slow at each step. It is twice the lease period, as for [a message not completed](#shared_memory_time_limit). [A model](tla/findings.md#ring_buffer_set_up) with either program dying or stopping at any step confirms all of this from the offers on. It does not have step 2, which stage 2 adds.
+closes the socket when it has not finished agreeing within a time limit. There is one limit for the whole of it, from the socket being connected to the last answer being read, so a slow program cannot stretch it by being slow at each step. It is twice the lease period, as for [a message not completed](#shared_memory_time_limit). [A model](tla/findings.md#ring_buffer_set_up) with either program dying or stopping at any step confirms all of this.
 
 If the socket's file cannot be made or reached at all, the program uses a TCP connection, as it does between machines, and raises the same alarm.
 
@@ -334,7 +334,8 @@ It is the same the other way round: a program that gives up on the memory, becau
 
 The message was never marked as complete, so the reader never takes it. The socket closes, and the connection and its memory are finished
 with. Half a message can never be taken for a whole one, as long as the mark is written after everything else. The processor and the
-compiler have to be told to keep that order (a release store by the writer, and an acquire load by the reader).
+compiler have to be told to keep that order. A release store by the writer and an acquire load by the reader do so. The writer's store of the mark is `seq_cst`, which does all that a release store does, and is needed
+for [waking a sleeping reader](#shared_memory_wake_race) as well.
 
 ### The sequencer and the engine on one machine both die
 
@@ -604,7 +605,7 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferAdversary` | Both of those together, with the writing handed over between any two messages, threads woken for no reason, a writer that closes the connection when the ring buffer is full, and one value overwritten with any other | The same, all at once, and a connection is never closed as damaged when nothing is |
 | `RingBufferReconnect` | Connections closed at any step, with the news arriving late and in either order, a sender frozen in the middle of a copy, and messages damaged before the connection closes or after it | Each command is applied once and in order, and no memory is used after it has been released |
 | `RingBufferDamage` | One value in the memory overwritten with any other at any step | Every message handed on is the next one, whole, and the connection never stops without anyone noticing. With two values overwritten, the first still holds and the second does not |
-| `RingBufferSetUp` | Two programs agreeing whether to use the memory, either of them unable to, dying or stopping at any step | Both settle on the same, nothing sent is left behind, no memory is left over, and neither waits for ever |
+| `RingBufferSetUp` | Two programs saying which run they are and agreeing whether to use the memory, either of them unable to, dying or stopping at any step | Both settle on the same, a program that has been started again is never refused for failures before that, nothing sent is left behind, no memory is left over, and neither waits for ever |
 | `RingBufferGiveUp` | Connections that fail, with either program or both finding the failure, that close for other reasons, and programs started again at any step | Shared memory never fails more often than the limit, and is not given up sooner |
 | `RingBufferBothWays` | Commands one way and reports the other, at any speeds, during a catch-up and after it | The two directions never wait for one another for ever, and a catch-up never closes the connection |
 
@@ -625,7 +626,7 @@ for a small number of threads, slots and messages. Each model has also been give
 | `RingBufferReconnect` | 1 | not limited | 4 commands, over 4 connections | 46,083 |
 | `RingBufferReconnect`, two messages damaged | 1 | not limited | 4 commands, over 4 connections | 590,932 |
 | `RingBufferGiveUp` | none are sent | none | 3 failures, with each program run 3 times | 1,001 |
-| `RingBufferSetUp` | 1 each way | not limited | 12 | 541,025 |
+| `RingBufferSetUp` | 1 each way | not limited | 12 | 3,633,782 |
 | `RingBufferBothWays` | 2 for commands, 1 for reports | 8 commands and 13 reports | 80 commands, each with up to 6 reports | 55,253 |
 
 **What the models and the tests found.** Five parts of the design above come from them, or from trying to break the design while writing them: the check value, the reading of the reserved position after a copy, the sender's
@@ -731,7 +732,8 @@ Made by Andrew, on 30 December 2026 unless another date is given.
    program that refused to start would turn a loss of speed into a loss of service.
 2. **The trial is measured with the application threads of the sequencer and the engine kept awake, and with them allowed to sleep.** If the
    thread that reads the ring buffer is asleep, each message has to wake it, and part of the saving is lost. Kept awake, each uses a core: one more for the
-   leading sequencer and one more for the leading engine, on the same machine. Andrew leans towards keeping them awake, and decides with the figures.
+   leading sequencer and one more for the leading engine, on the same machine. **Which of the two it is, is a required setting, and its first value lets them sleep.** Decided on 2 January 2027, with [the figures](a_shorter_round_trip.md#a_shorter_round_trip_awake):
+   kept awake, the median the client sees is 5 microseconds lower, but the 99th percentile is no better and the highest rate is lower.
 3. **The ring buffer has one writer, which one thread at a time owns**, without a lock, as [described above](#shared_memory_one_writer).
 4. **Every message has a checksum over the whole of it**, position and length included.
 5. **A message reserved and not completed is waited for during twice the lease period**, and then the connection is closed. Decided on 31 December 2026.

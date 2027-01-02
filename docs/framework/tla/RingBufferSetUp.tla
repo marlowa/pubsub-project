@@ -3,6 +3,11 @@
 (* How two programs on one machine, joined by a Unix domain socket, agree  *)
 (* whether their messages go through shared memory or through that socket. *)
 (*                                                                         *)
+(* Each program first says which run of the program it is. Shared memory    *)
+(* may have failed three times between two runs, and both then use the     *)
+(* socket, until either is started again. So neither makes its offer until *)
+(* it knows which run the other is.                                        *)
+(*                                                                         *)
 (* Each program sends an offer, which carries the memory it has made for   *)
 (* the messages it will send, or says that it could make none. Each looks  *)
 (* at the other's offer and sends an answer: yes if it can use the memory  *)
@@ -24,13 +29,18 @@
 (*     the memory it was offered.                                          *)
 (*   ReadToEnd = FALSE: a program that finds the socket closed stops at    *)
 (*     once.                                                               *)
+(*   WaitForRun = FALSE: a program makes its offer without waiting to hear *)
+(*     which run the other is, and goes by the failures it has counted.    *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
-CONSTANTS Messages, WaitForAnswer, TimeLimit, LetGo, ReadToEnd
+CONSTANTS Messages, WaitForAnswer, TimeLimit, LetGo, ReadToEnd, WaitForRun
 Programs == {"a", "b"}
 Other(p) == IF p = "a" THEN "b" ELSE "a"
 VARIABLES
-    pc,       \* each program: "start", "offered", "answered", "open", "over", "dead", "stopped"
+    pc,       \* each program: "start", "told", "offered", "answered", "open", "over", "dead", "stopped"
+    again,    \* the program has been started again since the other last counted a failure between them
+    counted,  \* it has counted three failures, with the run of the other that it knew
+    refuses,  \* it offered no memory because of those failures
     made,     \* the program could make memory
     agrees,   \* its own answer
     kind,     \* what it has settled on: "none", "memory" or "socket"
@@ -39,9 +49,12 @@ VARIABLES
     sent, taken,
     holds,    \* the pieces of memory a program has open or mapped
     shut      \* the socket is closed
-vars == <<pc, made, agrees, kind, channel, ring, sent, taken, holds, shut>>
+vars == <<pc, again, counted, refuses, made, agrees, kind, channel, ring, sent, taken, holds, shut>>
 Init ==
     /\ pc = [p \in Programs |-> "start"]
+    \* A program that has been started again remembers no failures.
+    /\ again \in [Programs -> BOOLEAN] /\ counted \in {c \in [Programs -> BOOLEAN] : \A p \in Programs : again[p] => ~c[p]}
+    /\ refuses = [p \in Programs |-> FALSE]
     /\ made = [p \in Programs |-> FALSE] /\ agrees = [p \in Programs |-> FALSE] /\ kind = [p \in Programs |-> "none"]
     /\ channel = [p \in Programs |-> <<>>] /\ ring = [p \in Programs |-> <<>>]
     /\ sent = [p \in Programs |-> 0] /\ taken = [p \in Programs |-> 0]
@@ -52,13 +65,24 @@ Put(p, what) == channel' = IF shut THEN channel ELSE [channel EXCEPT ![p] = Appe
 First(p, what) == channel[Other(p)] # <<>> /\ Head(channel[Other(p)])[1] = what
 Read(p, then) == [then EXCEPT ![Other(p)] = Tail(@)]
 
+SayWhichRun(p) ==
+    /\ pc[p] = "start" /\ Put(p, <<"run", again[p]>>) /\ Go(p, "told")
+    /\ UNCHANGED <<again, counted, refuses, made, agrees, kind, ring, sent, taken, holds, shut>>
+
 Offer(p) ==
-    /\ pc[p] = "start"
-    /\ \E can \in BOOLEAN :
-        /\ made' = [made EXCEPT ![p] = can]
-        /\ holds' = [holds EXCEPT ![p] = IF can THEN {p} ELSE {}]
-        /\ Put(p, <<"offer", can>>)
-    /\ Go(p, "offered") /\ UNCHANGED <<agrees, kind, ring, sent, taken, shut>>
+    /\ pc[p] = "told" /\ (WaitForRun => First(p, "run"))
+    /\ LET refusing == counted[p] /\ (WaitForRun => ~Head(channel[Other(p)])[2])
+           left == IF WaitForRun THEN Read(p, channel) ELSE channel IN
+        /\ refuses' = [refuses EXCEPT ![p] = refusing]
+        /\ \E can \in (IF refusing THEN {FALSE} ELSE BOOLEAN) :
+            /\ made' = [made EXCEPT ![p] = can]
+            /\ holds' = [holds EXCEPT ![p] = IF can THEN {p} ELSE {}]
+            /\ channel' = IF shut THEN left ELSE [left EXCEPT ![p] = Append(@, <<"offer", can>>)]
+    /\ Go(p, "offered") /\ UNCHANGED <<again, counted, agrees, kind, ring, sent, taken, shut>>
+\* Only without WaitForRun: the other says which run it is when nobody waits for it.
+IgnoreRun(p) ==
+    /\ ~WaitForRun /\ pc[p] = "offered" /\ First(p, "run") /\ channel' = Read(p, channel)
+    /\ UNCHANGED <<pc, again, counted, refuses, made, agrees, kind, ring, sent, taken, holds, shut>>
 
 Settle(p, both) ==
     /\ kind' = [kind EXCEPT ![p] = IF both THEN "memory" ELSE "socket"]
@@ -76,52 +100,54 @@ Answer(p) ==
         /\ IF WaitForAnswer
            THEN Go(p, "answered") /\ UNCHANGED kind /\ holds' = [holds EXCEPT ![p] = Kept(p, yes, held)]
            ELSE Settle(p, yes) /\ holds' = [holds EXCEPT ![p] = Kept(p, yes, held)]
-    /\ UNCHANGED <<made, ring, sent, taken, shut>>
+    /\ UNCHANGED <<again, counted, refuses, made, ring, sent, taken, shut>>
 
 ReadAnswer(p) ==
     /\ pc[p] = "answered" /\ First(p, "answer")
     /\ LET both == agrees[p] /\ Head(channel[Other(p)])[2] IN
         /\ Settle(p, both) /\ holds' = [holds EXCEPT ![p] = Kept(p, both, @)]
-    /\ channel' = Read(p, channel) /\ UNCHANGED <<made, agrees, ring, sent, taken, shut>>
+    /\ channel' = Read(p, channel) /\ UNCHANGED <<again, counted, refuses, made, agrees, ring, sent, taken, shut>>
 \* Only without WaitForAnswer: the answer arrives when nobody waits for it.
 IgnoreAnswer(p) ==
     /\ pc[p] = "open" /\ First(p, "answer") /\ channel' = Read(p, channel)
-    /\ UNCHANGED <<pc, made, agrees, kind, ring, sent, taken, holds, shut>>
+    /\ UNCHANGED <<pc, again, counted, refuses, made, agrees, kind, ring, sent, taken, holds, shut>>
 
 Send(p) ==
     /\ pc[p] = "open" /\ ~shut /\ sent[p] < Messages /\ sent' = [sent EXCEPT ![p] = @ + 1]
     /\ IF kind[p] = "memory" THEN ring' = [ring EXCEPT ![p] = Append(@, sent[p] + 1)] /\ UNCHANGED channel
                              ELSE Put(p, <<"message", sent[p] + 1>>) /\ UNCHANGED ring
-    /\ UNCHANGED <<pc, made, agrees, kind, taken, holds, shut>>
+    /\ UNCHANGED <<pc, again, counted, refuses, made, agrees, kind, taken, holds, shut>>
 Take(p) ==
     /\ pc[p] = "open" /\ taken' = [taken EXCEPT ![p] = @ + 1]
     /\ IF kind[p] = "memory" THEN ring[Other(p)] # <<>> /\ ring' = Read(p, ring) /\ UNCHANGED channel
                              ELSE First(p, "message") /\ channel' = Read(p, channel) /\ UNCHANGED ring
-    /\ UNCHANGED <<pc, made, agrees, kind, sent, holds, shut>>
+    /\ UNCHANGED <<pc, again, counted, refuses, made, agrees, kind, sent, holds, shut>>
 
 \* The connection is over for a program when the socket is closed and it has read all that came first.
 NothingLeftToRead(p) == channel[Other(p)] = <<>> /\ (kind[p] = "memory" => ring[Other(p)] = <<>>)
 Finish(p) ==
-    /\ pc[p] \in {"offered", "answered", "open"} /\ shut /\ (ReadToEnd => NothingLeftToRead(p))
+    /\ pc[p] \in {"told", "offered", "answered", "open"} /\ shut /\ (ReadToEnd => NothingLeftToRead(p))
     /\ Go(p, "over") /\ holds' = [holds EXCEPT ![p] = {}]
-    /\ UNCHANGED <<made, agrees, kind, channel, ring, sent, taken, shut>>
+    /\ UNCHANGED <<again, counted, refuses, made, agrees, kind, channel, ring, sent, taken, shut>>
 GiveUp(p) ==
-    /\ TimeLimit /\ pc[p] \in {"offered", "answered"} /\ ~shut /\ channel[Other(p)] = <<>>
-    /\ shut' = TRUE /\ UNCHANGED <<pc, made, agrees, kind, channel, ring, sent, taken, holds>>
+    /\ TimeLimit /\ pc[p] \in {"told", "offered", "answered"} /\ ~shut /\ channel[Other(p)] = <<>>
+    /\ shut' = TRUE /\ UNCHANGED <<pc, again, counted, refuses, made, agrees, kind, channel, ring, sent, taken, holds>>
 \* The operating system closes everything a dead program had.
 Die(p) ==
     /\ pc[p] # "dead" /\ Go(p, "dead") /\ shut' = TRUE /\ holds' = [holds EXCEPT ![p] = {}]
-    /\ UNCHANGED <<made, agrees, kind, channel, ring, sent, taken>>
+    /\ UNCHANGED <<again, counted, refuses, made, agrees, kind, channel, ring, sent, taken>>
 Stop(p) ==
     /\ pc[p] \notin {"dead", "over", "stopped"} /\ Go(p, "stopped")
-    /\ UNCHANGED <<made, agrees, kind, channel, ring, sent, taken, holds, shut>>
+    /\ UNCHANGED <<again, counted, refuses, made, agrees, kind, channel, ring, sent, taken, holds, shut>>
 
-Work(p) == Offer(p) \/ Answer(p) \/ ReadAnswer(p) \/ IgnoreAnswer(p) \/ Send(p) \/ Take(p) \/ Finish(p)
+Work(p) == SayWhichRun(p) \/ Offer(p) \/ IgnoreRun(p) \/ Answer(p) \/ ReadAnswer(p) \/ IgnoreAnswer(p) \/ Send(p) \/ Take(p) \/ Finish(p)
 Next == \E p \in Programs : Work(p) \/ GiveUp(p) \/ Die(p) \/ Stop(p)
 Spec == Init /\ [][Next]_vars /\ \A p \in Programs : WF_vars(Work(p)) /\ WF_vars(GiveUp(p))
 
 Settled(p) == kind[p] # "none"
 BothSettleOnTheSame == (Settled("a") /\ Settled("b")) => kind["a"] = kind["b"]
+\* Failures with an earlier run of a program are never held against the run that has been started since.
+NoRefusalAfterARestart == \A p \in Programs : refuses[p] => ~again[Other(p)]
 \* A program that uses the socket, or whose connection is over, holds no memory.
 NoMemoryLeftOver == \A p \in Programs : (pc[p] \in {"over", "dead"} \/ (pc[p] = "open" /\ kind[p] = "socket")) => holds[p] = {}
 \* A program that had settled and finds the connection over has taken all that the other sent on it.
