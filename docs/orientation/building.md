@@ -566,6 +566,7 @@ nothing to report.
 
 ## See Also
 
+- [Why the project does not use Conan](why_not_conan.md)
 - [CPU Pinning](../framework/cpu_pinning.md) -- `SCHED_FIFO`, `isolcpus`, and what a machine needs for
   low-latency measurement
 - [Roadmap](../roadmap.md)
