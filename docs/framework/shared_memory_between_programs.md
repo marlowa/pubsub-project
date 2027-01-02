@@ -166,6 +166,9 @@ The two programs agree over the socket, before the application thread of either 
 
 **Both always come to the same conclusion**, because both go by the same two answers. One of them may know it first and send a message at once. The message waits, in the memory or in the socket behind the answer, until the other has read the answer as well.
 
+**The socket's file** is made by the program that listens, in a directory that only its owner and its group can reach, and both programs refuse any other directory. A program that is killed leaves its file behind. The next to listen there tries to connect to it first, and replaces the file only if the operating system
+says that nobody is listening. `ExclusiveUse` keeps two copies of one program from starting at once, so the two cannot replace each other's. Linux allows a socket's path 107 characters, and the directory may be longer than that: each program opens the directory and names the file from there.
+
 **There is no second connection to fall back to, and no change part of the way through.** A connection settles on one or the other when it is made, and keeps to it until it closes.
 
 **If a program dies on the way**, its socket closes, and the operating system lets go of everything it had, including a descriptor sent and not yet received. The other gives the attempt up and connects again as it does now. **If a program stops and does not die**, the other
@@ -547,7 +550,7 @@ and it cannot see any other memory of that program. That needs these rules:
 | No more descriptors are taken from the socket than the design names, and any others are closed | A program that runs out of descriptors | Built and tested, in `SharedMemoryAgreement` |
 | The memory is sealed with `F_SEAL_FUTURE_WRITE` by the program that made it, before it is passed on | The other program mapping for writing what it was given to read | Built and tested, in `SharedMemory` |
 | A program accepts memory only if its size, its kind and its seals are the ones expected, and looks at them before it maps it | Memory that is made shorter later, which would kill the program that reads it | Built and tested, in `SharedMemory` |
-| The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | To be built |
+| The socket's file is in a directory only the venue's users can reach, and each end asks the operating system which user the other is (`SO_PEERCRED`) | A stranger taking the place of one of the two programs | Built and tested, in `UnixSocketFile` and `SharedMemoryAgreement` |
 | Nothing is written into the memory but the messages and the values the design names, and slots not yet used are zero | The other program seeing something it was not sent | To be built |
 
 **A hostile program can pass its own end of the connection as a descriptor for waking it.** The other then keeps that end open, and is not told when the hostile program dies. That is the same to it as a hostile program that stops, which the time limits and the leases already deal with.
