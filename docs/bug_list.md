@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Bugs recorded | 413 |
-| Open | 28 (11 defects, 17 tasks) |
-| Closed | 385 |
-| Next id | BUG-0414 |
+| Bugs recorded | 415 |
+| Open | 29 (11 defects, 18 tasks) |
+| Closed | 386 |
+| Next id | BUG-0416 |
 
 ## Open bugs by severity
 
-1 high, 20 medium, 7 low.
+1 high, 21 medium, 7 low.
 
 | Id                    | Severity | Kind   | Title |
 |-----------------------|----------|--------|-------|
@@ -34,6 +34,7 @@
 | [BUG-0374](#bug_0374) | medium   | task   | No scenario separates the two instances of a pair so that neither can reach the other, in both directions or in one |
 | [BUG-0375](#bug_0375) | medium   | task   | No scenario puts the whole load on the instances that survive the loss of a machine |
 | [BUG-0410](#bug_0410) | medium   | defect | A matching engine that rebuilds its book after a catch-up lost a record does not send the reports of the command that was missing |
+| [BUG-0415](#bug_0415) | medium   | task   | The release check does not build the Java programs in the Rocky Linux 8 image |
 | [BUG-0060](#bug_0060) | low      | task   | Microbursts are not measured, and the venue has no story for them |
 | [BUG-0216](#bug_0216) | low      | task   | Sending every committed record to the follower matching engine adds about 2 microseconds at the median, and 11 to 16 at the 99th percentile, to the order path |
 | [BUG-0229](#bug_0229) | low      | task   | The functional specification has not been checked against the code, and specifies recovery far more than normal operation |
@@ -1627,7 +1628,37 @@ with high availability on, sends no report until it knows whether it leads, so s
 number of reports an engine may hold; or it records, for its next process, the command its incomplete catch-up started after, and that
 process sends again every report after it, marked as a possible repeat.
 
+### BUG-0415: The release check does not build the Java programs in the Rocky Linux 8 image {#bug_0415}
+
+| | |
+|---|---|
+| Severity | medium |
+| Kind | task -- a check that would have found BUG-0414 |
+| Found | 2027-01-02 |
+| Recorded | 2027-01-02 |
+| How | Asking why BUG-0414 was not found sooner |
+| Impact | A Java library or Maven plugin that does not work with RHEL8's Maven is found only when somebody builds there |
+| Description | The stage of `scripts/release_check.py` that builds in the Rocky Linux 8 image passes `--no-java`. The comment beside it says that the image has no Java or Maven, and it has both |
+
+**What is needed.** Build the four Java programs in the image too. The project's directory is shared with the container, so their `target` directories must be kept apart from those of the development
+machine, as `build-rocky` is for the C++ build. Maven also has to be able to fetch its libraries, or be given a filled store.
+
 ## Closed
+
+### BUG-0414: The Java programs could not be built with the versions RHEL8 has, JDK 21 and Maven 3.5.4 {#bug_0414}
+
+| | |
+|---|---|
+| Severity | medium |
+| Found | 2027-01-02 |
+| Recorded | 2027-01-02 |
+| Fixed | 2027-01-02 -- the four Java programs are compiled for Java 21. Mockito is at 5.11.0, and the SpotBugs plugin at 4.8.3.1. The Rocky Linux 8 image has JDK 21 as its only JDK |
+| How | A full build on the development machine run with JDK 21, and then a build in the Rocky Linux 8 image |
+| Impact | The Java build failed on RHEL8, so the administration service and the FIX test client could not be built there |
+| Description | There were two causes. Mockito 4.11.0 does not support Java 21, so 46 of the FIX test client's 130 tests failed. The SpotBugs plugin 4.8.6.0 needs Maven 3.6.3, so the build of all four programs failed with Maven 3.5.4 |
+
+**What was checked.** All four programs build in the Rocky Linux 8 image with JDK 21 and Maven 3.5.4, starting from an empty Maven store, with every test, the SpotBugs analysis and the coverage checks. A fault put
+into one of them on purpose is still found by SpotBugs. They build with Maven 3.8.7 as well. [Building](orientation/building.md) gives the rule for choosing the versions of Maven plugins.
 
 ### BUG-0413: With large orders, a matching engine could lose reports when its connection to the sequencer closed {#bug_0413}
 

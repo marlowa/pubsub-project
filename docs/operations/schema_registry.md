@@ -36,7 +36,7 @@ section needs a registry.
 - **A Kafka that is already running.** Apicurio keeps its data there.
 - **Apicurio Registry 3.4.0**, the version this project is tested with. It is one file, `apicurio-registry-app-3.4.0-all.tar.gz`, about 160 MB.
   Nothing else is downloaded when it is installed or run.
-- **Java 21.** It does not start on Java 17, which the venue's own Java programs use. Both can be installed on one machine.
+- **Java 21,** which the venue's own Java programs use too. It does not start on Java 17.
 - **Apache httpd 2.4**, with its module for encrypted connections and the `htpasswd` command.
 - **About 500 MB of memory.**
 

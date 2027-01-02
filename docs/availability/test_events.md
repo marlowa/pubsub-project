@@ -202,7 +202,7 @@ against the C++ code byte for byte:
    canary.
 
 The Java generator is checked the same way, with the same `every_type.dsl` and C++ program: the Java generated
-for it is compiled with the Java 17 compiler, which this machine and the Rocky Linux 8 image both have, and a small
+for it is compiled with the Java 21 compiler, which this machine and the Rocky Linux 8 image both have, and a small
 Java test program decodes the C++ bytes, encodes the same values, and compares, as the Python test does. The Java
 clients already show that Java and C++ agree on every message they send and receive (`authentication.dsl` in the
 admin service, `fix_orders.dsl` in the FIX test client); this check covers the kinds of field no Java client uses

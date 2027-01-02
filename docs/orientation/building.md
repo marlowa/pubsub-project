@@ -26,6 +26,11 @@ build itself.
 ./scripts/build.sh --keep-going          # compile everything that compiles, and report every error
 ```
 
+**The Java programs need JDK 21, and build with any Maven from 3.5.4.** RHEL8 has JDK 21 and still has Maven 3.5.4, so a Maven plugin that
+needs a later Maven must not be used. Two are held at an older version for that reason, and each says so in the `pom.xml` files: the shade
+plugin at 3.2.4, and the SpotBugs plugin at 4.8.3.1, which is given the analysis of SpotBugs 4.8.6. To build one of the programs
+with that pair of versions, run `mvn clean package` for it in the Rocky Linux 8 image.
+
 **librdkafka, the Kafka client library, is needed by every build.** The version is 2.15.1, and the build scripts name it in the
 environment variable `RDKAFKA_VERSION`, as they name the version of every other third-party library. CMake stops if that version is
 not in `installed/librdkafka/` under `THIRDPARTY_DIR`. `scripts/build_librdkafka.sh` builds it from an unpacked release, with no
@@ -42,7 +47,7 @@ order activity recorder then offers only its implementation for tests. The Threa
 `thrd_create`, and a program crashes inside ThreadSanitizer in the first of them to allocate memory. librdkafka itself is not built
 with ThreadSanitizer, so races inside it are not looked for.
 
-**The order activity recorder's tests with a real Kafka are run by hand,** because they need an unpacked Kafka release and Java 17. The
+**The order activity recorder's tests with a real Kafka are run by hand,** because they need an unpacked Kafka release and Java 21. The
 build makes the test program but does not run it. Run them after changing anything in `libraries/external_messaging` or
 `applications/order_activity_recorder`, and with every new version of librdkafka:
 

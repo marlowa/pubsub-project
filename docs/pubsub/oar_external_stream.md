@@ -876,8 +876,8 @@ container with no network, against Kafka 4.3.1:
 
 - **Installation.** It is one release file, `apicurio-registry-app-3.4.0-all.tar.gz`, which is unpacked
   and run. It downloads nothing.
-- **Java 21.** It does not start on Java 17, which the rest of this project uses. RHEL8 packages
-  Java 21 as `java-21-openjdk-headless`, and the two can be installed side by side.
+- **Java 21,** which the rest of this project uses too. It does not start on Java 17. RHEL8 packages the part
+  needed to run it as `java-21-openjdk-headless`.
 - **Where it keeps its data.** By default it keeps everything in memory, and loses it when it stops. It
   is therefore configured to keep its data in Kafka (`apicurio.storage.kind=kafkasql`), which avoids
   running a database for it. Its schemas, their numbers and the compatibility rules were all present
@@ -1367,7 +1367,7 @@ be kept for regulatory reasons. That covers three things:
   acknowledgement quorum.
 
 **How the deploy step reaches Kafka.** It runs the command-line tools of a Kafka release, whose directory the environment
-variable `PUBSUB_KAFKA_DIRECTORY` names on the machine where the deployment runs. They need Java 17 or later. It connects
+variable `PUBSUB_KAFKA_DIRECTORY` names on the machine where the deployment runs. They need Java 21, as the rest of the project does. It connects
 as the Kafka user that the environment file's `[kafka_administrator]` section names, whose password comes from an environment
 variable. That user has to be allowed to create topics, read their settings and give permissions. OAR's own user is never
 used for this, because it may only write to its topic and read it.

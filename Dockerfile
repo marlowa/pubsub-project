@@ -41,23 +41,23 @@ RUN dnf install -y libtsan libasan \
 RUN dnf install -y postgresql-server postgresql \
     && dnf clean all
 
-# Java 17 JDK — discover the versioned path and create a stable symlink for JAVA_HOME
-RUN dnf install -y java-17-openjdk-devel \
+# Java 21 JDK, for the project's own Java programs, Kafka, Apicurio Registry and the TLA+ tools. Maven, installed further down, can bring
+# an older Java with it, so JAVA_HOME and PATH name this one.
+RUN dnf install -y java-21-openjdk-devel \
     && dnf clean all \
-    && java_home=$(dirname $(dirname $(readlink -f /usr/bin/java))) \
-    && ln -sfn "${java_home}" /usr/lib/jvm/java-17-current
-ENV JAVA_HOME=/usr/lib/jvm/java-17-current
+    && java_home=$(dirname $(dirname $(readlink -f $(rpm -ql java-21-openjdk-devel | grep -m1 '/bin/javac$')))) \
+    && ln -sfn "${java_home}" /usr/lib/jvm/java-21-current
+ENV JAVA_HOME=/usr/lib/jvm/java-21-current
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 
-# What the development environment's schema registry needs (docs/pubsub/oar_external_stream.md, section 8.2): Java 21 for Apicurio
-# Registry, and Apache httpd, which stands in front of it. After Java 17, so that JAVA_HOME and the java on PATH stay Java 17.
-RUN dnf install -y java-21-openjdk-headless httpd httpd-tools mod_ssl \
+# Apache httpd, which stands in front of the development environment's schema registry (docs/pubsub/oar_external_stream.md, section 8.2).
+RUN dnf install -y httpd httpd-tools mod_ssl \
     && dnf clean all
 
 # The Kafka and Apicurio Registry releases that the development environment runs for the order activity recorder. They are
 # not installed in the image. They are unpacked in the third-party directory of the machine running the container, which
-# the container mounts at /development/3rdparty: Kafka 4.3.2 as kafka_2.13-4.3.2, which runs on the Java 17 above, and
-# Apicurio Registry 3.4.0 as apicurio-registry-3.4.0, which runs on Java 21. scripts/devsetup.sh names the same directories.
+# the container mounts at /development/3rdparty: Kafka 4.3.2 as kafka_2.13-4.3.2, and
+# Apicurio Registry 3.4.0 as apicurio-registry-3.4.0. Both run on the Java 21 above. scripts/devsetup.sh names the same directories.
 ENV PUBSUB_KAFKA_DIRECTORY=/development/3rdparty/kafka_2.13-4.3.2
 ENV PUBSUB_APICURIO_DIRECTORY=/development/3rdparty/apicurio-registry-3.4.0
 
@@ -100,7 +100,7 @@ RUN dnf install -y --enablerepo=powertools doxygen graphviz \
 
 # TLA+ tools (the TLC model checker), used by scripts/tla_trace_pages.py to reproduce the
 # counterexamples of docs/availability/tla/MajorityLeaseHA.tla at install time. Not packaged
-# for Rocky 8: it is a single jar, tla2tools.jar, and runs on the Java 17 installed above.
+# for Rocky 8: it is a single jar, tla2tools.jar, and runs on the Java 21 installed above.
 #
 # The jar is not downloaded. It is copied from the directory that holds the copy on the machine
 # building the image, which docker build is given as a second build input named tla2tools:

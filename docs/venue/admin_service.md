@@ -13,7 +13,7 @@ PostgreSQL directly. It provides:
 - A read-only credential export path (`db/export_credentials.py`) that snapshots current
   credentials to `credentials.toml` for the authentication service to load at startup.
 
-**Technology stack:** Java 17, Javalin 6, Freemarker 2.3, plain JDBC (HikariCP),
+**Technology stack:** Java 21, Javalin 6, Freemarker 2.3, plain JDBC (HikariCP),
 PostgreSQL, Maven. No Spring, and no CSS framework.
 
 ## Web UI

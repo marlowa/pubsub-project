@@ -6,7 +6,7 @@ A web application for driving the venue by hand or by script, through either gat
 to the FIX order gateway, or the binary protocol to the binary order gateway. It holds one session
 at a time, for one user.
 
-**Technology stack:** Java 17, QuickFIX/J 2.3.1, Javalin 6.3.0, Groovy 4.0.21, toml4j,
+**Technology stack:** Java 21, QuickFIX/J 2.3.1, Javalin 6.3.0, Groovy 4.0.21, toml4j,
 Logback 1.5.x. Fat JAR via maven-shade. No Spring, and no CSS framework -- the UI is styled
 by `web/style.css` alone.
 

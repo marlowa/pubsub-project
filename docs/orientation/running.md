@@ -167,7 +167,7 @@ The container entrypoint initialises the PostgreSQL cluster (first run only) and
 ./scripts/build-release-deploy.sh --no-java --no-pylint --sudo-postgres
 ```
 
-`--sudo-postgres` causes `create_db.py` to run `psql` as the `postgres` Unix user, which is required for peer authentication. `--no-java` skips the Java build, which the image can do (it installs Java 17 and Maven) but which this step does not need.
+`--sudo-postgres` causes `create_db.py` to run `psql` as the `postgres` Unix user, which is required for peer authentication. `--no-java` skips the Java build, which the image can do (it installs Java 21 and Maven) but which this step does not need.
 
 ### Step 6 — Subsequent runs
 
@@ -199,7 +199,7 @@ Then inside the container:
 
 - **Pylint:** `--no-pylint` is recommended because the pylint version on Rocky 8 may differ from the development machine and produce false positives.
 - **Ninja vs Make:** `build.sh` respects the `CMAKE_GENERATOR` environment variable. Add `-e CMAKE_GENERATOR=Ninja` to the `docker run` command if ninja is installed in the container.
-- **Java builds:** the image installs Java 17 and Maven, so `admin-service` and `fix-test-client` can be built inside it by leaving out `--no-java`.
+- **Java builds:** the image installs Java 21 and Maven, so `admin-service` and `fix-test-client` can be built inside it by leaving out `--no-java`.
 
 ## Packaging (`release.py`)
 
@@ -260,7 +260,7 @@ Steps performed in order:
 3. **Generate TLS certificates** — self-signed via `openssl req -x509` for each `[tls.*]` section, and, from `[operator_certificates]`, a certificate authority for operators, a certificate it signs for each sequencer's listener for operators, and an operator's certificate, which `operator_halt.py` presents to halt trading or lift a halt. Pass `--skip-certs` when placing CA-signed certificates for production.
 4. **Create the database** — delegates to `db/create_db.py`.
 5. **Export SCRAM credentials** — delegates to `db/export_credentials.py`.
-6. **Set up Kafka and the schema registry** — only where the environment runs the order activity recorder (`enabled = true` in the `[oar]` section). Creates the topic the recorder publishes to if it is missing, refuses one whose settings could lose events or stop the recorder publishing, and gives the recorder permission to use it. It needs an unpacked Kafka release, whose directory the environment variable `PUBSUB_KAFKA_DIRECTORY` names, and Java 17. It then registers the schema of the recorder's events with the schema registry, saves an export of the registry, and writes the schema's number into the recorder's configuration. The development environment runs a Kafka and a schema registry of its own, so there both `deploy.py` and `devenv.py` need `PUBSUB_KAFKA_DIRECTORY`, `PUBSUB_APICURIO_DIRECTORY`, which names an unpacked Apicurio Registry release, Java 21 and Apache httpd. See sections 8.2 and 10.5 of [oar_external_stream.md](../pubsub/oar_external_stream.md#oar_external_stream). The development environment runs the recorder. `devsetup.sh` names Kafka 4.3.1 in `kafka_2.13-4.3.2` and Apicurio Registry 3.4.0 in `apicurio-registry-3.4.0`, both in the third-party directory, unless the shell already sets the two variables, and writes both into `tmp/cmake_env.sh`. Load that file with `. tmp/cmake_env.sh` before running `devenv.py` or `deploy.py` by hand. The Rocky 8 image sets both variables to the same directories under `/development/3rdparty`.
+6. **Set up Kafka and the schema registry** — only where the environment runs the order activity recorder (`enabled = true` in the `[oar]` section). Creates the topic the recorder publishes to if it is missing, refuses one whose settings could lose events or stop the recorder publishing, and gives the recorder permission to use it. It needs an unpacked Kafka release, whose directory the environment variable `PUBSUB_KAFKA_DIRECTORY` names, and Java 21. It then registers the schema of the recorder's events with the schema registry, saves an export of the registry, and writes the schema's number into the recorder's configuration. The development environment runs a Kafka and a schema registry of its own, so there both `deploy.py` and `devenv.py` need `PUBSUB_KAFKA_DIRECTORY`, `PUBSUB_APICURIO_DIRECTORY`, which names an unpacked Apicurio Registry release, Java 21 and Apache httpd. See sections 8.2 and 10.5 of [oar_external_stream.md](../pubsub/oar_external_stream.md#oar_external_stream). The development environment runs the recorder. `devsetup.sh` names Kafka 4.3.1 in `kafka_2.13-4.3.2` and Apicurio Registry 3.4.0 in `apicurio-registry-3.4.0`, both in the third-party directory, unless the shell already sets the two variables, and writes both into `tmp/cmake_env.sh`. Load that file with `. tmp/cmake_env.sh` before running `devenv.py` or `deploy.py` by hand. The Rocky 8 image sets both variables to the same directories under `/development/3rdparty`.
 
 The install directory defaults to `paths.install_dir` from the env TOML (`installed/` for dev, `/opt/pubsub` for prod).
 

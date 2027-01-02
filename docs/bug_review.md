@@ -8,7 +8,7 @@ agreed with Andrew. An entry that is closed is no longer listed here; its record
 
 ## Summary
 
-There are 28 open entries, and each is judged below. The figures:
+There are 29 open entries, and each is judged below. The figures:
 
 | Judgement | Entries |
 |---|---|
@@ -18,7 +18,7 @@ There are 28 open entries, and each is judged below. The figures:
 | Decided, and waiting to be built | 1: BUG-0113, the recovery service |
 | New requirement | 5 |
 | Investigation | 9 |
-| Test or tool | 7 |
+| Test or tool | 8 |
 
 **The decisions that would unblock the most.**
 
@@ -232,6 +232,7 @@ Seven entries.
 | [BUG-0229](bug_list.md#bug_0229): the functional specification has not been checked against the code | **Decision needed**: Andrew has left it for now | Recorded so as not to be forgotten | When to audit the specification, and to specify the ordinary order lifecycle |
 | [BUG-0374](bug_list.md#bug_0374): no scenario separates the two instances of a pair, in both directions or in one | **Test or tool**, a missing scenario | R-0086 and R-0087 are marked as covered by nothing | The two scenarios, and a means of cutting the connection between two processes |
 | [BUG-0375](bug_list.md#bug_0375): no scenario puts the whole load on the instances that survive the loss of a machine | **Test or tool**, a missing scenario | Scenario 48 stops a machine's components at a light load | A run at full load after a machine is lost |
+| [BUG-0415](bug_list.md#bug_0415): the release check does not build the Java programs in the Rocky Linux 8 image | **Test or tool**, a missing check | The four programs were built there by hand for BUG-0414 | Build them in the image, with `target` directories of their own |
 
 **Recommended order in this area.** BUG-0267 is a large change with no effect on what is tested, best done
 when the suite is not otherwise being changed. BUG-0301 changes only developer tools, and can be done a function at

@@ -8,7 +8,7 @@ framework — the UI is styled by `src/main/resources/static/desktop.css`.
 
 ## Prerequisites
 
-- Java 17+
+- Java 21
 - Maven 3.8+
 - PostgreSQL (schema already created by `db/create_db.py` + Liquibase)
 - PubSub authentication service running on its TLS admin port (default 7072)
